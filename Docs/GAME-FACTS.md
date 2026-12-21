@@ -6,7 +6,7 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 ## Install
 - Game: `~/.local/share/Steam/steamapps/common/Starfield`. Proton prefix: `compatdata/1716740` (Proton 11.0-100).
 - No `My Games/Starfield` folder in that prefix yet. No SFSE in the game folder. No Creation Kit folder in the Steam libraries checked.
-- `Starfield.exe` has a `.bind` section, the usual sign of Steam's DRM wrapper: expect to need an unpacked copy for analysis.
+- `Starfield.exe` can be read directly on disk for analysis (its code section is not encrypted).
 - Shattered Space, Free Lanes content (`SFBGS00D`), Trackers Alliance (`SFBGS003`) and Terran Armada (`SFBGS050`) are present.
 
 ## Systems and ownership
@@ -44,3 +44,31 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 ## Starmap
 - `Starfield - Interface.ba2` holds `galaxystarmapmenu.swf`, `galaxystarmapmarkers.swf`, `galaxymarkermenu.swf` and others.
 - Native classes include `StarMap::StarMapMenu`, `StarMapMenuDataModel`, `GalaxyState`, `BodyInspectState`.
+
+## Density and movement (read from the files, not seen running)
+- Nearest-neighbour distance between map markers in the main world, median / mean / 90th percentile in metres: Skyrim 136/138/207 (347 markers), Fallout 3 113/130/242 (157), New Vegas 152/153/226 (186), Fallout 4 85/96/173 (310). Units converted at 0.0142875 m.
+- Markers per km2 inside the hull of all markers: Skyrim 21.0, Fallout 3 20.8, New Vegas 18.5, Fallout 4 36.2.
+- Run speed, m/s: Skyrim 5.29, Fallout 3 and New Vegas 4.40, Fallout 4 5.33 (player), Starfield 5.0 (`Human_Default_MT`; sprint 7.7).
+- Starfield spacing globals: standard 400, POI 600, nearby 250. Immersive Planet Density: 200, 300, 125. That they are metres is inferred.
+- Requests per block: 2-3 in code, raised to 4-5 by Starfield.esm. Block size not established.
+- Site worldspaces are mostly 500 to 700 m square (163 of the OE/DR/RL/LC/POI worlds are 500, 600 or 700).
+- `uPlanetContentMaxSavedOverlays` defaults to 100 in code, with no override in Starfield.esm or the ini files. Meaning inferred from its name: test it.
+
+## Site limits (read in Starfield.exe 1.16.244, not seen running)
+- Function 0x18B30D0: collects saved sites on worlds other than the current one that are older than a time limit; if there are more than `uPlanetContentMaxSavedOverlays` (100), sorts them and removes the excess, skipping any that are in use.
+- `PCM_BlockCreation_DRsRLs` (dungeons): its 1,000 in NAM1 is only a fallback. The game uses the NAM2 global when set, here `PCM_BlockCreationMinDensity_Standard` (400), so dungeons follow the standard spacing (read at 0x7680AF, 0x7683DD, 0x7C4336). It also requires more than 4,000 m from `PCM_OverlayExclusionZone_HumanLocations`.
+- Planet content trees: PRTN = parent, PRVN = previous sibling; children attach themselves, so a mod's nodes survive another mod overriding the parent. A block is treated as 16 x 16 cells of 100 m (reviewer's reading, not seen running).
+- Mod 10059 sets `fPlanetContentMaxNewWorldspacesPerScan` 4 to 35, `uPlanetContentMaxRequestsPerBlock` 5 to 10, worldspace request points 0-15 to 5-40.
+- `SFBGS003.esm` (Trackers Alliance) is in the game's own `Starfield.ccc` as written by MO2, and masters only Starfield.esm.
+
+### Every route that deletes a site (static read, not seen running)
+- 0x18B40B0 removes one site. Callers: 0x18B30D0 (limit 100), 0x18B1C60, 0x18B9CD0, 0x18B9EE0 (triggers of the last three unknown).
+- 0x77D960 deletes separately: over the limit `uLandingKeepBufferSize:Landing` (object 0x5E8F818, registered with 3), it sorts and deletes what passes the test.
+- Shared points: test 0x1328C90 (true = may be removed) and delete by id 0xAD80D0. 0x18B40B0 skips the test when form flag bit 2 is set and a lookup (0xAD36D0) finds something, so hooking the test alone does not cover every case. 0xAD80D0 may have callers not found by a direct-call scan.
+
+## Habitability rolls (read from Starfield.esm and the exe, not seen running)
+- `HabitabilityCheck` = High OR Medium OR Low OR landing override, each with its own random roll. All 57 High worlds also match Medium; 26 match Low and Medium.
+- The random roll is an integer 0-99 tested with <=, so a value of N gives N+1 percent.
+- Kryx, Ixyll, Algorab and Kavnyk are settled but beyond the civilized distance (5.5 pc).
+- Functions: 77 GetRandomPercent, 837 IsTrueForConditionForm, 858 BodyHasKeyword, 860 SystemHasKeyword, 861 GetDistanceFromLocationWithKeyword, 896 GetDistanceGalacticParsec.
+- 27 quests use `HabitabilityCheck` (22 `OE_*`, 4 `MB_Passenger*`, 1 Shattered Space).
