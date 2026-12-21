@@ -1,0 +1,18 @@
+native/build/
+native/install/
+native/out/
+__pycache__/
+*.pyc
+*.zip
+*.7z
+*.log
+.vs/
+compile_commands.json
+.claude/worktrees/
+
+# Game files: never commit (copyrighted, large)
+binaries/
+*.exe
+*.dll
+*.ba2
+*.esm

@@ -1,0 +1,91 @@
+# Living Starfield — design and build plan (DRAFT, still in discussion)
+
+No feature code until the open decisions below are settled. Facts read from the installed game are in `Docs/GAME-FACTS.md` in the repo.
+
+## Open decisions, round 1 (these shape everything else)
+- **D1. What does 100% mean?** The game has about 1,690 planets and moons, too many to clear by hand. Proposal: only worlds someone actually holds count, each system is decided by a few key worlds, and allies take and hold ground without you.
+- **D2. What is a capture point?** Most surface sites are generated around where you land, so we can't assume a site still exists when you return. Proposal: the planet's garrison strength is the saved truth, and each site you visit is a view of it. Must be probed.
+- **D3. Terran Armada.** Its DLC already runs invasions on a timer and a chance roll. Proposal: treat the Armada as one more faction when the DLC is installed, and drive its incursions from our causes instead of the timer. It must stay optional.
+- **D4. New Game Plus.** Proposal: a new universe starts a fresh war from its own starting map, not a carried-over one.
+
+## Open decisions, round 2
+- **D5.** Starting borders: only 10 systems have an owner in the game data. Do outlaws start with real holdings in the other 110, or as scattered camps?
+- **D6.** How fast does the war move while you are elsewhere, and how much are you told about it?
+- **D7.** Density: more sites means more repeats of the same layouts. How far do we push before new layouts are needed?
+- **D8.** Can named cities (New Atlantis, Akila, Neon) ever be attacked or lost? Proposal: besieged, never lost, for quest safety.
+- **D9.** What does Living Starfield do before Starfield Harbinger exists: wait, or ship a first version on plain engine AI?
+- **D10.** What does the player get for holding ground, beyond safety and vendors?
+
+## Ground rules (marth's rulings, 2026-12-15)
+- This is next year's project. Nothing gets built now except the scaffold and the research.
+- It sits inside the larger arc: a **Starfield Harbinger** (the claim/facet NPC framework) on our **own MIT CommonLib line for Starfield**. We fork from our own work and never take GPL code.
+- **Native first and avoid Papyrus.** Logic and state live in the C++ plugin. Papyrus is used only where the engine leaves no other road, and the plan must name that road when it does.
+- **What would really happen.** Every system asks what real actors would do with the options the game allows. That means no fixed spawn markers, no scripted "an enemy appears", and no rule that exists only because it is convenient.
+
+## Phase 0 — Scaffold + research
+- Create CLAUDE.md in MFO's shape: scope rules 1–10, the A/B/C tiers, the engineering principles, field diagnosis goes to Opus, fresh agent plus handoff, and disk logs in `_agentlogs/`. Model roles come from the global file (tier A: Fable plans, Opus codes, another Opus reviews).
+- Add skeletons for MAP.md, Docs/INVARIANTS.md, REVIEW-BACKLOG.md, ENGINE_NOTES.md, and INDEX. Code goes in `native/<subsystem>/` with the size rules.
+- Set up git with CI (MSVC). Nothing deploys without a green run on the right SHA.
+- Research spike (read-only): the current runtime, the SFSE loader, the address-id scheme, what a clean-room MIT CommonLib for Starfield needs (our F2-style plan), unpacked executables for seat verification, the full planet-content tree, and where the Proton logs go.
+- Already answered from the game files: system owners are keywords on the system's location, the faction and ship lists exist, and the starmap still ships Flash (.swf) menus.
+- Still to probe in the running game: whether generated sites persist, how the vanilla dropship lands, whether a landing marker can be placed at a spot we choose, how many fighters a site can hold, and how the Armada's incursions pick a system.
+- CommonLibSF is GPL-3.0 with a modding exception, so our own MIT line stands. Its early history was MIT; whether any of that is usable needs a proper license check.
+- Dependency order: MIT CommonLib-SF line → Starfield Harbinger core → Living Starfield.
+
+## Phase 1 — World-state spine (tier A)
+- One native store per planet/moon: SettledLevel, controlling faction, Control%, Contested, and attackers. It is saved in a versioned co-save record whose readers are kept forever.
+- Every tunable goes in one table, and the diplomacy matrix is table rows.
+
+## Phase 1b — Faction roster as data (tier B)
+- Each faction is one row with its role (authority / regional authority / outlaw / neutral / civilian), home systems, enforcer sub-groups, troop + ship + robot templates, map color, and its capture rights.
+- Seed the rows from marth's roster. Authorities: UC, FC, House Va'ruun (secluded). Regional: Neon/Ryujin, Paradiso, Red Mile. Outlaws: Crimson Fleet, Ecliptic, Spacers, Va'ruun Zealots. Neutral/civilian: Constellation (non-territorial), LIST and the Trade Authority (victims or defenders), and Trackers (bounty hunters).
+- The capture matrix is rows: UC and FC can't flip each other's core under the Armistice but can liberate each other's worlds from outlaws. Outlaws can flip anything. Spacers' captures are unstable (they decay).
+- Regional enforcers answer for their own body first (Neon Security on Volii Alpha, and so on). The national authority is the second responder.
+- Outlaw presence is also seeded from the game's own site tags (Fleet 34, Spacers 26, Ecliptic 21, Va'ruun 11 exclusive locations). Terran Armada is an optional row.
+
+## Phase 2 — Escalation as consequence, not a counter
+- SettledLevel rises because of what happens in the world (kills, clears, loot taken, factions moving in), and it falls if nobody holds the ground.
+- Occupancy follows from who wants the place and who can reach it. Dual-faction fights only happen when an attacker has an actual reason and route to be there.
+
+## Phase 3 — Density (CK/PCM data, tier B)
+- Use PCM overrides for buffers, caps, repeat cooldowns, and regional themes. Measure frame time and load time before and after.
+- The base game now has cooldowns on some sites, so we extend that system instead of adding a second one.
+- The AI bubble is probed before anything is built, since the engine may already bound it.
+
+## Phase 4 — Dropships that land where a pilot would (tier A seats)
+- **Terrain scan for landing zones:** sample the nearby terrain for slope, flatness, the ship's footprint, clearance from structures and actors, a reachable navmesh path to the objective, and a sightline or cover choice. Rank the candidates like a pilot would (close enough to matter, not in the defenders' kill zone).
+- The game already has a hostile dropship encounter (`OE_KMK_HostileHumans_Dropship`) with up to three ships, each tied to a hand-placed landing marker. We reuse its landing and choose the spot ourselves.
+- Use the vanilla landing path as the actuator, and watch it run in the field first (principle 5). If no spot is valid, no dropship comes, and the failure is logged loudly rather than masked.
+- Reinforcements and raids come from a faction that exists nearby and has cause (system ownership, a contested state, a response to a distress event), not from a flat 20% roll. The odds stay a tunable under that cause.
+- Responders by space: UC space sends SysDef or Marines, FC space sends Rangers or Militia, and a regional body sends its own security first. Unclaimed space has no responder, only rival outlaws with a motive (Ecliptic on a contract, Fleet raiding a rival's haul) or Trackers following a bounty.
+- How big a response is depends on the stake and what the responder has nearby: one squad at mid escalation, and multiple squads with mechs or robots in an active warzone. When a battle is already mid-fight as you arrive, that's because it started before you got there.
+
+## Phase 5 — Territory + diplomacy (tier B)
+- Each POI is a capture node that rolls up into the planet's Control%. A world flips to Contested below 50%, where both sides reinforce and an orbital fight starts on system entry if both fleets are actually present. At 100% on every major world the system Locks, which brings friendly vendors, patrols, and safe harbor, and the front moves to adjacent systems.
+- Optionally, sector hexes on the planet globe (PS2 lattice) roll up into planet control, kept as a later layer.
+- Diplomacy follows the Phase 1b capture matrix (Armistice included).
+- The decision code is actor/faction-generic, so it can later feed Harbinger's all-NPC goal.
+
+## Phase 5b — Threat + desperation (per situation, per outpost)
+- **Threat** is how dangerous a place or situation looks to the people in it: who is nearby, recent losses, the player's record there, and how strong the attackers are. It sets the size of the response, garrison posture, patrol density, and whether to send for help or abandon the place.
+- **Desperation** is how close a group is to losing what it needs: territory share, supply, manpower, leadership, and how cut off its outposts are. It changes behaviour, not just numbers. Desperate outlaws raid supply and civilians, hit soft targets, ambush, retreat, surrender, or turn on each other, and desperate authorities pull troops off the frontier or hire Ecliptic.
+- Both are tracked per outpost (local) and per faction (global), and they feed every responder decision in Phases 4–5. Curves and thresholds go in the tuning table.
+
+## Phase 5c — Total victory, the HQ raid, and the diaspora
+- **The player can reach and hold 100%.** A cleared galaxy stays cleared as long as it is held. Nothing regrows on a timer by itself, and land is only lost for a real cause (an unguarded world, a faction with a foothold and a motive).
+- Clearing a faction's last territory triggers a **raid on its HQ**: The Key for the Crimson Fleet, the Zealots' stronghold for the Va'ruun Zealots, and Ecliptic Cove as the candidate for Ecliptic. Spacers have no HQ, so their largest remaining stronghold or gathering plays that role. This is a big set-piece built from the same systems (dropships, allies, threat), not a scripted cutscene.
+- **Diaspora:** when the HQ falls, survivors scatter to real places (remote moons, derelicts, unclaimed systems) as small, desperate cells. A cell grows only if it is left alone, gets supply, and recruits. Once it does, it takes a foothold and starts reclaiming land, so holding the galaxy costs ongoing attention without ever becoming a scripted reset.
+- Quest safety: The Key and other HQs are vanilla quest spaces. The research step maps which quest stages the raid must check for or avoid, so the raid never breaks or skips a vanilla questline.
+
+## Phase 6 — Per-system allegiance
+- The player pledges per system, to the local authority or an invading outlaw, and gets allies, medbays, supply/reinforcement beacons, influence, and payouts. The pledge is fully undone when the campaign ends.
+- The player pledges through a hail or transponder. That sets a temporary native-side ally relation, reverted on leaving the system or loading a save, and it never touches quest factions. Every reaction it switches on gets a deny-completeness review.
+
+## Phase 7 — Starmap overlay (tier A, last)
+- Colors: UC blue, FC amber, Fleet crimson, Ecliptic silver/green, Va'ruun purple, Spacers rust. Tooltip: "Ecliptic 64% — contested by UC SysDef", plus the Settled Level.
+- Halos, control rings, and a tooltip fed from the Phase 1 store, built once the data is proven in the field.
+
+## Project layout + field target (decided 2026-12-15)
+- **MIT CommonLib-SF** gets its own repo, like `_commonlib`'s fork, plus its own registry port so Living Starfield pins a baseline.
+- **Starfield Harbinger** gets its own project folder and repo, with Living Starfield as one client through a byte-shared append-only API header.
+- **Field target is Proton on the desktop, not the deck.** Phase 0 records the Proton prefix, the SFSE log path, the plugin log path, and how the deployed DLL's SHA gets checked against the branch.
