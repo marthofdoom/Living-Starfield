@@ -1,5 +1,7 @@
 # Procedural sites: research and recommendation (Phase 3b)
 
+**Decision (marth, 2026-12-22):** an actual generator that places the pieces as the site spawns (run-time assembly, candidates C/D), giving an unlimited number of layouts with little preloaded space. It comes with an offline viewer and procedural verification (pieces placed properly, traversable by the player and the AI) so the rules are nailed down before it ships. Plan: `Docs/PLAN-PROCGEN.md`.
+
 Research pass, 2026-12-22, revised the same day after an Opus review. No code. Game: Starfield.exe 1.16.244.0 and the plugins of the test load order, read on disk. Nothing here was seen running.
 
 Claim marks:
