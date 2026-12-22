@@ -161,7 +161,7 @@ A module is a hand-checked piece of site: a room, a corridor, a stair core, a ca
 | `nav` | Backend C: the module cell's `NAVM` (authored or generated offline) with its open edges at sockets. Backend D: seed marker positions (one per walkable region; the game's seed trimmer removes floors without one) and an optional exclusion volume. Both are kept so the backend can change without touching modules. |
 | `cover` | Cover points with facing and height (half, full), for scoring and for the cover data of backend C. |
 | `slots` | Named places, each with position, facing and tags: `spawn` (guard, patrol node, sniper, turret, boss), `loot` (crate, shelf, safe, boss chest), `story` (which story-set roles it can hold: body, terminal, barricade, note), `secret` (hint prop place, push-wall place), `key` (keycard place: on a desk, in a locker, on a body), `trap` (device place with its tell place), `light` (group id, default state), `marker` (`DMP_Room_*` defend and hold room markers), `objective`. |
-| `dress` | Layers of references switched as a group: base (always), occupancy states (in use, abandoned, damaged), faction layers (spacer, Crimson Fleet, Ecliptic, UC, Freestar, ...), story layers. Vanilla does this with enable parents (Free Lanes sites) and leveled pack-ins. |
+| `dress` | Layers of references switched as a group: base (always), condition states (in use, abandoned, damaged, being repaired; 5.5), faction layers (spacer, Crimson Fleet, Ecliptic, UC, Freestar, ...), story layers. Vanilla does this with enable parents (Free Lanes sites) and leveled pack-ins. |
 | `sight` | Longest straight open line inside the module and through each pair of opposite sockets, in decimetres. Computed. |
 | `content` | Which content classes the room can take (4.5): empty, combat, trap (and which trap types fit its shape), special (and which kinds). |
 | `clear` | Narrowest passage on each internal link, in centimetres, so routes can be checked per actor size (6.2). Computed. |
@@ -475,7 +475,7 @@ The rule from marth: a discovered site keeps its layout for the whole playthroug
 | V-c seed + ruleset + hash, layout regenerated and compared | 32 bytes | Detected, not prevented | Needs V-a's frozen rulesets anyway |
 | V-d V-b **and** frozen rulesets | as V-b | No, and a lost file can be rebuilt exactly | V-b's cost plus V-a's (old rules kept in the DLL) |
 
-Recommended: **V-b**, written to a **layout side file from the start**: `<campaign>/layouts.lsl`, append-only between compactions, one checksummed record per site (site identity, seed, ruleset, library hash, layout bytes). **The record's key is the site identity of 5.4** (campaign, planet, block coordinates, site index, recipe), never the engine's instance id: instance ids are reused, and an older save of the same campaign may hold a different site under the same id. Each save's ledger maps its instance ids to identities. A layout never changes after creation, so it does not belong in the per-save file that is rewritten at every save; the per-save file keeps only the small changing state (`SITS`: holder, change count, trap assignment, opened gates and secrets, boss state; 32 to 64 bytes a site) and the list of live site ids. The pre-save seat then never writes megabytes.
+Recommended: **V-b**, written to a **layout side file from the start**: `<campaign>/layouts.lsl`, append-only between compactions, one checksummed record per site (site identity, seed, ruleset, library hash, layout bytes). **The record's key is the site identity of 5.4** (campaign, planet, block coordinates, site index, recipe), never the engine's instance id: instance ids are reused, and an older save of the same campaign may hold a different site under the same id. Each save's ledger maps its instance ids to identities. A layout never changes after creation, so it does not belong in the per-save file that is rewritten at every save; the per-save file keeps only the small changing state (`SITS`: holder, change count, trap assignment, opened gates and secrets, boss state, condition; field by field in 5.5; 60 to 125 bytes a site) and the list of live site ids. The pre-save seat then never writes megabytes.
 
 **If our files are lost** (other PC, cloud sync without our folder, a deleted folder; `PLAN-STARTER.md` 3.5) while the save still holds lot instances:
 - The side file is per campaign, not per save, so losing one per-save file loses no layout. Only the loss of the whole campaign folder does.
@@ -489,6 +489,96 @@ Recommended: **V-b**, written to a **layout side file from the start**: `<campai
 
 - `seed = hash(campaign id, planet key, block coordinates, site index in block, recipe id)`. A site that vanilla deletes before discovery and later creates again at the same place gets the same layout, as a real place would. The inputs' availability at `CreateSite` is partly unpinned (the 16 bytes at `r9`, `PLAN-DENSITY-CHANCES.md` 6.1); until then a random seed drawn at creation and stored is the fallback.
 - The seed is stored with the layout only for diagnosis and for the viewer ("show me this site").
+
+### 5.5 The per-site state record (`SITS`): who holds the site, and what that changes
+
+marth: "our sites would also need to store factions in charge to change the decorations and lighting etc." The layout (5.3) is what was built and never changes. `SITS` is everything about a site that does change. It lives in the per-save file (it differs between saves of one campaign), keyed by the site identity of 5.4.
+
+| Field | Size | Meaning | Written by |
+|---|---|---|---|
+| `identity` | 8 bytes | Site identity hash (5.4); joins the record to its layout | creation |
+| `holder` | u16 | Faction in charge now: **our own faction-table id** (a stable number in `data/factions.toml`, never reused), not a form id, so it survives load-order and plugin changes. 0 = nobody | war layer; creation (the builder, from the recipe and the region) |
+| `builder` | u16 | Faction that built the place. Fixes the kit and the structure's style for good | creation |
+| `prev_holder` | u16 | Holder before the last change (for traces: defaced signs, a story set "taken by force") | war layer |
+| `holder_changes` | u16 | Count of changes; an input of every re-roll below | war layer |
+| `holder_since` | u32 | Game time of the last change, in game hours | war layer |
+| `condition` | u8 | in use / skeleton guard / abandoned / damaged / **being repaired** / ruined (4.7; transitions below) | war layer; play (the boss's death, the capture rule, an attack during repair) |
+| `damage_mask` | u16 | Which of the layout's damageable sections (up to 16: collapsible corridors, breachable walls, wings that can lose power or pressure) are damaged now | war layer (a battle); creation (ruin recipes); repair (clears bits) |
+| `repair_start`, `repair_days` | u32 + u8 | Game time the repair began; days it needs in all (from the war layer: damage amount and the holder's resources) | war layer |
+| `repair_done` | u8 | Progress 0 to 255, advanced by the war layer's clock while the repair is not interrupted; sections are restored in a fixed order as it passes their thresholds | war layer; play (interruption) |
+| `force` | u8 | How strongly combat rooms are manned, 0 to 255 (4.5) | war layer |
+| `dress_seed` | u32 | Seed of the current dressing roll = hash(identity, holder, holder_changes). Stored, not recomputed, so a ruleset update cannot re-dress a site the player knows | holder change; creation |
+| `dress_rules` | u16 | Ruleset number under which the current dressing was rolled; old dressing rules are kept as data, like retired modules | holder change |
+| `zone_state[]` | 1 byte per zone (up to 16) | Light state of each zone (powered, emergency, dark, alarm) and whether the zone is damaged | creation; play (power control room, alarms); war layer (a siege cuts power) |
+| `zone_mood[]` | 1 byte per zone | Light mood index into the holder's palette row (below). Derived from `dress_seed`, stored for the same reason | holder change; creation |
+| `trap_rooms` | bitset over rooms that may be combat or trap (up to 12 bytes) | Which of them are trap rooms now, and with which trap set (index in a side array, 1 byte each, up to 9) | holder change (the re-roll of 4.5) |
+| `traps_spent` | bitset (2 bytes) | Traps fired or disarmed. Cleared by a takeover | play; takeover |
+| `gates_open`, `keys_taken` | 2 bytes | Per colour and gate. Cleared by a takeover (the new holder locks up and issues its own cards) | play; takeover |
+| `secrets_open` | 1 byte | Per secret: found by the player. Kept across takeovers | play |
+| `way_down` | u8 | Per load edge: unknown / hinted / found / opened (12.9, X6); and whether the present holder knows of it. The player's knowledge is kept across takeovers | discovery; play; war layer (per reason) |
+| `boss`, `vault` | u8 | alive / dead; vault sealed / opened. A takeover installs the new holder's boss; an opened vault stays opened until restocked | play; takeover; war layer |
+| `discovered`, `visited_last` | u8 + u32 | Discovery flags; game time of the last visit (drives restock and reset, pool eviction in 7.8) | discovery; play |
+| `pool_cell` | u8 | Bound interior cell, 0xFF = none (7.8). Released by a takeover | load-edge handler; takeover |
+| `applied` | u16 | `holder_changes` value whose dressing and clean-up are on the references now; differs from `holder_changes` while a takeover is pending | placement |
+
+Size: 54 bytes fixed, plus 2 bytes a zone, plus the trap bytes: about 64 bytes for an outpost, 80 to 90 for a facility, 100 to 110 for a complex, up to 125 for an ultra. At 2,000 sites about 0.17 MB, rewritten with each save (5.3, 7.6).
+
+**The faction table** (`data/factions.toml`, one row per faction; the columns that drive decoration and lighting, beside the content columns of 4.5):
+
+| Column | Holds | Example: UC | Example: Crimson Fleet |
+|---|---|---|---|
+| `id`, `form` | Our stable id; the game faction it stands for, by plugin name and local form id, resolved at load | 1 | 3 |
+| `content_row` | never-traps / average / pirates (4.5), trap types favoured | never | pirates: mines, rigged doors, bait, explosive stacks |
+| `dressing_layer` | The module layer to switch on (3.2): clutter sets, crates, bedding, work areas | ordered, stowed, regulation | scavenged, stacked loot, improvised bunks |
+| `signs` | Banner, flag, decal, graffiti and signage sets for the `sign` and wall slots | flags, stencilled signage | painted marks, graffiti over the old signs |
+| `props` | Faction props for focal and story slots | consoles, weapon racks | trophies, stills, strongboxes |
+| `palette` | 3 to 5 light moods: colour temperature and tint bucket, brightness bucket, share of lamps lit | cool white, bright, 90% lit | warm and red accents, dim, 50% lit, fires and work lamps |
+| `upkeep` | How well the place is kept: share of broken lamps, dirt and damage decals, barricades | high | low |
+| `over_builder` | What the holder does with the builder's leftovers when it is not the builder: remove, deface, ignore | remove | deface |
+| `knows_way_down` | Per reason (12.9): does this holder find and use a hidden lower part | per reason | per reason |
+
+The values are data to be written with marth; the examples only show the kind of entry. Vanilla forms for each set are collected in G3 (banners, decals and lamp variants per faction: R22).
+
+**A takeover is a reset point** (marth: "When a new faction moves in we assume they clean the bodies."). What a holder change clears and what it keeps:
+
+| Cleared or renewed by the new holder | Kept |
+|---|---|
+| Corpses of both sides, blood and debris decals, spent casings and dropped combat debris; our pending-loot state for those bodies | The layout: every module, socket, navmesh, room, gate position, secret |
+| Loose items lying about that the player did not place (the dead garrison's dropped weapons) | Anything the player put into a player-owned container, and items the player deliberately placed: moved to the site's lost-property container near the entrance if the room is re-dressed, never deleted |
+| The garrison: re-manned for the new holder from `force` | `secrets_open`, `way_down` as far as the player knows them, `discovered` |
+| Traps: re-rolled per the new holder (none under UC or Freestar), all re-armed; `traps_spent` cleared | An opened vault stays empty until the war layer restocks the site |
+| Doors and gates: locked again in the layout's gate positions; new keycards issued to the new holder's guards and key rooms; `gates_open`, `keys_taken` cleared; the player's old cards for this site stop working | The builder's kit and structure style |
+| Holder containers refilled with the new holder's loot tables | Story-set consequences that are part of the building (a collapsed wing, a breached wall) |
+| Dressing layer, signs, props, light moods (below) | |
+| The interior pool cell, if one is bound: released (7.8) | |
+
+**How a holder change is applied.**
+1. The war layer writes `holder`, `prev_holder`, `holder_changes`, `holder_since`, `condition`, `force`. Nothing else is touched at that moment; it costs nothing while the site is not loaded.
+2. The dressing roll runs in the core (deterministic from the stored layout and the new `dress_seed`): dressing layer and sign sets per room, light mood per zone from the new holder's palette, the trap re-roll, props for focal slots, traces of the takeover from `prev_holder`. The concept pass's dressing metrics (4.8) are applied to the roll as at creation. Results go into `zone_mood`, `trap_rooms`; the takeover clears `traps_spent`, `gates_open`, `keys_taken`, sets `boss`, releases `pool_cell`.
+3. **Timing: at the next load of the site after the change, never while the player is inside it or has it in view.** While the player is present (the player took part in the capture, or watched it), bodies stay where they fell, structure and dressing stay as they are, and only in-world light changes happen at once (power cut, alarm). The clean-up and the re-dress are done when the site's cells next attach with the player having been away (`applied` catches up then), after a minimum time since the change (first value 24 game hours: nobody cleans a base in an hour), so the player returns to a site that has visibly changed hands. If the player never leaves, nothing is cleaned.
+4. Interactive objects (7.4): at that load, pooled references are reset and re-bound for the new holder; created ones are deleted and made anew.
+
+**Condition, and the "being repaired" state** (marth: "We'll also need a being repaired state for condition").
+
+```
+in use --battle damage--> damaged --holder invests / takeover of a damaged site--> being repaired --complete--> in use
+                             ^                                                          |
+                             +------------- attacked and stalled too long, or lost -----+
+in use / damaged --holder gone--> abandoned --long neglect--> ruined      (ruined is not repaired; it is rebuilt by a new recipe or stays a ruin)
+```
+
+- **Begins** when the war layer says so: a holder takes over a damaged site and means to keep it, or a holder with resources invests in a damaged site it already has. Never begins under "nobody", and not while the site is contested.
+- **Lasts** `repair_days` game days, set by the war layer from the number of damaged sections and the holder's resources (first values: 2 days a section for a rich holder, 5 for a poor one; 3 to 30 days in all). Progress runs on the war layer's clock whether or not the player is near.
+- **Shows:** a repair dressing layer that every damageable section and its neighbours carry: scaffolding, work lights on stands, crates of parts, welding gear, cable drums, rubble partly cleared and piled; a **work-light mood** for the zones under repair (harsh white pools, the rest dim), the holder's palette elsewhere. Vanilla material for these is R22's list.
+- **Population:** repair crews and work robots as non-combat or light-guard population at the damaged sections (they flee or fight poorly, per faction); the garrison is reduced (`force` scaled to about half, first value) because hands are busy.
+- **Traps: none are set while a site is being repaired** (crews are walking everywhere), whatever the holder. The trap rooms of the holder's roll become combat or empty rooms for the duration and are armed when the repair completes.
+- **Keys and gates:** unchanged in position. Gates inside a section under repair stand open (propped, cabling through the frame); the others are locked as usual. So a site under repair is easier to get into, which is the price the holder pays.
+- **What is undone at the end:** damage is a state layer, never structure. Each damageable section has two authored states in its modules (damaged: rubble cap, breach, dead lights, hazard; intact: open corridor, closed wall, lights on). Repair switches sections back to intact in a fixed order as `repair_done` passes their thresholds, so a visit halfway finds some sections done. A collapsed corridor reopens only because the layout always had that corridor with a rubble cap in its socket; nothing is built that the layout does not contain. Breaches that served as extra entrances (J2) are closed, so the validation of 4.3 is run for **both** states of every damageable section when the layout is created: the site must pass V1 to V8 with any subset of sections damaged.
+- **The player can interrupt.** Attacking the site stalls the repair (crews killed or fled: progress stops). If the holder still holds the site, repair resumes after a pause (first value 3 days) at the cost of extra days; if the site is taken, or the stall lasts beyond a limit (first value 10 days), the state falls back to damaged and sections restored so far stay restored unless the fight damaged them again. Killing only the crews, without taking the site, is therefore a way to keep an enemy base weak.
+- **Takeover during repair:** the reset of the table above applies; the new holder may continue the repair (its own crews and dressing) or leave the site damaged, as the war layer decides.
+- **Applied like a holder change:** sections switch state, and repair dressing appears or goes, only at a load of the site with the player having been away; never in view.
+
+**What never changes with the holder:** modules, sockets, navmesh, the room list, gates' and key rooms' positions, secrets, the builder's kit. A UC-built station held by pirates is still a UC station under the paint.
 
 ---
 
@@ -553,7 +643,7 @@ Over 2,000 consecutive sites of one campaign simulation (the repeat memory activ
 - the same ordered pair of adjacent modules in under 10% of sites;
 - silhouette hash repeats within the last 20 sites of an archetype: under 5%;
 - **content shares** (4.5), over all rooms of 10,000 sites per size class and per holder row: each class within 4 points of its target in the faction table (so pirates: trap 6 to 14%, combat 36 to 44%; everyone else: trap 1 to 9%); **UC and Freestar: exactly zero traps in every site, a hard rule, tested on every seed**; combat + trap room count per site inside the size class's range of 4.5; per site: at least one special, at least one empty room before the boss, no two trap rooms in a row on any route;
-- **holder change:** for 1,000 layouts, run the holder through UC, pirates, another faction and back to UC: the layout hash never changes, traps are zero under UC both times, combat plus trap rooms are the same set of rooms under every holder, and the shares under each holder meet its row;
+- **holder change:** for 1,000 layouts, run the holder through UC, pirates, another faction and back to UC: the layout hash never changes; after each change every room's dressing layer and sign set and every zone's light mood belong to the new holder's row of the faction table (no slot left with the old holder's banner unless `over_builder` or a takeover trace put it there; each zone mood is one of the holder's own), the `SITS` record round-trips through the save format byte for byte, and a record written under ruleset n re-places identically under ruleset n+1; **condition and repair** (5.5), over 1,000 layouts with every subset of up to 4 damaged sections: V1 to V8 hold in every damage state; only the transitions of the diagram occur (a state machine test over random war-layer event sequences, including interruption, takeover during repair, and neglect); while being repaired no trap is armed under any holder, the repair layer is present at every section still damaged and absent elsewhere, zones under repair carry the work-light mood, the garrison is reduced; sections restore in the fixed order and never beyond `repair_done`; an interruption never loses a restored section without a new damage event; the layout hash never changes; **takeover reset** (5.5): after each change the state model holds no corpse, no spent trap, no open gate and no taken key, every gate has a key placed under V4 and V8 for the new holder, `secrets_open`, `way_down` and `discovered` are unchanged, every player-placed item is either in place or in the lost-property container (none lost), no pool cell stays bound, and no clean-up step is scheduled while the player-present flag is set; traps are zero under UC both times, combat plus trap rooms are the same set of rooms under every holder, and the shares under each holder meet its row;
 - **trap variety:** type shares per faction (no type above 35% of that faction's traps), the repeat rules of 4.5, tell visible on 100% of traps, a counter and a way round on 100%;
 - **keys** (V4 and V8 hold on 100%, they are hard rules): share of gates whose door is met before the key (80% or more; 100% for the first gate of a site); key room distance off the main line; number of colours per size class within the table of 4.1; no key in a secret room, ever;
 - **secrets:** on 100% of seeds the site can be finished (boss reached, every key taken, exit reached) with every hidden edge closed;
@@ -670,7 +760,7 @@ Neither is chosen here. Modules carry data for both. If both fail, the same core
   - A record of a site **never discovered** is dropped by appending a tombstone when the site is removed. If an older save still holds that site, it is regenerated on demand (`procgen.layout_missing ... action=regenerated`); nobody has seen it, so a different result harms nothing.
   - Compaction: at campaign load, when tombstoned bytes exceed 25% of the file or 1 MB, the live records are written to a new file, checked, and renamed over the old one. No other rewrite exists.
 - New campaign or New Game Plus: the table and layouts reset with the campaign (starter 3.3).
-- **Save cost target:** 2,000 discovered sites. Per-save file: 64 bytes ledger + up to 64 bytes state a site, about 0.25 MB, inside the pre-save seat's 5 ms budget. Layout side file: 1.2 to 2.2 MB, appended once per new site, never rewritten (5.3). In the game's own save: the lot instances (cost per kept site is P5), the loaded site's structure (T-b), and the changed interactive objects of sites not yet reset (I-a or I-b), which is what a vanilla site costs too.
+- **Save cost target:** 2,000 discovered sites. Per-save file: 64 bytes ledger + 60 to 125 bytes state a site (5.5), about 0.3 MB, inside the pre-save seat's 5 ms budget. Layout side file: 1.2 to 2.2 MB, appended once per new site, never rewritten (5.3). In the game's own save: the lot instances (cost per kept site is P5), the loaded site's structure (T-b), and the changed interactive objects of sites not yet reset (I-a or I-b), which is what a vanilla site costs too.
 - **Uninstall:** what is in the save is lot instances whose template is in our plugin, one site's structure, and pooled or created interactive objects with the game's own base forms. Removing the plugin mid-playthrough is not supported, but must not crash: P11 run against a lot.
 - **DLL missing for a session:** lots appear empty (ground and marker only). The next session with the DLL rebuilds them from the stored layouts. The README says so.
 
@@ -711,6 +801,7 @@ What U-a must handle, because a pool cell is a vanilla interior cell with vanill
 - **Engine reset timers.** `iHoursToRespawnCell` = 168 and `iHoursToRespawnCellCleared` = 480 (DATA, `Starfield.esm`) reset an interior on the engine's clock, independent of the surface lot and of the war layer. Either the pool cells are flagged never to reset (if such a flag exists and covers pooled references: R20) and we reset them ourselves when the site resets, or we accept the engine's reset and make our state follow it (re-bind interactive objects after a reset, keep our bits). P23 gains a step that waits past the timer.
 - **Location.** A cell's location, its cleared state and any alias filled from it belong to the cell, not to the site bound to it. Model chosen: the pool cell carries **no location of its own; the interior counts as part of the surface site's location** (the location reference is re-pointed at binding, or, if that cannot be done at run time, the cells stay without a location and "cleared" for the whole site is ours to set on the surface location when the far part's boss dies). Which of the two is possible is R20.
 - **Inherited changes.** Whatever the engine saved for the cell under its previous tenant (dropped items, moved objects, change forms on pooled references) is still there at a re-bind. Freeing a cell therefore means: delete every created reference, delete or move out every foreign reference found in the cell (the player's dropped items go to the surface part's lost-property container rather than vanishing), reset each pooled reference, and verify the cell is empty before it is bound again (`poolReset=<ok|fail>` in P23, plus a re-bind-after-a-drop step).
+- **Takeovers free cells** (marth's ruling, 5.5): when a site changes holder the new holder cleans up, so the interior's vanilla-level state (corpses, emptied containers, debris) is exactly what is meant to vanish. The cell is released at the takeover and the site falls back to bits with no visible loss. The same holds when the war layer restocks a site, and after the vanilla reset time. So a pool cell is only needed by interiors the player has fought in **and** that are still in the state the player left them. In a campaign with an active war that is a handful, and N = 24 is generous rather than tight.
 - **What N means.** The number of sites is unlimited (bind on entry, evict the least recently visited to bits). But only N interiors at a time keep vanilla-level state (corpses, containers, dropped items); an evicted one comes back rebuilt from its layout and our bits. N = 24 is a first value; it costs plugin size and save size, not run-time memory.
 
 Pipeline with a load edge:
@@ -725,7 +816,7 @@ player leaves                            -> cell unloads; structure removed (T-b
 ```
 - **Timing is the hazard:** the structure and its navmesh must be complete before the player has control. Two ways: place into the cell before the move (needs reference creation in a cell that is not loaded, unproven), or move first and hold the load screen or the player until placement ends (needs a hold, unproven). P20 tries both and logs which works.
 - **Deletion routes:** R1 to R5 act on the surface lot instance only. The pool cell is an ordinary plugin cell and is never deleted by planet content. When the surface part is really removed, our ledger frees the cell (delete our created references, reset the pooled ones). A save made inside an interior whose surface part was removed in another branch of saves loads normally: the cell and its contents are in that save.
-- **Save model:** as 7.4. Structure is saved only when the save is made inside (T-b); pooled objects are saved by the engine like any interior's; our state adds the binding (site identity to cell) and stays 64 bytes. Layout record 4 to 6 KB for an ultra.
+- **Save model:** as 7.4. Structure is saved only when the save is made inside (T-b); pooled objects are saved by the engine like any interior's; our state adds the binding (site identity to cell) and stays within the sizes of 5.5. Layout record 4 to 6 KB for an ultra.
 - **Uninstall:** a save made inside one of our interiors has the player in a cell that no longer exists. That is true of any mod interior; the readme says to save on the surface before removing the mod.
 - **Enemies and the lift:** whether hostiles follow through a load door is the engine's rule for any load door; we do not change it. Zones never span a load edge.
 
@@ -797,6 +888,7 @@ Recommended: **W-d first (it is part of the verifier anyway), then W-a.** W-c co
 | R19 | What terrain a lot can be placed against: placement conditions on the content nodes (slope, biome, landform), and what our code can read of the ground at placement (heights around the lot) | G4b (geographic reasons, 12.9) |
 | R20 | Interior cell reset and location: which cell and location flags stop the engine's respawn timers, whether they cover pooled references, and whether a cell's location can be set at run time | G4b (U-a) |
 | R21 | Whether the run-time navmesh generator can be requested for an interior cell (callers of 0x791010, the interior triangle-count setting) | G4b; if yes, backend D becomes possible indoors |
+| R22 | Vanilla material per faction for the dressing and lighting columns of 5.5: banners, flags, decals, graffiti, lamp and light colour variants; and how corpses and decals in a cell are removed by code | G3 |
 | R16 | Limits on actors in high process and in combat, and on shadow-casting lights: no setting was found by name (12.2); find them in code or measure by P18/P19 | G4 |
 
 ### 9.2 In-game probes
@@ -978,7 +1070,7 @@ What follows:
 | **Navmesh waits** | `uNavMeshGenerationWaitingTimeoutMS` 6,000, `fDynamicNavMeshGenerationWaitingTimeoutMS` 12,000 | READ (defaults) | A site whose navmesh work exceeds these may be entered before it is ready. P10, P18, P21 time it. |
 | **Our generation** | Not built. Budgets in 6.4 | target | Proven in G0 on grey-box modules at 55 and 90 rooms. |
 | **Our placement** | About 150 reference creations for a complex, 250 to 300 for an ultra, each expanding a pack-in | INFERRED | The cost is the engine's attach work for the same number of references as the vanilla site of that size. Outdoors we spread it over frames while the player is beyond 150 m; indoors it happens in the load screen (P20). |
-| **Our save cost** | Layout 2 to 3 KB (complex), 4 to 6 KB (ultra), once; state 64 bytes | computed | Negligible beside the instance itself (P5). |
+| **Our save cost** | Layout 2 to 3 KB (complex), 4 to 6 KB (ultra), once; state 60 to 125 bytes (5.5) | computed | Negligible beside the instance itself (P5). |
 
 **Zoning (from the facility size up):** rooms are grouped into zones by level and wing (4 to 8 rooms each). Actors of zones more than two zones from the player along the walk graph are not spawned yet or are held asleep; they wake when the player enters a neighbouring zone or when an alarm calls them, and then travel by the real routes. The count awake at once is capped (first value 40, set from P19).
 
