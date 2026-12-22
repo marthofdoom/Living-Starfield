@@ -77,6 +77,12 @@ Goal: sites truly randomised on discovery, seamless like vanilla, kept as discov
 - Diplomacy follows the Phase 1b capture matrix (Armistice included).
 - The decision code is actor/faction-generic, so it can later feed Harbinger's all-NPC goal.
 
+## Phase 5a — Civilian settlement follows peace (marth, 2026-12-22)
+- Civilian, corporate and settler factions only settle in mostly uncontested areas. When a zone turns militant (contested, or held by a militant faction), its civilian sites are protected by the authority or evacuated, not left to be slaughtered.
+- The starmap overlay (Phase 7) shows where relative peace exists, so the player can read where settlers will be.
+- Raids by Spacers or pirates on a civilian site in a peaceful zone are rare, and the authority arrives in a timely manner (Phase 4 responders).
+- Story consequence (procedural sites): civilian sites carry family ties and evacuation or raid stories; militant sites carry comrades and commanders.
+
 ## Phase 5b — Threat + desperation (per situation, per outpost)
 - **Threat** is how dangerous a place or situation looks to the people in it: who is nearby, recent losses, the player's record there, and how strong the attackers are. It sets the size of the response, garrison posture, patrol density, and whether to send for help or abandon the place.
 - **Desperation** is how close a group is to losing what it needs: territory share, supply, manpower, leadership, and how cut off its outposts are. It changes behaviour, not just numbers. Desperate outlaws raid supply and civilians, hit soft targets, ambush, retreat, surrender, or turn on each other, and desperate authorities pull troops off the frontier or hire Ecliptic.
