@@ -50,7 +50,7 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - Markers per km2 inside the hull of all markers: Skyrim 21.0, Fallout 3 20.8, New Vegas 18.5, Fallout 4 36.2.
 - Run speed, m/s: Skyrim 5.29, Fallout 3 and New Vegas 4.40, Fallout 4 5.33 (player), Starfield 5.0 (`Human_Default_MT`; sprint 7.7).
 - Starfield spacing globals: standard 400, POI 600, nearby 250. Immersive Planet Density: 200, 300, 125. That they are metres is inferred.
-- Requests per block: 2-3 in code, raised to 4-5 by Starfield.esm. Block size not established.
+- Requests per block: settings 2 and 3 in code, 4 and 5 in Starfield.esm. The game draws from Min to Max - 1 (read at 0x18AD81A), so vanilla is always 4; Min equal to Max gives an unbounded count. The count is scaled by biome density and by block cells / 256, so a block is 16 x 16 cells here.
 - Site worldspaces are mostly 500 to 700 m square (163 of the OE/DR/RL/LC/POI worlds are 500, 600 or 700).
 - `uPlanetContentMaxSavedOverlays` defaults to 100 in code, with no override in Starfield.esm or the ini files. It caps the younger saved sites only (see Site limits).
 
@@ -76,3 +76,10 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 ## In-game settings for mods (read from mod files and the exe, not seen running)
 - `GPOF` = one gameplay option, `GPOG` = a group listing options. Numeric options carry `GPOD` = min, max, step (floats, inferred from two mods' values) and a default value; yes/no options have TNAM 0.
 - The exe has `GameplayOptionChangedEvent`, `GameplayOptionAppliedEvent` and `GameplayOptionUpdateFinishedEvent` sources, so a native plugin should be able to listen without Papyrus.
+
+## Settings, globals and options (read in Starfield.exe 1.16.244 on 2026-12-22, not seen running)
+- A `GMST` record is not a form. Its `EDID` is matched against the registered game settings, ignoring a `:Section` suffix on the registered name, and `DATA` is read into that setting object (0x59F2B2, 0x6843D0, 0x684160). The planet content settings are registered as `<name>:PlanetContent`.
+- A game reset (`PerformGameReset` 0x1896280) puts every game setting back to its code default, then calls the data handler's load function. That this re-reads plugin `GMST` records is inferred.
+- A save stores every non-constant global (form id and value) and restores them on load (0x182D5A0, 0x182BAE0). Constant globals (form flag 0x40) are never saved. All `PCM_BlockCreation_HabitabilityChance*` and `PCM_BlockCreationMinDensity_*` globals are constant; the `PCM_Cooldown_*` globals are not.
+- A gameplay option keeps min, max, step, current and default values (`+0x68` to `+0x78`). The current value is saved per save as one float, only when changed, and reverted to the default on a game reset. A step is found by its `VORV` being equal to the value. No subrecord links an option to a global or a setting.
+- One function creates a site: 0x18AB8D0, with the source worldspace (the layout) as its third argument. Block creation has 402 distinct source worldspaces in the installed game (about 270 built sites, 130 natural features); see PLAN-DENSITY-CHANCES.md 7.
