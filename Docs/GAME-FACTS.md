@@ -83,3 +83,11 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - A save stores every non-constant global (form id and value) and restores them on load (0x182D5A0, 0x182BAE0). Constant globals (form flag 0x40) are never saved. All `PCM_BlockCreation_HabitabilityChance*` and `PCM_BlockCreationMinDensity_*` globals are constant; the `PCM_Cooldown_*` globals are not.
 - A gameplay option keeps min, max, step, current and default values (`+0x68` to `+0x78`). The current value is saved per save as one float, only when changed, and reverted to the default on a game reset. A step is found by its `VORV` being equal to the value. No subrecord links an option to a global or a setting.
 - One function creates a site: 0x18AB8D0, with the source worldspace (the layout) as its third argument. Block creation has 402 distinct source worldspaces in the installed game (about 270 built sites, 130 natural features); see PLAN-DENSITY-CHANCES.md 7.
+
+## Console travel (read in Starfield.exe 1.16.244 on 2026-12-22, not seen running)
+
+- The console landing commands `lop`, `lopb`, `lopa` and `lapm` are stubs in the release exe: their execute handler is 0x2B75D0 (`mov al,1; ret`).
+- `cow` (handler 0xC68B60) is real, but procedural planets have no worldspace record of their own to jump to.
+- `mtp` (0xC7BAC0) only moves a ship; a fresh start has none.
+- So a never-landed planet cannot be reached by console alone: a test needs the game's own landing function called from a DLL, or a save in orbit.
+- Enlil (EnlilStar 0x5E5CD) is 21.2 ly from Narion and 24.5 ly from Alpha Centauri (STDT BNAM positions). Enlil IV: PNDT 0005DEDA, LCTN 0001B707, system keyword LocTypeNoHumanPresence.
