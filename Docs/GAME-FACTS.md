@@ -52,10 +52,10 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - Starfield spacing globals: standard 400, POI 600, nearby 250. Immersive Planet Density: 200, 300, 125. That they are metres is inferred.
 - Requests per block: 2-3 in code, raised to 4-5 by Starfield.esm. Block size not established.
 - Site worldspaces are mostly 500 to 700 m square (163 of the OE/DR/RL/LC/POI worlds are 500, 600 or 700).
-- `uPlanetContentMaxSavedOverlays` defaults to 100 in code, with no override in Starfield.esm or the ini files. Meaning inferred from its name: test it.
+- `uPlanetContentMaxSavedOverlays` defaults to 100 in code, with no override in Starfield.esm or the ini files. It caps the younger saved sites only (see Site limits).
 
 ## Site limits (read in Starfield.exe 1.16.244, not seen running)
-- Function 0x18B30D0: collects saved sites on worlds other than the current one that are older than a time limit; if there are more than `uPlanetContentMaxSavedOverlays` (100), sorts them and removes the excess, skipping any that are in use.
+- Function 0x18B30D0 runs at every save (only caller: SaveGame 0x18425D0). Sites on other worlds whose block of land was last visited more than `iHoursToRespawnCell` (168) x `HoursToRespawnCellMult_DO` game hours ago are deleted outright, with no count limit. Of the younger ones, if more than `uPlanetContentMaxSavedOverlays` (100) remain, the oldest are removed until 100 are left, skipping any the game refuses (player ship or outpost there). So raising the 100 cannot keep a site for a playthrough. See PLAN-STARTER.md 1.3.
 - `PCM_BlockCreation_DRsRLs` (dungeons): its 1,000 in NAM1 is only a fallback. The game uses the NAM2 global when set, here `PCM_BlockCreationMinDensity_Standard` (400), so dungeons follow the standard spacing (read at 0x7680AF, 0x7683DD, 0x7C4336). It also requires more than 4,000 m from `PCM_OverlayExclusionZone_HumanLocations`.
 - Planet content trees: PRTN = parent, PRVN = previous sibling; children attach themselves, so a mod's nodes survive another mod overriding the parent. A block is treated as 16 x 16 cells of 100 m (reviewer's reading, not seen running).
 - Mod 10059 sets `fPlanetContentMaxNewWorldspacesPerScan` 4 to 35, `uPlanetContentMaxRequestsPerBlock` 5 to 10, worldspace request points 0-15 to 5-40.
@@ -72,3 +72,7 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - Kryx, Ixyll, Algorab and Kavnyk are settled but beyond the civilized distance (5.5 pc).
 - Functions: 77 GetRandomPercent, 837 IsTrueForConditionForm, 858 BodyHasKeyword, 860 SystemHasKeyword, 861 GetDistanceFromLocationWithKeyword, 896 GetDistanceGalacticParsec.
 - 27 quests use `HabitabilityCheck` (22 `OE_*`, 4 `MB_Passenger*`, 1 Shattered Space).
+
+## In-game settings for mods (read from mod files and the exe, not seen running)
+- `GPOF` = one gameplay option, `GPOG` = a group listing options. Numeric options carry `GPOD` = min, max, step (floats, inferred from two mods' values) and a default value; yes/no options have TNAM 0.
+- The exe has `GameplayOptionChangedEvent`, `GameplayOptionAppliedEvent` and `GameplayOptionUpdateFinishedEvent` sources, so a native plugin should be able to listen without Papyrus.
