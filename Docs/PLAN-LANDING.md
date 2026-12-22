@@ -1,6 +1,8 @@
 # Plan: the landing call (dev build only)
 
 Tier A. Planned by Fable; a fresh Opus codes it; another Opus reviews it. Base: branch `stage-dr`, HEAD 067ce93.
+Revision 2 (after the Opus 5.6 plan review): every finding was checked in the exe and applied; the changed places are
+1.1, 1.2, 1.3, 1.4, section 2, section 3 (new spots), 4.3, 4.4, 4.6, 4.7, 4.8, section 5, 6.1 and 6.3.
 
 Goal: the automated density test (`Docs/PLAN-DENSITY-CHANCES.md` 6.3) reaches the surface of a never-landed procedural
 planet with no manual play and no prepared save. The dev DLL calls the game's own landing function. The release DLL does
@@ -9,7 +11,8 @@ not change by one byte.
 Tags: **READ** = read in Starfield.exe 1.16.244.0 or the game files for this plan. **OBSERVED** = seen in a game log.
 **INFERRED** = not read to the end; a probe of section 6.1 settles it. Addresses are RVAs. Scripts and dumps:
 `_local/research-tools/landing/` (`rows.py` prints every row and range below from the exe; `coords.py`, `biom.py`,
-`spots.py`, `planet.py` are the coordinate and biome readers).
+`spots.py`, `planet.py` are the coordinate and biome readers; `origin.py` predicts the origin and the arrival position
+of a spot; `checkplan.py` checks every id and byte row of 4.2 and 4.3 against the exe).
 
 ## 0. Decisions
 
@@ -17,12 +20,17 @@ Tags: **READ** = read in Starfield.exe 1.16.244.0 or the game files for this pla
    `Land(&out, bodyId, &coords, 0, false, 0)`. It is the function the star map's landing-site choice calls.
 2. **No ship is needed, and no bootstrap beyond one save.** Every ship use on the path is null-checked (READ, 1.4). The
    run starts in QASmoke (`coc QASmoke`, no ship, no quests), saves `LSDT_base` there itself, and lands from there.
+   That the start has no home ship either is an assumption the first log settles (`marker=0`, 1.4).
 3. **Where the call runs: a new dev seat T5, not the frame job.** The frame job runs inside the renderer's frame submit
    and under SFSE's task mutex (READ in marth Loot Fix `Docs/PLAN-THREADING.md` 1.3 and 2.3). `Land` takes the planet
    state write lock, loads the planet and waits for planet content work, so it must not run there. T5 is the call of the
    console queue drain in the main-loop pass (0x1886327): the place where `cow` and `coc` make the same engine calls.
 4. **Spots** are longitude and latitude in degrees on Enlil IV; the DLL converts to radians (the function's unit).
-5. **Equivalence**: the manual landing is no longer needed before the numbers are used. One difference is left (no
+   The world's origin is not the landing point: it is the nearest half-tile corner, and the playable area is +-3,950
+   units around it (1.3). The spots are chosen to arrive within 600 units of the origin, so the 1,080-unit walk fits.
+5. **A landing is proven, not assumed**: a cell handle alone does not prove that `Land` asked for the travel (1.1). The
+   DLL requires the travel request right after the call and the returned position at arrival (4.4, 4.6).
+6. **Equivalence**: the manual landing is no longer needed before the numbers are used. One difference is left (no
    landing overlay without a ship); a log-only A/B run replaces the manual check (section 5).
 
 ## 1. The game's landing path (READ unless marked)
@@ -36,13 +44,19 @@ struct Out40 { u32 cellHandle; u32 pad; void* marker; float pos[3]; float rot[3]
 ```
 
 - Failure: `out->cellHandle == *0x61FAEB0` (the null cell handle; compared at 0x17DEE63). Then nothing else happens.
+- **A cell handle that is not null does not prove a travel request.** `Land` returns without one in two more cases:
+  the handle does not resolve to a cell (0x17DEEB3 jumps to the copy of `out`), and a home ship exists, the player is
+  not aboard, and the search made no landing marker (0x17DEF7A-0x17DEFA0: it only calls 0x789850). So the proof of a
+  started travel is `byte [player+0xA9D] != 0` right after the call: 0x1A67830 swaps the request into player + 0xA08,
+  and only the player update of the next pass consumes it.
 - Callers (all seven rel32 references in `.text`): star map `StarMapMenu_SelectedLandingSite` handler 0x1689370
   (call at 0x1689434: body `[this+0xC90]`, coords from the event, marker handle from the event, `shipLanding` 1, mode 0;
   it refuses only during a grav jump); `cow` 0xC68B60 (0xC68FD9: handle 0, `shipLanding` 0, mode 0); the body of the
   stubbed `lop` 0xC7BC80 (0xC7BEE1: mode 1); ship HUD `ShipHud_Land` and `lopm` (0x155ED0A, 0x155EE45); star map menu
   0x16BBDE0 (0x16BC5A6); 0x17C6880 (0x17C6BCA: the current body again, handle 0, 0, 0; posted as a job by the save/load
   request handler 0x18844B0).
-- Steps: active ship or null (0x17E0490), the player's ship ref (0x1A6BD50), the ship whose interior the player stands
+- Steps: the ship (0x17E0490: the piloted ship if the player is aboard it, **else the player's home ship**,
+  0x17E052C), the home ship itself (0x1A6BD50, a component of the player), the ship whose interior the player stands
   in (0x2116840) — all three may be null. Then `0x78B030(planetState [0x5FD9C30], &out, bodyId, &request)` (1.2). If
   the cell handle resolves (0x3C6980, 0xB20C00): build a 0x98-byte travel request (worldspace = `[cell+0x110]` for an
   exterior cell, position and rotation from `out`), `0x1A67830(player + 0xA08, &request)`, `0x1A5F240(player)`, then
@@ -57,9 +71,16 @@ struct Out40 { u32 cellHandle; u32 pad; void* marker; float pos[3]; float rot[3]
   +0x24, word at +0x28, 0x22CC3ED).
 - Gets or creates the body's surface tree (0x96B8E0: a form of type 0xB6 holding the body id at +0x54 and a grid of
   256 x 256 tiles per hemisphere, +0x50 = 0x100, 0x96E106), turns `coords` into a grid key (0x96EFB0 -> 0x96ECB0).
-- `0x789CE0(state, bodyId, &key)` sets the current planet: body 0 unloads (0x788E70); the same body moves the position
-  (0x789850, 0x78A5B0); another body unloads, loads the planet (0x78A120, not read line by line) and sets the position.
-  Current body id: `[state+0x80]`; current coords: `[state+0x98]`.
+  **0x96EFB0 snaps the key to a half tile** (0x96EFE5-0x96F066): block 0-3 -> 0, 4-11 -> 8, 12-15 -> block 0 of the
+  next tile; cell 0. That snapped key is the **world origin**.
+- `0x789CE0(state, bodyId, &key)` sets the current planet: body 0 unloads (0x788E70). Another body: unload, load the
+  planet (0x78A120, not read line by line), set the position (0x78A5B0). **The same body with another origin block
+  (0x789E07) also unloads everything and loads it again** (0x789FE9: 0x788E70, then 0x789CE0 once more); only the same
+  body with the same origin block takes the short path (0x789850). So spots B and C, called from the surface of the
+  same body, are full reloads, as a star map landing at another site of the same planet is.
+- Planet state after it: current body id `[state+0x80]`; coords asked for `[state+0x98]`; **origin coords
+  `[state+0xB0]`** (2 doubles) and **origin key `[state+0xC8]`** (hemisphere byte +0, tile u +4, tile v +8, block u
+  +0x14, block v +0x18; written at 0x78B532-0x78B58B).
 - With request byte +0x38 = 1 (set by `Land`): the landing-spot search 0x77FC20 on the `BGSPlanet::LandingMarkers`
   object `[state+0x148]` (1.4). The listeners' vfunc +0x30 (0x77DEB0 -> 0x77DD10) then sets the cell handle from the
   position: cell = floor(position x 0.01) in the planet's root worldspace. `out` is a copy of LandingMarkers +0x10.
@@ -67,8 +88,17 @@ struct Out40 { u32 cellHandle; u32 pad; void* marker; float pos[3]; float rot[3]
   form id and checked for type 0x56 (0x77F9B6). **INFERRED**: its cells for the landing area are made by 0x78A120 /
   0x78A5B0 (not read to the end).
 - The same function is what `coc` uses for a worldspace placed on a planet (0x1A2AED0 -> 0x17DFDF0 -> 0x78B030, same
-  request byte +0x38 = 1). **OBSERVED** (marth Loot Fix `_local/selftest-run5.log` 855-861): from the `coc QASmoke`
-  start with no ship, `coc LC017NASAExt01` arrived on Earth after 11 s and ran at 125-140 fps.
+  request byte +0x38 = 1). **OBSERVED** (marth Loot Fix `_local/selftest-run5.log` 830-861), and no more than this: in
+  a session started with `coc QASmoke`, after New Atlantis (Jemison already loaded) and a shop interior,
+  `coc LC017NASAExt01` changed the planet to Earth in 11 s through 0x17DFDF0. That shows the planet change from an
+  interior through 0x78B030 in that session. It does not show `Land`, nor the first planet of a session, nor a
+  procedural planet: **probe P3 is the first proof of those.**
+- A save load resets the planet first (READ): the save's planet section is read by 0x1825AC0 -> 0x7896D0 -> 0x7895A0 ->
+  0x788E70 (unload; current body id set to 0 at 0x78936D), before the player section 0x1829EC0 sets the saved body
+  through 0x78AF30 -> 0x78B030, and that only when the saved body id is not 0 (0x182AAFF). So after `load LSDT_base`
+  the current body is 0 (**INFERRED**: QASmoke's saved body id is 0; `land wait` prints `body=`, probe P10) and spot A
+  loads Enlil IV anew. Whether everything the planet content manager generated is dropped by that unload was not read
+  to the end; it is the same assumption the density plan makes for its prepared save.
 
 ### 1.3 Body id and coordinates
 
@@ -81,13 +111,26 @@ struct Out40 { u32 cellHandle; u32 pad; void* marker; float pos[3]; float rot[3]
   both; direction = (cos lat cos lon, cos lat sin lon, sin lat)). The sign of the latitude picks the hemisphere
   (0x2332279). Each hemisphere is projected onto a 256 x 256 tile square, pole at the centre (0x23321F0).
 - Grid size: a tile is 16 blocks of (`uBlockSize:Stitching` 10 + `uBlockMergeZoneSize:Stitching` 2) cells, a cell is
-  100 units: one tile is 19.2 km. `uMaximumPlayableAreaWorldCoord:General` is 4096.
+  100 units: one tile is 19.2 km.
+- **Positions are relative to the world origin** (the snapped key, 1.2): 0x78D370 returns x = 100 x (cells from the
+  origin along u), y = 100 x (cells along v) (0x96F940, 0x78D417), z from the terrain. A point is 0 to 47 or -48 to -1
+  cells from its origin on each axis.
+- **With no ship the point is clamped to +-39 cells from the origin** (0x3A5990 with range 1, 0x3A5A2F-0x3A5A78: limit
+  = min(8 x 12, 2 x `uMaximumPlayableAreaWorldCoord` 4096 / 100) / 2 - range = 40 - 1). The overlay branch calls it
+  with range max(`uMinCellsFromBorder` 17, the search range): +-23 cells, or +-15 on a coast (0x7801CD-0x78022D).
+- **The playable border is +-3,950 units from the origin on x and y** (0x1A33CB0, id 102678: the same 40 cells x 100
+  - 50, tested against the player's position; `bBorderRegionsEnabled:General`, value 0x5F46D58).
 - The stubbed `lop` ("lop <planetname> <lon> <lat> <deg or rad>") passes its two floats in this order (0xC7BC80).
 
 ### 1.4 No ship: what runs and what does not
 
 - `Land` with all three ship pointers null: no dereference (tests at 0x17DED11, 0x17DED77, 0x17DED9A, 0x17DEDED,
   0x17DEFAD, 0x17DF088). The request to 0x78B030 has ship = null (+0x30).
+- **"No ship" means no home ship either** (0x17E0490 falls back to it, 1.1). That a `coc QASmoke` start has no home
+  ship is an **assumption**; the home ship is a component looked up by the player's form id (0x1A6BD50 -> 0x130FEB0),
+  not a field the DLL can read cheaply. The log decides: `marker=0` in `land done` means the no-ship path ran. With a
+  home ship the overlay branch runs whatever `bOnlyForShip` says, a marker is made (`marker=1`) and the A/B of section
+  5 has nothing to compare: the run is then a ship-style landing and the report must say so.
 - 0x77FC20 with ship null: `bOnlyForShip:Landing` (value byte 0x5E8F800, code default 1) is tested at 0x77FCAD. With
   the default it goes to 0x78018D -> 0x780275: it only finds a valid coordinate near the one asked for (0x3A5990, range
   1) and its surface position (0x78D370). **No landing overlay and no landing marker are made.**
@@ -121,8 +164,8 @@ a ship. The landing overlay itself is registered by 0x18B0920 from 0x77E350.
      seen, step 1 starts, `DT step ready`, the `sOnce` lines, the first spot.
 - **OBSERVED** (marth Loot Fix `_local/selftest-run15.log` 651-675): `save <name>` then `load <name>` through the
   console queue work in a `coc QASmoke` session; the load took 3 s.
-- `LSDT_base` is written again at every launch, in QASmoke, before any planet was touched. Every step loads it, so
-  every step sees Enlil IV never landed on.
+- `LSDT_base` is written again at every launch, in QASmoke, before any planet was touched. Every step loads it; the
+  load unloads the planet state (READ, 1.2), so every step starts spot A from body 0. P10 checks it in the log.
 - `AutoOnLoaded` acts only in `WaitFirstLoad` or when `g_awaiting` is set, so a save taken for a load (`GapLoad`) in
   `Boot` / `BootSave` changes nothing. With `bBootstrap=0` the old behaviour stays (a prepared save).
 
@@ -132,23 +175,31 @@ a ship. The landing overlay itself is registered by 0x18B0920 from 0x77E350.
 FrozenNoLife03 (BIOM 000FC61E, 65 %). `planetdata/biomemaps/enlil iv.biom` is two 256 x 256 grids: frozen around each
 pole, rocky desert towards the equator, a ragged border between about 10 and 35 degrees of latitude.
 
-| Spot | lon, lat (degrees) | radians passed | Tile (hemisphere, u, v) | Biome |
-|---|---|---|---|---|
-| A | 35, 7 | 0.610865, 0.122173 | north, 231, 207 | DesertRockyNoLife07 |
-| B | 155, 7 | 2.705260, 0.122173 | north, 19, 187 | DesertRockyNoLife07 |
-| C | 45, 45 | 0.785398, 0.785398 | north, 166, 166 | FrozenNoLife03 |
+| Spot | lon, lat (degrees) | radians passed | Origin (hemisphere, tile u, v, block u, v) | Arrival x, y predicted | Biome |
+|---|---|---|---|---|---|
+| A | 33.6, 7.05 | 0.586431, 0.123046 | north, 232, 204, 0, 8 | -400, -200 | DesertRockyNoLife07 |
+| B | 153.5, 7.25 | 2.679080, 0.126536 | north, 20, 190, 8, 8 | -500, 600 | DesertRockyNoLife07 |
+| C | 43.5, 43.85 | 0.759218, 0.765327 | north, 168, 166, 8, 8 | -400, 200 | FrozenNoLife03 |
 
-- Apart: A-B 120 degrees of longitude (212 tiles), A-C 38 degrees (77 tiles), B-C 92 degrees. One tile is 19.2 km, so
-  every pair is more than 1,000 km apart; 5 km is a quarter of a tile.
+- **Why these numbers** (revision 2): the arrival position is counted from the world origin, the nearest half-tile
+  corner, and the playable border is +-3,950 around it (1.3). The first plan's spots arrived at (2100, 500),
+  (3900, -2600) after the clamp, and (-2700, -2700); B's 1,080-unit walk would have crossed the border. The new spots
+  arrive within 600 units of their origin with x negative, so the walk in +x ends at x = 580 to 680. They are 4 or more
+  cells inside the +-39 cell clamp, and inside the overlay branch's +-23 cells too, so the clamp moves nothing in
+  either mode of section 5. `origin.py "enlil iv" <lon> <lat> ...` prints the origin, the arrival and the biomes.
+- The arrival is a prediction from a Python port of 0x96ECB0 and 0x23321F0 (`coords.py`); one cell (100 units) of
+  rounding difference is possible. Probe P5 compares it with `pos=` in the log; a larger difference means the port is
+  wrong and the spots must be recomputed before any number is used.
+- Apart: A-B 118 degrees of arc, A-C 38, B-C 99. One tile is 19.2 km, so every pair is more than 1,000 km apart.
 - The biome of each spot is the same within 8 tiles under every square symmetry of the grid and in both hemisphere
   grids (`spots.py`): the order and orientation in which the game indexes the .biom grid was not read, and this choice
   does not depend on it. Longitudes at multiples of 90 degrees and latitudes below 1 or above 89 are avoided (tile
   seams, the hemisphere edge, the pole).
-- Repeatable: the same doubles go into the same function at every step, after the same load. The game may move the
-  point to a valid coordinate nearby (0x3A5990, range 1); the log prints the position it returns, and P5 checks that
-  it is the same at every step.
-- Two biomes on purpose (the density factor is per place). For one biome only, replace C by `270 4` (desert at every
-  longitude at 4 degrees).
+- Repeatable: the same doubles go into the same function at every step, after the same load, which resets the planet
+  (1.2). The log prints the origin key and the position at every landing; P5 checks they are the same at every step.
+- Two biomes on purpose (the density factor is per place). For one biome only, replace C by `273.1 4.4` (desert,
+  arrival -500, 200; 119 degrees from A and from B).
+- Any new spot: |arrival x| and |arrival y| at most 1,500, the walk's end inside +-3,900, one biome in `origin.py`.
 
 ## 4. The dev DLL change
 
@@ -193,7 +244,7 @@ comment only. `HostTest`'s `callers()` must count `E8` and `E9` references alike
 `LookupFormByID` is the release row `kChecks[kFn_LookupFormByID]` (id 47401, 0x5DE3B0); take its address the way
 `DevSeats.cpp:200` takes the main thread id.
 
-### 4.3 Ranges to add to `kDevRanges` (`DevTable.cpp:31`; `kDevRangeCount` 3 -> 18)
+### 4.3 Ranges to add to `kDevRanges` (`DevTable.cpp:31`; `kDevRangeCount` 3 -> 25)
 
 Each proves one thing the call or a read relies on. Bytes as printed by `rows.py` from the exe.
 
@@ -214,6 +265,16 @@ Each proves one thing the call or a read relies on. Bytes as printed by `rows.py
 | 13 | no ship and `bOnlyForShip:Landing` set: no landing overlay | 51611 | 0x77FC20 + 0x84 | `4D 85 F6 0F 85 E1 03 00 00 40 38 3D 4C FB 70 05 0F 84 CF 03 00 00 48 8B 9D B0 00 00 00 48 85 DB 0F 84 C3 04 00 00` |
 | 14 | player update reads the parent cell +0xB0 and the travel request flag +0xA9D | 102632 | 0x1A20380 + 0x91 | `49 8B 86 B0 00 00 00 48 85 C0 74 37 8B 40 20 C1 E8 04 A8 01 74 2D 41 38 9E 9D 0A 00 00 0F 84 10 01 00 00 8B 05 56 AA 7D 04 41 39 86 7C 0A 00 00 74 11 49 8D 8E 08 0A 00 00 E8 51 A9 FF FF E9 60 2F 00 00 41 80 BE 9D 0A 00 00 00` |
 | 15 | current body id is planet state +0x80 | 97702 | 0x17C6880 + 0x3D | `48 8B 05 6C 33 81 04 8B 98 80 00 00 00` |
+| 16 | `Land` makes no travel request when the cell does not resolve | 97897 | 0x17DEC70 + 0x240 | `4D 85 ED 0F 84 E0 02 00 00` |
+| 17 | `Land` makes none either with a home ship and no marker | 97897 | 0x17DEC70 + 0x305 | `45 84 F6 75 2B 48 83 7C 24 40 00 74 23 C6 45 DE 01 48 8B 0D A3 AC 7F 04 48 8B 81 48 01 00 00 48 83 78 18 00 75 0E E8 B0 A8 FA FE E9 E5 01 00 00` |
+| 18 | origin coords at planet state +0xB0, origin key at +0xC8 | 51740 | 0x78B030 + 0x4FD | `C5 F8 10 4D E8 C4 C1 78 11 8E B0 00 00 00 C4 C1 7B 11 B6 C0 00 00 00 49 8D 9E C8 00 00 00` |
+| 19 | the origin key is snapped to a half tile | 57898 | 0x96EFB0 + 0x25 | `44 8B 4F 14 32 D2 44 8B 47 18 41 BA 08 00 00 00 41 83 F9 0C 72 24 8B 43 50 8B 4F 04 FF C8 3B C8 72 0C 38 17 B2 01 0F 94 C0 88 07 2B 4B 50 8D 41 01 33 C9 89 47 04 8B C1 EB 0C 33 C9 41 83 F9 04 8B C1 41 0F 43 C2 89 47 14` |
+| 20 | the position is 100 x the cells from the origin | 51762 | 0x78D370 + 0xA7 | `8B 8C 24 B0 00 00 00 8B 94 24 B4 00 00 00 6B C1 64 48 8B CE C5 F0 57 C9 C5 F8 57 C0 C5 F2 2A C8 6B C2 64 C5 FA 11 0B C5 FA 2A C0 C5 FA 11 43 04` |
+| 21 | the clamp: min(8 x block, 2 x playable / 100) / 2 - range cells | 39355 | 0x3A5990 + 0x9F | `8B 05 DB 0D B0 05 44 8B 05 B4 0C B0 05 44 03 05 2D 0D B0 05 44 8B 5D 5F 44 8B 55 63 8D 0C 00 41 C1 E0 03 B8 1F 85 EB 51 F7 E1 41 8B C3 44 8B CA 99 41 C1 E9 05 45 3B C1 45 0F 42 C8 44 8B C0 44 33 C2 41 D1 E9 44 2B 4D 7F` |
+| 22 | the playable border: the same cells x 100 - 50, around the origin | 102678 | 0x1A33CB0 + 0x8B | `8B 0D CF 2A 47 04 03 C9 B8 1F 85 EB 51 F7 E1 C1 EA 05 44 8B 0D 9C 29 47 04 44 03 0D 15 2A 47 04 41 C1 E1 03 44 3B CA 41 0F 42 D1 D1 EA 8B C2 C5 F8 57 C0 C4 E1 FA 2A C0 C5 FA 59 0D 3D 0F 4D 03 C5 F2 5C 25 75 0E 4D 03` |
+
+Ranges 20-22 are what the walk bound of 4.6 (+-3,900) rests on. The coder prints all rows again with `rows.py`
+(extended with 16-22) and copies from its output, not from this table.
 
 The existing range "the pass runs the console line queue" (0x1885CB0 + 0x667, 21 bytes) covers T5's five bytes. That
 is wanted (it pins the instructions around the seat). It is checked at load and at data load, both before `Install`;
@@ -231,7 +292,9 @@ struct LandRoute { LandFn land; PlanetOfBodyFn planetOf; void* (*lookupForm)(std
                    const std::uint32_t* nullCell; void* const* planetContent; };
 extern LandRoute g_land;   // filled in Plan(), emptied in Disarm()
 
-struct LandView { bool have, inWorld, exterior, travelPending; std::uint32_t body, lockOwner, lockWord, pcmQueued, pcmWaiting; float pos[3]; };
+struct LandOrigin { std::uint8_t hemisphere; std::uint32_t tileU, tileV, blockU, blockV; };          // planet state +0xC8
+struct LandView { bool have, inWorld, exterior, travelPending; std::uint32_t body, lockOwner, lockWord, pcmQueued, pcmWaiting; float pos[3]; LandOrigin origin; };
+struct LandResult { bool ok; const char* reason; LandOut out; std::uint32_t body, bodyBefore, tries, offMain; LandOrigin originBefore, originAfter; bool travelAfter; double ms; };
 LandView LandRead();                                              // reads only
 bool     LandPost(const char* spot, std::uint32_t planetForm, double lonDeg, double latDeg);   // frame job; false: no route or one is posted
 bool     LandTake(LandResult& result);                            // frame job; true once when the call has run
@@ -242,8 +305,9 @@ void     LandOnDrain();                                           // seat T5 onl
 Reads of `LandRead` (each proven by a range of 4.3): player `*g_land.player`; `inWorld` = player and `[player+0xB0]`
 not null; `exterior` = `(u8 [cell+0x48] & 1) == 0` and `[cell+0x110]` not null; `travelPending` = `u8 [player+0xA9D]`;
 `pos` = three floats at player + 0x8C; `body` = `u32 [state+0x80]`; `lockOwner` = `u32 [state+0x24]`, `lockWord` =
-`u32 [state+0x28]`; `pcmQueued` = `u32 [pcm+0x348]`, `pcmWaiting` = `u32 [pcm+0x34C]`. Every pointer is null-checked;
-`have` is false when the route or a singleton is missing.
+`u32 [state+0x28]`; `pcmQueued` = `u32 [pcm+0x348]`, `pcmWaiting` = `u32 [pcm+0x34C]`; `origin` = the key at
+state + 0xC8 (byte +0, u32 +4, +8, +0x14, +0x18; range 18). Every pointer is null-checked; `have` is false when the
+route or a singleton is missing.
 
 `LandOnDrain`, in this order; one request slot (`idle`, `posted`, `running`, `done`):
 
@@ -253,9 +317,17 @@ not null; `exterior` = `(u8 [cell+0x48] & 1) == 0` and `[cell+0x110]` not null; 
 4. `form = lookupForm(planetForm)`; null or `u8 [form+0x2E] != 0xBA` -> done, reason `bad form`. `body = u32
    [form+0x54]`; 0 -> `no body`. `planetOf(body) != form` -> `body mismatch`. No call in these cases.
 5. Log `DT auto land call ...` (4.7). This line is written before the call, so a hang or crash leaves it last.
-6. `coords = { lonDeg * pi / 180, latDeg * pi / 180 }` in double. `LandOut out{}; out.cell = *nullCell;` state
-   `running`; `g_land.land(&out, body, coords, 0, false, 0);` time it with `QueryPerformanceCounter`.
-7. Result: `ok = out.cell != *nullCell`; keep `out`, `body`, the time, `tries`. State `done`. Log `DT auto land done`.
+6. `coords = { lonDeg * pi / 180, latDeg * pi / 180 }` in double. Keep the view from step 3 (`bodyBefore`,
+   `originBefore`). `LandOut out{}; out.cell = *nullCell;` state `running`; `g_land.land(&out, body, coords, 0, false,
+   0);` time it with `QueryPerformanceCounter`.
+7. Straight after the call, on the same thread: `after = LandRead()`; `travelAfter = after.travelPending`,
+   `originAfter = after.origin`. Result, first failing test names the reason:
+   - `out.cell == *nullCell` -> `no cell` (the game refused the landing);
+   - `!travelAfter` -> `no travel request` (1.1: the cell did not resolve, or a home ship and no marker);
+   - `after.body != body` -> `body not set`;
+   - `bodyBefore == body` and `originAfter` equal to `originBefore` in all five fields -> `origin unchanged` (a landing
+     at another spot of the same body must move the origin; two spots of one run never share an origin block, section 3);
+   - else `ok`. Keep `out`, `body`, the time, `tries`. State `done`. Log `DT auto land done`.
 
 Logging from this thunk is allowed, unlike T1-T4b: it runs on the main thread only, as the frame job does, and never
 inside it (`log::Line` has one writer thread). `AutoTick` returns at once while the slot is `running` (it cannot be: a
@@ -288,12 +360,27 @@ nested frame job is stopped by the frame gate; this is the second guard).
   the last 5 s. Ready for `iLandDelaySeconds` without a break: `LandPost(...)`, state `LandCall`. Not posted after
   120 s: FAILED, with the view.
 - `LandCall`: `LandTake(r)`. Nothing after 60 s: `LandCancel()`, FAILED ("the console drain seat did not run the
-  call", with `tries` and the off-main count). `r.ok == false`: FAILED with the reason. Else state `LandTravel`.
-- `LandTravel`: arrived when `!v.travelPending && v.inWorld && v.exterior && v.body == r.body && Pending() == 0` and
-  (a gap over 1 s was seen and 10 s of frames passed since the last one, or 20 s passed with none). Then log
-  `DT auto arrived`, `g_x = v.pos[0] + spot.x`, `g_y = v.pos[1] + spot.y`, `Place()` only if the offset is not 0 0,
-  state `Settle`. Not arrived after 300 s: FAILED, with the view.
-- `Settle`, `Walk`, `Saving`, `Loading`, `WaitReady` and console-line spots: unchanged.
+  call", with `tries` and the off-main count). `r.ok == false`: FAILED with the reason. Else **`g_sawStall = false`**
+  (the blocking call itself makes a frame gap, which `AutoTick` `:219-222` has already counted as a loading screen)
+  and state `LandTravel`.
+- `LandTravel`: arrived when all of these hold: `!v.travelPending && v.inWorld && v.exterior && v.body == r.body &&
+  Pending() == 0`; the origin equals `r.originAfter`; `|v.pos[0] - r.out.pos[0]| <= 300` and the same for y, when
+  `r.out.marker` is null (the no-ship path travels to `out.pos`, 0x17DF01D; with a marker the game travels to the
+  ship's or marker's own position, 0x17DEFBC, so then the distance is only logged); and (a gap over 1 s was seen since
+  `LandTravel` began and 10 s of frames passed since the last one, or 20 s passed with none). Then log
+  `DT auto arrived` with the real position and the distance, and check the walk (next point). Not arrived after 300 s:
+  FAILED, with the view and the distance.
+- **Walk bound, at arrival**: `sx = v.pos[0] + spot.x`, `sy = v.pos[1] + spot.y`, `n = walkMs / walkStepMs`,
+  `ex = sx + n * dx`, `ey = sy + n * dy`. If any of `|sx|`, `|sy|`, `|ex|`, `|ey|` is over 3,900: FAILED ("the walk
+  would leave the playable area: start, end, limit"). Else `g_x = sx`, `g_y = sy`, `g_z0 = v.pos[2]`, `Place()` only
+  if the offset is not 0 0, state `Settle`.
+- `Walk` for a land spot, added to the existing state (`:280-299`): every 20th walk step and at the end, log
+  `DT auto walk pos` with the commanded x, y and the real `LandRead().pos` x, y, z. At the end (before `DT auto
+  walked`, which also gets the real position): FAILED if the real x or y is more than 150 from the commanded one (the
+  player did not follow `setpos`), or if the real z is more than 2,000 below `g_z0` (fell out of the world).
+  `player.setpos x|y` does not set z, so the player keeps the old height over new ground; what the game does then
+  (drop, lift, fall through) was **not read**: P8.
+- `Settle`, `Saving`, `Loading`, `WaitReady` and console-line spots: unchanged.
 - The file comment (`:1-19`) gains the new keys and loses "only these console lines".
 - No refusal here calls `Disarm`: a failed landing ends the run (`State::Failed`), the seats stay. `Disarm` remains
   what a failed byte check or seat write does; after it `LandPost` returns false and the run fails at its next tick.
@@ -306,22 +393,25 @@ bEnabled=1
 bBootstrap=1
 sSave=LSDT_base
 sOnce=tgm
-sSpot=A|land 0005DEDA 35 7|0 0
-sSpot=B|land 0005DEDA 155 7|0 0
-sSpot=C|land 0005DEDA 45 45|0 0
+sSpot=A|land 0005DEDA 33.6 7.05|0 0
+sSpot=B|land 0005DEDA 153.5 7.25|0 0
+sSpot=C|land 0005DEDA 43.5 43.85|0 0
 fLine=3 0
 ```
 
-`fLine=3 0`: 3 m every half second is 6 m/s, 1,080 m in the 3 minutes, as the plan's "about 1 km". The old guess
-`20 0` would walk 7,200 m, past `uMaximumPlayableAreaWorldCoord` 4096 (trap 6.3).
+`fLine=3 0`: 3 units every half second is 6 m/s, 1,080 units in the 3 minutes, as the plan's "about 1 km". From an
+arrival at x = -400 to -500 the walk ends at x = 580 to 680, far inside the border of +-3,950 around the origin (1.3).
+The old default `20 0` would walk 7,200 units and cross it from any start; the walk bound of 4.6 refuses that.
 
 ```
 DT auto boot in.world=<0|1> pending=<n>                                        every 10 s while waiting
-DT auto land wait spot=<name> planet=<form> lon=<deg> lat=<deg> in.world= travel= lock=<owner>/<word> pcm=<queued>/<waiting> pending=<n>
+DT auto land wait spot=<name> planet=<form> lon=<deg> lat=<deg> body=<current id> in.world= exterior= travel= lock=<owner>/<word> pcm=<queued>/<waiting> pending=<n>
 DT auto land post spot=<name>
-DT auto land call spot=<name> planet=<form> body=<id> lon.rad=<f> lat.rad=<f> tries=<n> tid=<id>      seat T5, before the call
-DT auto land done ok=<0|1> cell=<handle> null=<handle> marker=<0|1> pos=<x> <y> <z> rot=<x> <y> <z> ms=<f>   seat T5, after it
-DT auto arrived spot=<name> land=1 body=<id> exterior=1 pos=<x> <y> <z> loading.screen=<0|1> after <n> ms
+DT auto land call spot=<name> planet=<form> body=<id> body.before=<id> origin.before=<h>/<tu>/<tv>/<bu>/<bv> lon.rad=<f> lat.rad=<f> tries=<n> tid=<id>      seat T5, before the call
+DT auto land done ok=<0|1> reason=<text> cell=<handle> null=<handle> marker=<0|1> travel=<0|1> origin=<h>/<tu>/<tv>/<bu>/<bv> pos=<x> <y> <z> rot=<x> <y> <z> ms=<f>   seat T5, after it
+DT auto arrived spot=<name> land=1 body=<id> exterior=1 origin=<...> pos=<x> <y> <z> from.out=<dx> <dy> loading.screen=<0|1> after <n> ms
+DT auto walk pos spot=<name> step=<n> want=<x> <y> real=<x> <y> <z>
+DT auto walked spot=<name> steps=<n> to x=<x> y=<y> real=<x> <y> <z> z.start=<z>
 DT auto FAILED: land <reason> ...                                               every failure names its values
 ```
 
@@ -338,7 +428,13 @@ DT auto FAILED: land <reason> ...                                               
   log lines; arrival once the stand-ins show it; (b) `Land` returns the null handle: `DT auto FAILED`, no walk; (c) the
   form has another type, the id is 0, or 0x7791D0 returns another form: no call, FAILED; (d) lock owner set or travel
   pending: no call while it lasts, `tries` grows; (e) the thunk called on another thread: no call; (f) `bBootstrap=1`:
-  `save LSDT_base`, then `load LSDT_base`, and a `GapLoad` in between changes nothing; (g) `Disarm`: `LandPost` false.
+  `save LSDT_base`, then `load LSDT_base`, and a `GapLoad` in between changes nothing; (g) `Disarm`: `LandPost` false;
+  (h) `Land` returns a cell but the stand-in player has no travel request: FAILED `no travel request`, no arrival
+  (the review's false "arrived" at the old spot); (i) same body and the origin key unchanged: FAILED `origin
+  unchanged`; (j) the stand-in player stays 1,000 units from `out.pos`: no arrival, FAILED after the timeout (use a
+  short test timeout); (k) a frame gap during the call alone does not count as a loading screen (`loading.screen=0`
+  unless a gap follows); (l) arrival at x = 3,000 with the default walk: FAILED "would leave the playable area", no
+  `setpos`; (m) the stand-in player does not follow `setpos`: FAILED at the end of the walk.
 - `build.sh`: no new include name is needed (declarations go in `DevInternal.h`); the dev string check "DT auto"
   already covers the new lines.
 
@@ -358,13 +454,20 @@ in another order. With `Land`:
   player update's arrival (0x1A20380 -> 0x1A25420 -> 0x1A298B0) and the planet content requests it queues (0x18AF110,
   seat T4's route, 1.5). These are the functions a star map landing runs, with the same body and coordinates.
 - **Still different (READ)**: no ship, so (1) no landing overlay and no landing marker are made (1.4), (2) no ship ref
-  is moved to the surface, (3) `byte [0x58D585D]` is 0 instead of 1. Of these only the landing overlay is a placed
-  thing that sites in the arrival block could have to keep their distance from.
+  is moved to the surface, (3) `byte [0x58D585D]` is 0 instead of 1, (4) the point is not moved by the search for a
+  landing site: the no-ship path lands on the asked coordinate (clamped to +-39 cells), the overlay branch on a site
+  it finds within `uLandingOverlaySearchRange` 15 cells (clamped to +-23). Of these only the landing overlay is a
+  placed thing that sites in the arrival block could have to keep their distance from.
+- All of this holds only if the run really has no ship (`marker=0`, 1.4). With a home ship the game takes the overlay
+  branch by itself; that is a ship-style landing, closer to a real one, and there is no A/B to make.
 - **So**: the one manual landing is no longer required before the automated numbers are used. It is replaced by a
   log-only A/B at the vanilla step, spot A, each from a fresh load: once as is, once with
   `sOnce=setini "bOnlyForShip:Landing" 0` (the game's own switch for the overlay branch; `SetINISetting` 0xC22F10 is a
-  real handler). Compare, as 6.3 of the density plan says: the number of `DT block` lines with `drew=1`, the set of
-  `planet` keys, sites per block, the `src` layouts in order.
+  real handler). **Compare `pos=` of the two arrivals first.** The overlay run may arrive up to 15 cells (1,500
+  units) away, at the site the search chose; a block is 12 cells, so the two runs can generate different blocks.
+  Then compare, as 6.3 of the density plan says, but only like with like: for the `planet` keys both runs generated,
+  whether `drew=1`, the sites per block and the `src` layouts in order; for the rest, only the totals per block
+  count. If fewer than half of the keys are common, the A/B says nothing: note it and keep the default.
   - Same: the overlay does not change the counts; the default run stands for a real landing's counts and repetition.
   - Different: run every step with `bOnlyForShip:Landing` 0 (then only the ship ref is missing) and say so in the
     report.
@@ -382,20 +485,22 @@ in another order. With `Land`:
 |---|---|---|
 | P1 | `LS dev installed T5 console queue drain call (pass) at 0x1886327`, no `REFUSED` | the seat, no other plugin on it |
 | P2 | `DT auto boot`, `DT auto cmd save LSDT_base`, `DT auto cmd load LSDT_base`, `LS load armed`, `LS load seen=Loaded`, `DT step ready` | the bootstrap from `coc QASmoke` |
-| P3 | `DT auto land call ... body=<not 0>` and `DT auto land done ok=1 cell=<not null> ms=` | form -> body id; the call from QASmoke with no ship; how long the planet load holds the main thread |
-| P4 | `DT auto arrived spot=A ... exterior=1 body=<same>`, then `DT block` and `DT site` lines | the arrival; routes B, S, L as they really occur (L is expected on arrival, 1.5) |
-| P5 | spot A's `pos=` at step 1 and step 2 | repeatable to the unit after a load |
-| P6 | spots B and C (the call made from the surface of the same body) | the same-body branch of 0x789CE0 |
-| P7 | second launch: `setini "bOnlyForShip:Landing" 0` in `sOnce`; `land done ... marker=1` | the overlay branch without a ship; then the A/B of section 5 |
-| P8 | `DT auto walked ... x= y=` and no stop in the `DT frame` lines during the walk | the walk stays inside the playable area |
+| P3 | `DT auto land call ... body=<not 0>` and `DT auto land done ok=1 cell=<not null> marker=0 travel=1 ms=` | form -> body id; **the first proof** that `Land` works from QASmoke as the first planet of a session; `marker=0`: no home ship, the no-ship path ran (`marker=1`: a home ship exists, section 5's A/B is void); how long the planet load holds the main thread |
+| P4 | `DT auto arrived spot=A ... exterior=1 body=<same> from.out=<within 300>`, then `DT block` and `DT site` lines | the arrival at the returned position; routes B, S, L as they really occur (L is expected on arrival, 1.5) |
+| P5 | spot A: `origin=0/232/204/0/8` and `pos=` x, y = -400, -200 within 100; the same at step 1 and step 2. B: `0/20/190/8/8`, -500, 600. C: `0/168/166/8/8`, -400, 200 | the coordinate port of section 3 (a larger difference: recompute the spots); repeatable to the unit after a load |
+| P6 | spots B and C: `body.before` = the body, `origin` changed, `travel=1`, a loading screen, arrival at the new `pos=` | a landing from the surface of the same body: the full unload and reload of 0x789FE9, not a false arrival at the old spot |
+| P7 | second launch: `setini "bOnlyForShip:Landing" 0` in `sOnce`; `land done ... marker=1` | the overlay branch without a ship (two lambdas not read); then the A/B of section 5 |
+| P8 | `DT auto walk pos` and `DT auto walked`: real x, y follow the commanded ones; real z stays near the ground (no fall); no stop in the `DT frame` lines | `setpos x|y` on planet ground (z is not set by it; not read). If z runs away: add `tcl` to `sOnce` (no collision, so no fall; untested) and repeat |
 | P9 | `tries=` in `land call` | how often the drain point found the lock or a pending travel |
+| P10 | `DT auto land wait spot=A ... body=0` at step 1 and at step 2 | the load of `LSDT_base` reset the planet (READ for the unload; the saved body id 0 is INFERRED) |
 
 ### 6.2 Acceptance
 
 - `build.sh` passes: HostTest (all new rows and ranges against the exe), LoadTest release and dev (4.8), release DLL
   identical (4.9).
-- First launch: P1 to P6 as described, the run reaches `DT auto done` or stops with one `DT auto FAILED` line that
-  names its values. No hang: a `DT auto land call` line with no `land done` after it is a failure of this plan.
+- First launch: P1 to P6 and P10 as described, the run reaches `DT auto done` or stops with one `DT auto FAILED` line
+  that names its values. No number of the run is used unless P3 (`travel=1`), P5 (positions as predicted) and P8
+  (the walk followed) hold. No hang: a `DT auto land call` line with no `land done` after it is a failure of this plan.
 - Review points for Opus: the argument list equals range 1; nothing engine-facing outside `Landing.cpp`; no engine
   call from the frame job except the reads of `LandRead`; `ThunkOf` has no default; `Disarm` empties both routes.
 
@@ -411,7 +516,13 @@ in another order. With `Land`:
 - **The call blocks the main thread** while the planet loads. Workers are not held by us (we are outside SFSE's mutex).
   marth Loot Fix run 9 saw the planet update (0x17DF210) wait in 0x18B1B40 under the write lock while a request waited
   for the read lock; hence the idle check (`pcm` counts 0, no writer) before posting, and the view in every FAILED line.
-- **Playable area**: `uMaximumPlayableAreaWorldCoord` 4096; keep `fLine` x `iWalkSeconds` well under it (4.7).
+- **The origin is not the landing point** (1.2, 1.3): positions count from the nearest half-tile corner, the no-ship
+  landing is clamped to +-3,900 and the border is +-3,950 around that corner. Choose spots with `origin.py`; the DLL
+  refuses a walk whose start or end is beyond +-3,900 (4.6).
+- **A returned cell is not a landing** (1.1): require `travel=1` after the call and the returned position at arrival;
+  forget the frame gap of the call itself before waiting for the loading screen.
+- **`setpos x|y` leaves z alone**: the log carries the real position; P8 decides.
+- **A home ship changes the path** (1.4): `marker=` tells.
 - **`save` inside `Boot`** may be reported as `GapLoad`; the new states ignore it (section 2).
 - **The step advance** stays tied to loads we asked for (`AutoAwaitingLoad`); a landing is no save load.
 - **`tgm` and the cold**: Enlil IV is at -76 degrees; `sOnce=tgm` stays in the ini.
@@ -442,17 +553,26 @@ in another order. With `Land`:
 
 - `Land` 0x17DEC70 (id 97897): `Out40* (Out40*, u32 bodyId, const double coords[2], u32 markerRefHandle, bool shipLanding, i32 mode)`; star map landing, `cow`, ship HUD and `lopm` all call it; failure = `out.cellHandle == [0x61FAEB0]` (id 944502).
 - `Land`'s seven callers: 0x1689434 (star map `StarMapMenu_SelectedLandingSite` handler 0x1689370, id 94004), 0xC68FD9 (`cow`), 0xC7BEE1 (`lop` body), 0x155ED0A and 0x155EE45 (ship HUD land, `lopm` 0x155EF90), 0x16BC5A6 (0x16BBDE0, id 94697), 0x17C6BCA (0x17C6880, id 97702).
-- `Land` needs no ship: active ship 0x17E0490, player ship 0x1A6BD50 and ship interior 0x2116840 may all be null.
+- `Land` needs no ship: ship 0x17E0490 (id 97902: the piloted ship, else the home ship, 0x17E052C), home ship 0x1A6BD50 (id 102957, a component of the player) and ship interior 0x2116840 may all be null.
+- `Land` makes no travel request, though it returns a cell handle, when the handle does not resolve (0x17DEEB3) or when a home ship exists, the player is not aboard and no landing marker was made (0x17DEF7A-0x17DEFA0); `byte [player+0xA9D]` after the call tells.
 - `Land` writes its fifth argument to `byte [0x58D585D]` (id 810304); mode 2 = no landing-spot search, mode 1 = travel-request byte +0x93.
 - 0x78B030 (id 51740) sets the planet: write lock `[state+0x24]`, surface tree 0x96B8E0, key 0x96EFB0, `0x789CE0(state, body, key)` (id 51734), landing search 0x77FC20 (id 51611); `coc` reaches it through 0x17DFDF0 (id 97899).
-- Planet state `[0x5FD9C30]` (id 937609): +0x20 state byte, +0x24 write lock owner thread, +0x28 lock word (0xFFC00000 = writer), +0x78 current planet data, +0x80 current body id, +0x98 current coords (2 doubles), +0x148 `BGSPlanet::LandingMarkers` (vtable 0x4B3DCB0).
+- Planet state `[0x5FD9C30]` (id 937609): +0x20 state byte, +0x24 write lock owner thread, +0x28 lock word (0xFFC00000 = writer), +0x78 current planet data, +0x80 current body id, +0x98 coords asked for (2 doubles), +0xB0 origin coords, +0xC8 origin key (copies at +0x1A8, +0x1C0), +0x148 `BGSPlanet::LandingMarkers` (vtable 0x4B3DCB0).
+- Surface grid key (0x2C bytes): +0 hemisphere byte, +4 tile u, +8 tile v, +0xC the block's id (8 bytes; 0x789CE0 compares it with the worldspace's +0x310; name INFERRED), +0x14 block u, +0x18 block v, +0x24 cell u, +0x28 cell v.
+- The world origin of a landing is the key snapped to a half tile by 0x96EFB0 (id 57898): block 0-3 -> 0, 4-11 -> 8, 12-15 -> block 0 of the next tile, cell 0.
+- Surface positions are relative to that origin: 0x78D370 (id 51762) gives x, y = 100 x the cell difference (0x96F940, id 57902) and z from the terrain.
+- 0x3A5990 (id 39355) clamps a coordinate to +-(min(8 x 12, 2 x 4096 / 100) / 2 - range) cells from the origin: +-39 with range 1 (no ship), +-23 with `uMinCellsFromBorder` 17 (landing overlay), +-15 on a coast.
+- The playable border is +-3,950 units from the origin on x and y (0x1A33CB0, id 102678; `bBorderRegionsEnabled:General`, value 0x5F46D58).
+- 0x789CE0: the same body with another origin block unloads and loads everything again (0x789FE9); only the same origin block takes the short path 0x789850 (id 51733).
+- A save load unloads the planet before the player is placed: 0x1825AC0 (id 98475) -> 0x7896D0 -> 0x7895A0 -> 0x788E70 (id 51730; sets `[state+0x80]` to 0 at 0x78936D); the player section 0x1829EC0 (id 98493) sets the saved body through 0x78AF30 (id 51739) only when its id is not 0.
+- 0x1896280 (id 99468) is the game reset (it unloads the planet too); 0x17C6880 saves the current body, runs the reset through 0x1896020 and lands on the same body again.
 - LandingMarkers: +0x10 cell handle, +0x18 marker ref, +0x20 position, +0x2C rotation (the 40 bytes `Land` returns, copied at 0x78BA73); its vfunc +0x30 (0x77DEB0 -> 0x77DD10, id 51600) sets the cell handle when it is null: cell = floor(position x 0.01).
 - Write lock 0x22CC3D0 (id 123863) is re-entrant for its owner; read lock 0x22CC350.
 - A body id is a run-time component-database id; PlanetData (PNDT, form type 0xBA) holds it at +0x54; `0x7791D0(bodyId)` (id 51562) returns the PlanetData form; 0x231EA90 (id 124599) finds a body id by name; `0x2333130(id) == 1` means a star.
 - Surface tree: form type 0xB6, body id at +0x54, 0x100 tiles per hemisphere side at +0x50 (0x96E060).
 - Surface coordinates are radians, `[0]` longitude, `[1]` latitude; direction (cos lat cos lon, cos lat sin lon, sin lat) (0x96ECB0, id 57896); latitude sign = hemisphere, each hemisphere a 256 x 256 tile square with the pole at the centre (0x23321F0, id 124761).
 - One tile = 16 blocks of (`uBlockSize:Stitching` 10, value 0x5EA66F0, + `uBlockMergeZoneSize:Stitching` 2, value 0x5EA6770) cells of 100 units = 19.2 km; positions are metres.
-- `uMaximumPlayableAreaWorldCoord:General` (value 0x5EA6810) default 0x1000.
+- `uMaximumPlayableAreaWorldCoord:General` (value 0x5EA6810) default 0x1000; with 12-cell blocks the limit used is 40 cells either side of the origin.
 - `bOnlyForShip:Landing` (value 0x5E8F800) default 1: with no ship, 0x77FC20 makes no landing overlay and no marker; it only finds a valid coordinate (0x3A5990, range 1) and its position (0x78D370).
 - Landing overlay: 0x77E350 (id 51607) registers it with the planet content manager through 0x18B0920 (id 99818) and makes the marker (0x77F900, id 51609); settings `uLandingOverlaySearchRange` 15 (0x5E8F860), `uLandingOverlayCoastSearchRange` 25 (0x5E8F880), `uMinCellsFromBorder:Landing` 17 (0x5E90CF0), `uLandingKeepBufferSize:Landing` 3 (0x5E8F818).
 - The player's pending travel request: 0x98 bytes at player +0xA08, valid flag +0xA9D; set by 0x1A67830 (id 102937), cleared by 0x1A1ADA0 (id 102577), consumed by the player update 0x1A20380 (id 102632); a second one at +0xAA0 (flag +0xB35).
