@@ -984,6 +984,8 @@ Tiers: the core, tools, viewer and module data are tier B (Sonnet codes, Opus re
 
 ## 11. Decisions for marth
 
+**Decided 2026-12-22:** marth accepted every recommendation below (D1 to D22, including D11: the G1a probe session runs beside G0).
+
 | # | Decision | Options (effort; what it buys) | Recommendation |
 |---|---|---|---|
 | D1 | What is stored per site | V-a seed + ruleset (lowest, 24 bytes; rules frozen for ever in the DLL). **V-b layout** in an append-only side file (0.6 to 1 KB a site; rules can improve, old sites can never change; a lost campaign folder means sites are regenerated and may differ). V-c seed + hash (detects, does not prevent). V-d V-b plus frozen rulesets (highest effort; a lost folder is rebuilt exactly). | V-b; V-d if exact recovery after losing the folder matters to marth |
