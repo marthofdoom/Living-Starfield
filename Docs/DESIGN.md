@@ -53,7 +53,7 @@ No feature code until the open decisions below are settled. Facts read from the 
 - The AI bubble is probed before anything is built, since the engine may already bound it.
 
 ## Phase 3b — Procedural sites: seeded layouts on discovery (tier A, after density and site chances)
-From the full brief (`oldplans.pdf`, pages 13-27). The brief is a brainstorm; every engine claim in it is unverified until read in the exe.
+Goal: sites truly randomised on discovery, seamless like vanilla, kept as discovered for the whole playthrough, with hidden rooms and bosses, multi-floor buildings and caves, at 2,000+ sites. The approach is open: below is the full brief's candidate (`oldplans.pdf`, pages 13-27, a brainstorm with unverified engine claims); Fable researches better ones (`Docs/RESEARCH-PROCEDURAL-SITES.md`).
 - **Board:** template interior cells built at boot with a baked navmesh: flat grids (about 8 x 8 tiles of 8 m), stacked grids for towers (about 5 x 5 x 4, fixed stair and lift cores, floors gated open or shut), and open caverns where rock clusters carve the tunnels (cellular automata or drunkard's walk). Navmesh is never built at run time.
 - **Seed on first discovery,** kept for the whole playthrough in our per-save file (about 16 bytes a site: seed, owning faction, a bitmask for opened secrets and the boss). On every load of the cell the DLL applies the layout from the seed in a few milliseconds.
 - **Walls are toggled, not spawned:** every possible wall, door, dressing pack and light is pre-placed initially disabled. Each solid wall is paired with a navmesh cut box so the AI walks around it. Never Delete(); disabling is reversible and safe.
