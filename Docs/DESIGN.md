@@ -52,6 +52,17 @@ No feature code until the open decisions below are settled. Facts read from the 
 - The base game now has cooldowns on some sites, so we extend that system instead of adding a second one.
 - The AI bubble is probed before anything is built, since the engine may already bound it.
 
+## Phase 3b — Procedural sites: seeded layouts on discovery (tier A, after density and site chances)
+From the full brief (`oldplans.pdf`, pages 13-27). The brief is a brainstorm; every engine claim in it is unverified until read in the exe.
+- **Board:** template interior cells built at boot with a baked navmesh: flat grids (about 8 x 8 tiles of 8 m), stacked grids for towers (about 5 x 5 x 4, fixed stair and lift cores, floors gated open or shut), and open caverns where rock clusters carve the tunnels (cellular automata or drunkard's walk). Navmesh is never built at run time.
+- **Seed on first discovery,** kept for the whole playthrough in our per-save file (about 16 bytes a site: seed, owning faction, a bitmask for opened secrets and the boss). On every load of the cell the DLL applies the layout from the seed in a few milliseconds.
+- **Walls are toggled, not spawned:** every possible wall, door, dressing pack and light is pre-placed initially disabled. Each solid wall is paired with a navmesh cut box so the AI walks around it. Never Delete(); disabling is reversible and safe.
+- **Looks:** each room tile picks one of several furnished dressing packs and its own lighting. A faction paint layer (banners, graffiti, lights, racks) follows whoever holds the site, so a captured fortress is redecorated, not regenerated. One fixed centrepiece room per template, randomised wings around it.
+- **Secrets:** 1-3 dead-end tiles become hidden rooms behind push walls (rock, ice or vine plugs in caves) holding faction vaults or a named boss.
+- **Scale:** must hold 2,000+ discovered sites; player-owned bases as homes are planned.
+- **To settle by reading the exe before any design:** whether site interiors are shared instances (our sites are `TESWorldSpace` instances in `DisposableInstancedFormDB`) and so whether enable state is per site or shared; whether a navmesh cut box toggled at run time actually changes pathing; where planet content picks a layout (hook point); cost of hundreds of disabled references per cell; how enable states are saved for instanced cells.
+- **Input from Phase 3:** the density test logs each site's layout per landing, so we know how often layouts repeat and how many new ones are needed.
+
 ## Phase 4 — Dropships that land where a pilot would (tier A seats)
 - **Terrain scan for landing zones:** sample the nearby terrain for slope, flatness, the ship's footprint, clearance from structures and actors, a reachable navmesh path to the objective, and a sightline or cover choice. Rank the candidates like a pilot would (close enough to matter, not in the defenders' kill zone).
 - The game already has a hostile dropship encounter (`OE_KMK_HostileHumans_Dropship`) with up to three ships, each tied to a hand-placed landing marker. We reuse its landing and choose the spot ourselves.
