@@ -57,7 +57,9 @@ No feature code until the open decisions below are settled. Facts read from the 
 5. UC or Freestar presence makes the area a target for bigger crime outfits (Crimson Fleet, Ecliptic, larger pirate groups).
 6. As UC or Freestar push crime back, peace returns; peace lets settlement grow again (civilians follow peace, as ruled earlier).
 
-**Timescale (Claude's responsibility).** It must run slow enough to feel real and fast enough that the player sees it happen. Derived from measured play pace (game days per real hour of play, how often a player revisits a system), not guessed: see `Docs/PRESENCE-TIMESCALE.md` (to be written).
+**Not guaranteed.** The cycle is a tendency, not a script, and no war's result is fixed. Outcomes are decided by supply lines and the rules of war (strength, logistics, distance from home space, resupply, desperation): a UC or Freestar push can fail, crime can win and hold a region, peace can collapse.
+
+**Pace (Claude's responsibility). The game clock stays vanilla.** What is tuned is the pace of the simulation: how fast supply, strength and pressure change and how often engagements resolve. It must run slow enough to feel real and fast enough that the player sees it happen. Derived from measured play pace (game days per real hour of play, how often a player revisits a system), not guessed: see `Docs/PRESENCE-TIMESCALE.md` (to be written).
 
 ## Phase 2 — Escalation as consequence, not a counter
 - SettledLevel rises because of what happens in the world (kills, clears, loot taken, factions moving in), and it falls if nobody holds the ground.
