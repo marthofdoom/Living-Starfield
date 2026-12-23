@@ -16,3 +16,6 @@ binaries/
 *.dll
 *.ba2
 *.esm
+
+# local research, game data, caches: never commit
+_local/
