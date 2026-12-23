@@ -144,8 +144,10 @@ namespace ls::travel
 		std::uint32_t body = 0;
 		engine_.body(&body);
 		Notice(now.on);  // after the body: a flight is marked before it arrives
-		if (now.world != world_) {
+		if (now.world != world_ || *engine_.galaxy != galaxy_ || calendar != calendar_) {
 			world_ = now.world;
+			galaxy_ = *engine_.galaxy;
+			calendar_ = calendar;
 			have_ = false;
 			candidate_ = 0;
 		}
@@ -154,7 +156,7 @@ namespace ls::travel
 		}
 		// An arrival asks for the autosave after the player has been moved, and the save waits a few frames: the trip is charged
 		// before it, without a second poll.
-		const bool before = now.saving && started_;
+		const bool before = now.saving && have_ && (started_ || charged_ == Charged::EveryMove);
 		if (!scheduled && !before) {
 			return;
 		}

@@ -243,10 +243,9 @@ namespace
 		Put<std::uint32_t>(Image(), kRouteCount, 2);
 		Put<void*>(Image(), kRouteEntries, route);
 		const auto jump = [](std::uintptr_t ship) { std::thread([ship] { reinterpret_cast<OneFn>(Through(kRelease[14].at))(ship); }).join(); };
-		jump(0x5678);  // another ship: the route stays, and a quest moves the player
-		const bool other = Travel(kEarthForm) == 0 && Travel(kSecondBody) == 0 && Logged("kind=moved ly=0.000 metres=0 legs=1 hours=0.0000 timescale=5 not charged: the player has not started it") &&
-		                   !Logged("LS travel route");
-		Check(other && g_calls.size() == 1, "travel: another ship's jump and a quest's move cost nothing");
+		jump(0x5678);  // another ship: no route is kept, and a quest moves the player there and back
+		const bool other = Is(Travel(kEarthForm), 4.4) && Is(Travel(kSecondBody), 4.4) && !Logged("kind=moved") && !Logged("LS travel route");
+		Check(other && g_calls.size() == 1, "travel: another ship's jump leaves no route; a quest's moves are charged, straight");
 		g_calls.clear();
 		jump(0x1234);
 		const bool legs = g_calls.size() == 1 && g_calls[0] == Call{ kGravJump, 0x1234, 0, 0, 0 } && Is(Travel(kEarthForm), 8.8);
@@ -273,7 +272,7 @@ namespace
 		const double script = Travel(kSecondBody);
 		Travel(kEarthForm);
 		Place(true);
-		Check(script == 0 && Is(Travel(kSecondBody) * 60, 21.7614), "travel: a trip to a place is charged when the player asked for it, not when a script did");
+		Check(Is(script * 60, 21.7614) && Is(Travel(kSecondBody) * 60, 21.7614), "travel: a trip to a place is charged, whether a script or the player asked for it");
 		// The autosave of an arrival: bit 1 of the save manager's request word, some frames ahead of the save.
 		Travel(kEarthForm);
 		Course();
@@ -317,14 +316,14 @@ namespace
 			"notrips: a changed function: the engine is not asked, no trip is charged; saves and the world go on");
 	}
 
-	// The seats of S-travel cannot be installed: nobody knows who started a trip.
+	// The seats of S-travel cannot be installed: a flight cannot be told from a fast travel.
 	void ScenarioNoTripSeats()
 	{
 		Image()[kRelease[13].at + 2] ^= 1;
 		const bool started = StartTravel();
 		Travel(kEarthForm);
-		Check(started && Travel(kSecondBody) == 0 && Logged("LS !!!! no travel time in this session: the seat group S-travel is not installed") && Logged("not charged: without the seats") && Logged("LS !!!! seat group S-travel: not installed: ") && g_messages.size() == 1 &&
+		Check(started && Is(Travel(kSecondBody), 4.4) && Logged("LS !!!! travel time only between systems in this session: the seat group S-travel is not installed") && Logged("LS !!!! seat group S-travel: not installed: ") && g_messages.size() == 1 &&
 		          g_messages[0].find("trips may take no game time") != std::string::npos,
-			"notripseats: no trip is charged, one line and one message");
+			"notripseats: only the move between systems is charged, one line and one message");
 	}
 }
