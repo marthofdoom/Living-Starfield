@@ -117,7 +117,7 @@ namespace ls::travel
 		std::uint32_t body_ = 0;
 		World         world_;         // of the last poll
 		const void*   galaxy_ = nullptr;    // compared only, as Spine does: another one, or another calendar, is a reset this job did
-		const void*   calendar_ = nullptr;  // not see (a New Game Plus start, if the engine resets inline)
+		const void*   calendar_ = nullptr;  // not see (an inline one, as New Game Plus does; there the new campaign already protects the start)
 		std::uint32_t candidate_ = 0;  // another body (or the first one), seen at the poll or frame before; 0 = none
 
 		// Since the last body change, and until kIdlePolls have gone by at the old body.
