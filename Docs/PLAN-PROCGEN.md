@@ -43,6 +43,8 @@ Scripts of this pass: `_local/research-tools/procgen/g1rev/` (`c1_census.py`, `c
    - Stage: a vanilla prop-placement extraction and measure stage right after G1.2 (it reuses G1.1's rooms); generation of dressing comes with furnishing (G1.4/G1.5), not deferred to polish.
 
 
+**Deferred task: a functional extractor (marth, 2026-12-23).** G1.1's automatic extractor finds joins and contents well but fails every room-boundary measure (round 4, `procgen-g1` 7fdb402). G1.2 therefore measures from hand-traced sites. A fully working extractor stays on the list, deferred: marth expects the full mod to need it. Restart from round 4's README and the viewer's overlays.
+
 ## R1. What reading the data settled today
 
 1. **Kit pieces pivot at the centre of their 4 m cell, and a doorway sits 2 m from its plug's origin (DATA, `x2_pivot.py`).** Over the 67 sample sites, 422 of 431 wall doors that lie about 2 m from a `*RmSmWallMid_PlugA/B` piece sit at exactly (-2, 0, 0) m in that piece's own frame, at the same height. The floor piece `IndIntRmSmMidBot01` is centred on its origin (mesh bounds -1.7 to +1.7 m; the mesh file's scale is 4.0). So a region's lattice is read straight from piece origins and headings, a wall piece names the cell face it closes, and a plug names the face it opens. This is what makes a cell-and-face reading of a vanilla site possible, and it sharpens finding 1 of section 0 (the offsets seen there are the origins of different regions).
