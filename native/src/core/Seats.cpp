@@ -28,7 +28,10 @@ namespace ls::seats
 		void NotInstalled(std::uint32_t group, const char* why)
 		{
 			log::Line("LS !!!! seat group %s: not installed: %s", kGroups[group].name, WithoutRefused(why));
-			notice::Raise(static_cast<notice::Fault>(notice::kFault_GroupSave + group));
+			// S-land: the log only. No player can ask for a trip before the map screen is there; its stage takes this test away.
+			if (group != kGroup_Land) {
+				notice::Raise(static_cast<notice::Fault>(notice::kFault_GroupSave + group));
+			}
 		}
 
 		// Every seat and row of the group; the first failure in one loud line with what was expected and what was found.

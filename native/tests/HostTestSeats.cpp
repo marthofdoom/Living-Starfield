@@ -245,7 +245,7 @@ void TestSeatGroups()
 			for (std::uint32_t g = 0; g < kGroupCount; ++g) {
 				const bool out = g == group || kGroups[g].needs == group;
 				all &= Installed(static_cast<GroupIndex>(g)) != out && g_live[g] != out && game.SeatsAre(out, static_cast<GroupIndex>(g));
-				all &= Sent(static_cast<notice::Fault>(notice::kFault_GroupSave + g)) == out;
+				all &= Sent(static_cast<notice::Fault>(notice::kFault_GroupSave + g)) == (out && g != kGroup_Land);  // S-land: the log only, before the map
 			}
 			all &= Logged(start.c_str()) && (Logged("expected [") || Logged("vanilla is")) && GroupWording() && !g_wroteWhileLive;
 			++cases;
@@ -269,7 +269,7 @@ void TestSeatGroups()
 			}
 		}
 		char what[200];
-		std::snprintf(what, sizeof(what), "groups: %d single bad bytes, at Plan or at Install: that group alone is out with its line and its message, never \"REFUSED\"", cases);
+		std::snprintf(what, sizeof(what), "groups: %d single bad bytes, at Plan or at Install: that group alone is out with its line and its message (S-land: the line only), never \"REFUSED\"", cases);
 		Check(all, what);
 	}
 	// Every write fails in turn, with and without its bytes stored; then also the undoes behind it.
