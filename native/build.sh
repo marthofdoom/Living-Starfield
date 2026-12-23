@@ -10,7 +10,7 @@
 #   SF_ESM     Starfield.esm (default: Data/Starfield.esm next to SF_EXE)
 # Optional:
 #   MO2_LIST   the MO2 list folder (esm/verify.py: POI Cooldown's option layout, the overlap report)
-#   LS_STAGE   D or R (default R): which ESM is built and verified
+#   LS_STAGE   D, R or W (default W): which ESM is built and verified
 #   LS_DEV=0   skip the dev density-test DLL (built by default into build/msvc-dev, never shipped)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +20,7 @@ MSVC=${MSVC_BIN:?set MSVC_BIN}
 SF_EXE=${SF_EXE:?set SF_EXE}
 SF_LIB=${SF_LIB:?set SF_LIB}
 SF_ESM=${SF_ESM:-$(dirname "$SF_EXE")/Data/Starfield.esm}
-STAGE=${LS_STAGE:-R}
+STAGE=${LS_STAGE:-W}
 DEV=${LS_DEV:-1}
 JOBS=4
 

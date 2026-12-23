@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Builds esm/build/LivingStarfield.esm (Docs/PLAN-DENSITY-CHANCES.md 2) from esm/ids.toml.
+"""Builds esm/build/LivingStarfield.esm (Docs/PLAN-DENSITY-CHANCES.md 2, Docs/PLAN-STARTER.md 2) from esm/ids.toml.
 
-Run: python3 -I esm/generate.py [--stage D|R] [path-to-Starfield.esm]
+Run: python3 -I esm/generate.py [--stage D|R|W] [path-to-Starfield.esm]
 
 Full-size master (TES4 flags 0x1), master Starfield.esm only. Holds:
-- the five campaign globals and the settings group with its options (new records, ids from ids.toml);
+- the five campaign globals, the presence band global (stage W) and the settings group with its options (new records, ids from ids.toml);
 - the 24 override records of LivingStarfield-Density.esm and LivingStarfield-SiteChances.esm (M5), taken byte for byte
   from what density/generate.py and density/generate_sitechances.py build: this script runs those two generators (their
   tables and checks are the reviewed ones and are not copied here) and lifts the records out of their output files.
@@ -31,14 +31,15 @@ DESC = ('Living Starfield: denser points of interest and site chances, with in-g
         '(Gameplay Options). Master: Starfield.esm only.')
 APPLIES = ('Applies to land that has not been generated yet. The slider needs the Living Starfield SFSE plugin '
            '(LivingStarfield.dll); without it the default applies.')
-CONST = 0x40                   # form flag: constant global
+CONST = 0x40                   # form flag: constant global (no save holds it)
+STAGES = {'D': 1, 'R': 2, 'W': 3}   # each stage holds every record of the ones before it
 
 def ids():
     with open(os.path.join(HERE, 'ids.toml'), 'rb') as f:
         return tomllib.load(f)
 
 def stage_on(rec_stage, stage):
-    return {'D': 1, 'R': 2}.get(rec_stage, 99) <= {'D': 1, 'R': 2}[stage]
+    return STAGES.get(rec_stage, 99) <= STAGES[stage]
 
 def z(text):
     return text.encode('utf-8') + b'\0'
@@ -131,7 +132,7 @@ def build(stage, starfield=None):
     assert len(ov['GMST']) == 4 and len(ov['GLOB']) == 2 + 9 and len(ov['CNDF']) == 9
     for g in t['glob']:
         if stage_on(g['stage'], stage):
-            recs['GLOB'].append(record('GLOB', (OWN << 24) | g['id'], 0, [(b'EDID', z(g['edid'])), (b'FLTV', f32(0.0))]))
+            recs['GLOB'].append(record('GLOB', (OWN << 24) | g['id'], CONST if g.get('constant') else 0, [(b'EDID', z(g['edid'])), (b'FLTV', f32(0.0))]))
     shipped = [o for o in t['option'] if stage_on(o['stage'], stage)]
     for o in shipped:
         assert o['kind'] == 'numeric'
@@ -162,8 +163,8 @@ def main():
     stage = ids()['file']['stage']
     if '--stage' in args:
         i = args.index('--stage'); stage = args[i + 1]; del args[i:i + 2]
-    if stage not in ('D', 'R'):
-        sys.exit('STOP: stage must be D or R')
+    if stage not in STAGES:
+        sys.exit('STOP: stage must be one of %s' % ', '.join(STAGES))
     files = [a for a in args if not a.startswith('--')]
     data, counts = build(stage, files[0] if files else None)
     os.makedirs(OUT, exist_ok=True)
@@ -191,7 +192,7 @@ def manifest_rows(path):
 
 def write_manifest(path, stage):
     """Writes the ids of this stage's build into the manifest at `path`, merged with the rows already there: a stage D
-    build keeps the stage R rows of an earlier release (no id may ever leave the manifest). A row of this build that
+    build keeps the stage R and W rows of an earlier release (no id may ever leave the manifest). A row of this build that
     differs from the one already recorded for its id stops the build (verify.py would refuse it anyway)."""
     t = ids()
     new = [(g['id'], 'GLOB', g['edid'], '-', g['stage']) for g in t['glob']] + [(t['group']['id'], 'GPOG', t['group']['edid'], '-', t['group']['stage'])]
@@ -203,12 +204,12 @@ def write_manifest(path, stage):
         if i in rows and rows[i] != tuple(rest):
             sys.exit('STOP: manifest row %06X is %s, this build has %s' % (i, ' '.join(rows[i]), ' '.join(rest)))
         rows[i] = tuple(rest)
-    top = max((r[3] for r in rows.values()), key=lambda st: {'D': 1, 'R': 2}.get(st, 0))
+    top = max((r[3] for r in rows.values()), key=lambda st: STAGES.get(st, 0))
     with open(path, 'w') as f:
         f.write('# local id, record type, editor id, option kind (numeric or bool = yes/no; - for a record that is not an option) and\n'
                 '# the stage that added it, for every record in the last released LivingStarfield.esm (stage %s). esm/verify.py: no\n'
-                '# id may go missing or change type, editor id or kind (a save reads an option by its kind); a stage D build\n'
-                '# skips the rows of stage R.\n' % top)
+                '# id may go missing or change type, editor id or kind (a save reads an option by its kind); a build of an\n'
+                '# earlier stage skips the rows of the later ones.\n' % top)
         f.writelines('%06X %s %s %s %s\n' % ((i,) + rows[i]) for i in sorted(rows))
 
 if __name__ == '__main__':

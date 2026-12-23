@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Independent check of esm/build/LivingStarfield.esm (Docs/PLAN-DENSITY-CHANCES.md 8.1 item 5), then the overlap
+"""Independent check of esm/build/LivingStarfield.esm (Docs/PLAN-DENSITY-CHANCES.md 8.1 item 5,
+Docs/PLAN-STARTER.md 2), then the overlap
 report for the MO2 list named by MO2_LIST (section 5.1).
 
-Run: python3 -I esm/verify.py [--stage D|R] [--no-list]
+Run: python3 -I esm/verify.py [--stage D|R|W] [--no-list]
   --no-list  skip what needs the MO2 list (POI Cooldown's option layout, the overlap report). build.sh never passes it.
 Env: STARFIELD_ESM (Starfield.esm), MO2_LIST (MO2 folder; profiles Baseline and Overlap), MO2_PROFILE (default Overlap).
 
@@ -25,7 +26,14 @@ check = V.check
 T = tomllib.load(open(os.path.join(HERE, 'ids.toml'), 'rb'))
 OURS = os.path.join(HERE, 'build', T['file']['name'])
 MANIFEST = os.path.join(HERE, 'manifest.txt')   # ids of the previous released build: none may go missing
-RANK = {'D': 1, 'R': 2}
+RANK = {'D': 1, 'R': 2, 'W': 3}
+# PLAN-STARTER.md 2.2, written again here: {id: (editor id, kind)} and the blocks without single ids.
+RESERVED = {0x806: ('LS_SiteBranchOpen', 'GLOB'), 0x90D: ('LS_SettledBoost', 'bool'), 0x90E: ('LS_WarPace', 'numeric'),
+            0x90F: ('LS_PlayerImpact', 'numeric'), 0x910: ('LS_PresencePace', 'numeric'), 0x911: ('LS_MaxWarHoursPerRest', 'numeric'),
+            0x912: ('LS_KeepWarOverUnity', 'bool'), 0x913: ('LS_HomeHubRaids', 'bool'), 0x914: ('LS_TravelTime', 'bool'),
+            0x5000: ('LS_BlockCreation_Sites', 'PCBN')}
+RESERVED_BLOCKS = [(0x807, 0x8FF), (0x915, 0x91F), (0x920, 0x92F), (0x1000, 0x1FFF), (0x2000, 0x3FFF), (0x5001, 0x50FF), (0x5100, 0x5FFF),
+                   (0x6000, 0xFFFF), (0x10000, 0xFFFFF)]
 POI_COOLDOWN = 'POI Cooldown/POICooldown.esm'
 
 def on(s, stage): return RANK.get(s, 99) <= RANK[stage]
@@ -112,11 +120,11 @@ def verify(stage, use_list):
     ovr = [r for r in recs if r['fid'] >> 24 == 0]
     check(len(own) + len(ovr) == len(recs), 'every form id is Starfield.esm (index 0) or ours (index 1)')
 
-    # counts: D 5 + 1 + 3 + 6, R + 9 + 18
+    # counts: D 5 + 1 + 3 + 6, R + 9 + 18, W + 1 global
     n_glob = sum(on(g['stage'], stage) for g in T['glob']); n_opt = sum(on(o['stage'], stage) for o in T['option'])
-    want = {'D': (5, 1, 3, 6), 'R': (5, 1, 12, 24)}[stage]
+    want = {'D': (5, 1, 3, 6), 'R': (5, 1, 12, 24), 'W': (6, 1, 12, 24)}[stage]
     got = (sum(r['sig'] == 'GLOB' for r in own), sum(r['sig'] == 'GPOG' for r in own), sum(r['sig'] == 'GPOF' for r in own), len(ovr))
-    check(got == want and (n_glob, 1, n_opt) == want[:3], 'record counts (campaign globals, group, options, overrides) %s == %s' % (got, want))
+    check(got == want and (n_glob, 1, n_opt) == want[:3], 'record counts (our globals, group, options, overrides) %s == %s' % (got, want))
 
     # ids: inside ranges, matching ids.toml, none of the previous build missing, nothing reserved shipped
     ranges = list(T['ranges'].items())
@@ -127,16 +135,21 @@ def verify(stage, use_list):
     exp.update({o['id']: ('GPOF', o['edid']) for o in T['option'] if on(o['stage'], stage)})
     check({i: (r['sig'], V.edid(r)) for i, r in byid.items()} == exp, 'our records are exactly the ids.toml entries of stage %s' % stage)
     check(all(rng(i) == 'core' for i, (s, e) in exp.items() if s == 'GLOB') and all(rng(i) == 'settings' for i, (s, e) in exp.items() if s != 'GLOB'),
-          'campaign globals inside core 0x800-0x8FF, group and options inside settings 0x900-0xFFF')
+          'our globals inside core 0x800-0x8FF, group and options inside settings 0x900-0xFFF')
     allids = [g['id'] for g in T['glob']] + [T['group']['id']] + [o['id'] for o in T['option']] + [r['id'] for r in T.get('reserved', [])]
     check(len(allids) == len(set(allids)) and all(rng(i) for i in allids), 'ids.toml: no id used twice, every id inside a reserved range')
-    check(all(r['id'] not in byid for r in T.get('reserved', [])), 'reserved ids (LS_SettledBoost 0x90D) not shipped')
-    check(all(r['kind'] == 'bool' for r in T.get('reserved', []) if r['edid'] == 'LS_SettledBoost'), 'LS_SettledBoost stays a yes/no option id')
+    res = T.get('reserved', [])
+    check({r['id']: (r['edid'], r['kind']) for r in res} == RESERVED and len(res) == len(RESERVED), 'the %d reserved ids of PLAN-STARTER.md 2.2, each with its editor id and kind' % len(RESERVED))
+    check(all(r['id'] not in byid for r in res), 'no reserved id is shipped')
+    blocks = [tuple(r['ids']) for r in T.get('reserved_range', [])]
+    check(blocks == RESERVED_BLOCKS and all(rng(lo) and rng(lo) == rng(hi) for lo, hi in blocks) and all(a[1] < b[0] for a, b in zip(blocks, blocks[1:])),
+          'the %d reserved blocks of PLAN-STARTER.md 2.2: in order, disjoint, each inside one range' % len(RESERVED_BLOCKS))
+    check(not [i for i in list(byid) + allids for lo, hi in blocks if lo <= i <= hi], 'no id, shipped or reserved, lies in a reserved block')
     if os.path.exists(MANIFEST):
-        # columns: id, type, editor id, kind (numeric | bool | -), stage that added it (D | R)
+        # columns: id, type, editor id, kind (numeric | bool | -), stage that added it (D | R | W)
         prev = [l.split() for l in open(MANIFEST) if l.strip() and not l.startswith('#')]
         check(prev and all(len(l) == 5 and l[3] in ('numeric', 'bool', '-') and l[4] in RANK and (l[3] == '-') == (l[1] != 'GPOF') for l in prev),
-              'esm/manifest.txt: every row is id, type, editor id, kind (numeric/bool for GPOF, - otherwise), stage D or R')
+              'esm/manifest.txt: every row is id, type, editor id, kind (numeric/bool for GPOF, - otherwise), stage D, R or W')
         prev = [l for l in prev if len(l) == 5]
         rows = [l for l in prev if l[4] in RANK and on(l[4], stage)]
         miss = [l for l in rows if int(l[0], 16) not in byid or byid[int(l[0], 16)]['sig'] != l[1] or V.edid(byid[int(l[0], 16)]) != l[2]]
@@ -149,7 +162,7 @@ def verify(stage, use_list):
         built = [l for l in rows if l[1] == 'GPOF' and int(l[0], 16) in byid
                  and (one(byid[int(l[0], 16)], 'TNAM') == b'\x01') != (l[3] == 'numeric')]
         check(not drift and not built, 'every option id of the previous build keeps its kind (ids.toml and the built TNAM) %s' % ((drift + built) or ''))
-        # generate.py --write-manifest merges: a stage D release keeps the stage R rows, a stage R one changes nothing,
+        # generate.py --write-manifest merges: a stage D release keeps the rows of stages R and W, a stage W one changes nothing,
         # and a row that differs from the recorded one stops it (run on copies of the manifest, never on the file itself)
         import tempfile
         G = load('esm_generate', os.path.join(HERE, 'generate.py'))
@@ -157,11 +170,11 @@ def verify(stage, use_list):
         with tempfile.TemporaryDirectory() as tmp:
             copy = os.path.join(tmp, 'manifest.txt')
             results = []
-            for st in ('D', 'R'):
+            for st in RANK:
                 open(copy, 'wb').write(original); G.write_manifest(copy, st)
                 results.append(G.manifest_rows(copy) == G.manifest_rows(MANIFEST) and open(copy, 'rb').read() == original)
-            check(all(results) and any(r[3] == 'R' for r in G.manifest_rows(MANIFEST).values()),
-                  'generate.py --write-manifest at stage D and at stage R leaves esm/manifest.txt (with its stage R rows) byte for byte as it is %s' % results)
+            check(all(results) and {r[3] for r in G.manifest_rows(MANIFEST).values()} == set(RANK),
+                  'generate.py --write-manifest at stages D, R and W leaves esm/manifest.txt (rows of all three) byte for byte as it is %s' % results)
             changed = original.replace(b' LS_Spacing_POI numeric ', b' LS_Spacing_POI bool ')
             open(copy, 'wb').write(changed)
             try:
@@ -173,12 +186,14 @@ def verify(stage, use_list):
     else:
         check(False, 'esm/manifest.txt exists')
 
-    # campaign globals: value 0, not constant
+    # our globals: value 0; only the presence band is constant
+    check([g['id'] for g in T['glob'] if g.get('constant')] == [0x805], 'only LS_PresenceBand 0x805 is a constant global')
     for g in T['glob']:
         r = byid.get(g['id'])
         if r is None: continue
-        check([s for s, d in r['subs']] == ['EDID', 'FLTV'] and f32(one(r, 'FLTV')) == 0.0 and not r['flags'] & 0x40,
-              '%s: EDID + FLTV 0.0, record flags 0x%X (constant bit 0x40 clear: the save stores it)' % (g['edid'], r['flags']))
+        const = g['id'] == 0x805
+        check([s for s, d in r['subs']] == ['EDID', 'FLTV'] and f32(one(r, 'FLTV')) == 0.0 and r['flags'] == (0x40 if const else 0),
+              '%s: EDID + FLTV 0.0, record flags 0x%X (constant bit 0x40 %s)' % (g['edid'], r['flags'], 'set: no save holds it' if const else 'clear: the save stores it'))
 
     # overrides byte-equal to the reviewed generators' output
     dens = {}
@@ -187,7 +202,7 @@ def verify(stage, use_list):
     mine = raw_records(OURS)
     ov_keys = {k for k in mine if k[1] >> 24 == 0}
     density_only = lambda k: k[0] == 'GMST' or (k[0] == 'GLOB' and k[1] in (0x25ECD0, 0x25ECD1))
-    want_keys = {k for k in dens if stage == 'R' or density_only(k)}
+    want_keys = {k for k in dens if on('R', stage) or density_only(k)}
     check(ov_keys == want_keys, 'override set == the %d records of the density generators for stage %s' % (len(want_keys), stage))
     check(all(mine[k] == dens[k] for k in ov_keys & want_keys), 'every override byte-equal to the record density/generate*.py builds')
 
@@ -254,8 +269,8 @@ def verify(stage, use_list):
     check([s for s, d in grp['subs']] == ['EDID', 'NNAM', 'BNAM', 'GOGL'] and one(grp, 'NNAM') == b'Living Starfield\0' and one(grp, 'BNAM') == b'\0'
           and gogl == shipped, 'group: name "Living Starfield", BNAM 0, GOGL lists the %d shipped options in id order' % len(shipped))
 
-    # stage R: the exact evaluation of the built file still gives 25/35/70, 35/60/85, 50/75/90
-    if stage == 'R':
+    # from stage R on: the exact evaluation of the built file still gives 25/35/70, 35/60/85, 50/75/90
+    if on('R', stage):
         exp_pct = {'uncivilized': (25, 35, 70), 'civilized': (35, 60, 85), 'settled near': (50, 75, 90), 'settled far': (50, 75, 90)}
         res = built_chances(p)
         ok = all((v == 0) if tier is None else (v == Fraction(exp_pct[s][tier], 100)) for (n_, s), (v, tier) in res.items())

@@ -1,4 +1,4 @@
-# LivingStarfield.esm: every local form id this file uses or reserves (Docs/PLAN-STARTER.md 5,
+# LivingStarfield.esm: every local form id this file uses or reserves (Docs/PLAN-STARTER.md 2,
 # Docs/PLAN-DENSITY-CHANCES.md 2). Rules: an id is never deleted, renumbered or reused; a retired record stays as an
 # empty record; an option id keeps its kind (numeric or yes/no) forever, because a save loads an option by its kind.
 #
@@ -9,21 +9,21 @@
 [file]
 name = "LivingStarfield.esm"
 master = "Starfield.esm"
-stage = "R"          # the stage this build ships: "D" (density) or "R" (density and site chances)
+stage = "W"          # the stage this build ships: "D" (density), "R" (plus site chances) or "W" (plus the world groundwork)
 
 # Reserved local id ranges. A full plugin owns 0x000800 to 0xFFFFFF.
 [ranges]
-core = [0x000800, 0x0008FF]          # the five campaign globals, future core globals and keywords
+core = [0x000800, 0x0008FF]          # the campaign globals, the presence band, future core globals and keywords
 settings = [0x000900, 0x000FFF]      # GPOG, GPOF
 factions = [0x001000, 0x001FFF]
 trackers = [0x002000, 0x003FFF]      # Trackers Alliance: ids only (M4)
 clothing = [0x004000, 0x004FFF]      # nothing reserved here since M3
-planet_content = [0x005000, 0x005FFF]
-quests = [0x006000, 0x00FFFF]
-generated = [0x010000, 0x0FFFFF]
+planet_content = [0x005000, 0x005FFF] # site-placement branches, content nodes
+quests = [0x006000, 0x00FFFF]        # quests, messages, misc
+generated = [0x010000, 0x0FFFFF]     # sites, bosses, generated content
 
 # Campaign globals: not constant (form flag 0x40 clear), so a save stores them. Value 0. Read by the DLL for one log
-# line only; written from stage 1 on (PLAN-STARTER.md 3.3).
+# line only; written from stage W3 on (PLAN-STARTER.md 3.1).
 [[glob]]
 id = 0x000800
 edid = "LS_CampaignA"
@@ -48,6 +48,14 @@ stage = "D"
 id = 0x000804
 edid = "LS_SaveKey"
 stage = "D"
+
+# The presence band of the player's planet or moon: 0 = no DLL, 1 sparse, 2 settled, 3 contested, 4 military. The DLL
+# will write it (PLAN-STARTER.md 7.6); conditions of our own branches will test it. Constant, so no save ever holds it.
+[[glob]]
+id = 0x000805
+edid = "LS_PresenceBand"
+stage = "W"
+constant = true
 
 [group]
 id = 0x000900
@@ -238,10 +246,102 @@ vanilla_hi = 98
 target = "PCM_BlockCreation_HabitabilityChance03_High_Settled"
 glob = 0x2EDF20
 
-# Reserved, not shipped: no record is written until a settled level exists (a switch that does nothing is not shown).
-# It must stay a yes/no option forever.
+# Reserved, not shipped (PLAN-STARTER.md 2.2): no record is written until its first use (a switch that does nothing is
+# not shown). An option id keeps the kind given here forever. `kind` is numeric or bool for an option, else the record type.
+[[reserved]]
+id = 0x000806
+edid = "LS_SiteBranchOpen"      # gate of our site branch 0x005000
+kind = "GLOB"
+stage = "later"
+
 [[reserved]]
 id = 0x00090D
 edid = "LS_SettledBoost"
 kind = "bool"
 stage = "later"
+
+[[reserved]]
+id = 0x00090E
+edid = "LS_WarPace"
+kind = "numeric"
+stage = "later"
+
+[[reserved]]
+id = 0x00090F
+edid = "LS_PlayerImpact"
+kind = "numeric"
+stage = "later"
+
+[[reserved]]
+id = 0x000910
+edid = "LS_PresencePace"
+kind = "numeric"
+stage = "later"
+
+[[reserved]]
+id = 0x000911
+edid = "LS_MaxWarHoursPerRest"  # 0 = off
+kind = "numeric"
+stage = "later"
+
+[[reserved]]
+id = 0x000912
+edid = "LS_KeepWarOverUnity"
+kind = "bool"
+stage = "later"
+
+[[reserved]]
+id = 0x000913
+edid = "LS_HomeHubRaids"
+kind = "bool"
+stage = "later"
+
+[[reserved]]
+id = 0x000914
+edid = "LS_TravelTime"          # default yes; ships in stage W8
+kind = "bool"
+stage = "later"
+
+[[reserved]]
+id = 0x005000
+edid = "LS_BlockCreation_Sites" # our site-placement branch
+kind = "PCBN"
+stage = "later"
+
+# Reserved blocks without single ids yet (PLAN-STARTER.md 2.2). verify.py: no id of this file may lie in one, so the
+# plan that first uses such an id also takes it out of its block here.
+[[reserved_range]]
+ids = [0x000807, 0x0008FF]
+use = "core globals and keywords"
+
+[[reserved_range]]
+ids = [0x000915, 0x00091F]
+use = "further options"
+
+[[reserved_range]]
+ids = [0x000920, 0x00092F]
+use = "density per presence band"
+
+[[reserved_range]]
+ids = [0x001000, 0x001FFF]
+use = "faction roster forms"
+
+[[reserved_range]]
+ids = [0x002000, 0x003FFF]
+use = "Trackers Alliance"
+
+[[reserved_range]]
+ids = [0x005001, 0x0050FF]
+use = "further site-placement branches"
+
+[[reserved_range]]
+ids = [0x005100, 0x005FFF]
+use = "content nodes (lots)"
+
+[[reserved_range]]
+ids = [0x006000, 0x00FFFF]
+use = "quests, messages, misc"
+
+[[reserved_range]]
+ids = [0x010000, 0x0FFFFF]
+use = "sites, bosses, generated content"

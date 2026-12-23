@@ -1,12 +1,13 @@
 # local id, record type, editor id, option kind (numeric or bool = yes/no; - for a record that is not an option) and
-# the stage that added it, for every record in the last released LivingStarfield.esm (stage R). esm/verify.py: no
-# id may go missing or change type, editor id or kind (a save reads an option by its kind); a stage D build
-# skips the rows of stage R.
+# the stage that added it, for every record in the last released LivingStarfield.esm (stage W). esm/verify.py: no
+# id may go missing or change type, editor id or kind (a save reads an option by its kind); a build of an
+# earlier stage skips the rows of the later ones.
 000800 GLOB LS_CampaignA - D
 000801 GLOB LS_CampaignB - D
 000802 GLOB LS_CampaignC - D
 000803 GLOB LS_SaveSeq - D
 000804 GLOB LS_SaveKey - D
+000805 GLOB LS_PresenceBand - W
 000900 GPOG LS_Options - D
 000901 GPOF LS_Density_SitesPerBlock numeric D
 000902 GPOF LS_Spacing_Standard numeric D
