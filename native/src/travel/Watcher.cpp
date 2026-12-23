@@ -155,7 +155,7 @@ namespace ls::travel
 			Forget();
 		}
 		// An arrival asks for the autosave after the player has been moved, and the save waits a few frames: the trip is charged
-		// before it, without a second poll.
+		// before it, on two frames in a row. Not on one: the request can stay set for long (a scene that blocks saving).
 		const bool before = now.saving && have_ && (started_ || charged_ == Charged::EveryMove);
 		if (!scheduled && !before) {
 			return;
@@ -172,7 +172,7 @@ namespace ls::travel
 			}
 			return;
 		}
-		if (body != candidate_ && !before) {
+		if (body != candidate_) {
 			candidate_ = body;
 			return;
 		}

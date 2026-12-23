@@ -509,10 +509,12 @@ static void TestAutosave()
 		r.Moved(kEarth);
 		r.g.body = kJemison;
 		r.Autosave();
+		const bool first = r.g.calls.empty();
+		r.Autosave();
 		const bool once = r.g.calls.size() == 1 && Near(r.g.hour, 4);
 		r.Autosave();
 		r.Polls(3);
-		Check(once && r.g.calls.size() == 1, "travel: a move and its autosave: charged in that frame, once");
+		Check(first && once && r.g.calls.size() == 1, "travel: a move and its autosave: charged in the second frame, once");
 		++r.world.loads;
 		r.g.body = kNeon;
 		r.Autosave();
@@ -532,11 +534,13 @@ static void TestAutosave()
 		const bool here = r.g.calls.empty();
 		r.g.body = kJemison;
 		r.Autosave();
+		const bool first = r.g.calls.empty();
+		r.Autosave();
 		const bool once = r.g.calls.size() == 1 && Near(r.g.hour, 4);
 		for (int i = 0; i < 200; ++i) {
 			r.Autosave();
 		}
-		Check(there && here && once && r.g.calls.size() == 1, "travel: an autosave is asked for: the arrival is charged in that frame, once");
+		Check(there && here && first && once && r.g.calls.size() == 1, "travel: an autosave is asked for: the arrival is charged in the second frame, once");
 		const int asked = r.g.bodyAsked;
 		r.g.body = kEarth;
 		r.Autosave();

@@ -280,10 +280,12 @@ namespace
 		g_whereabouts = kSecondBody;
 		Put<std::uint32_t>(g_manager, 0x50, 1);
 		Frames(1);
-		const bool ahead = g_advanced.size() == done + 1;
+		const bool first = g_advanced.size() == done;
+		Frames(1);
+		const bool ahead = first && g_advanced.size() == done + 1;
 		Frames(100);
 		Put<std::uint32_t>(g_manager, 0x50, 0);
-		Check(ahead && Travel(kSecondBody) == 0 && g_advanced.size() == done + 1, "travel: an autosave waits: the trip is charged in the next frame, before the save, once");
+		Check(ahead && Travel(kSecondBody) == 0 && g_advanced.size() == done + 1, "travel: an autosave waits: the trip is charged in the second frame, before the save, once");
 		Travel(kEarthForm);
 		const std::size_t lines = Count("LS travel from=");
 		Put<std::uint8_t>(g_yesNo, 0x68, 0);
