@@ -925,6 +925,28 @@ static void TestReconcileStrangers()
 		Check(r.Precise() && Count(r, kSite_Gone) == 2 && e && e->site.longitude == was.longitude && !(e->site.flags & (kSite_NoPosition | kSite_Gone)) && !r.Goes(0xFF000301),
 			"reconcile: an entry without a position gives its id up to the kept site of that place");
 	}
+	{
+		// In a new run a site without a position has another id, and nothing of ours leads to it. The engine's own mark does.
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 7, 5, 5, 0xFF800300, 0x20);
+		r.w.Add(0xFF000301, 7, 6, 6, 0xFF800301);
+		bool ok = placeless(r, 0xFF000300) && placeless(r, 0xFF000301);
+		r.w.Remove(0xFF000300);
+		r.w.Remove(0xFF000301);
+		r.w.Add(0xFF000400, 7, 5, 5, 0xFF800400, 0x20);
+		r.w.Add(0xFF000401, 7, 7, 7, 0xFF800401);  // another one, never discovered
+		r.Load();
+		r.Frame();
+		const Entry* const e = r.Of(0xFF000400);
+		ok &= r.Precise() && Logged("LS 2 missing sites have no known place") && Logged("LS backfill records=7 ") && e && (e->site.flags & kSite_Discovered) && !(e->site.flags & kSite_NoPosition) &&
+		      e->site.longitude == 5 && !r.Goes(0xFF000400) && !r.Of(0xFF000401) && r.Goes(0xFF000401) && Count(r, kSite_Gone) == 2 && r.state.sites.entries.size() == 8;
+		g_log.clear();
+		r.Load();
+		r.Frame();
+		Check(ok && r.Precise() && !Logged("LS backfill") && !r.Goes(0xFF000400) && r.state.sites.entries.size() == 8 && !r.w.badLock,
+			"reconcile: missing entries without a position call the backfill in the same frame: what the engine has marked is kept under its new id; the next load calls none");
+	}
 }
 
 // Marker events a save found in the queue, replayed by a load (UNDR).
@@ -1059,6 +1081,21 @@ static void TestBackfill()
 		r.Frame();
 		Check(owed && !r.state.backfillOwed && r.trusted && r.Of(0xFF000002) && g_ledger.Settled(),
 			"backfill: a marker that does not resolve keeps the flag over three files and its site; the next load's walk that finds it clears both");
+	}
+	{
+		Run r;
+		owe(r);
+		for (std::uint32_t i = 0; i < 12; ++i) r.w.Add(0xFF000001 + i, 7, 0.1 * i, 0.2, 0xFF800001 + i, 0x20);
+		r.Frame();
+		const auto lines = [](const char* text) { return std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; }); };
+		const bool twelve = r.Precise() && r.state.sites.entries.size() == 12 && lines(" entered: instance=") == 5 && lines("LS ... and 7 more: 12 sites entered or came back") == 1;
+		g_log.clear();
+		owe(r);
+		r.Load();
+		owe(r);
+		r.Frame();
+		Check(twelve && r.Precise() && Logged("LS backfill records=12 ") && lines(" entered") == 0 && r.state.sites.entries.size() == 12,
+			"backfill: twelve sites entered are five lines and a total; a second backfill that enters none says nothing of them");
 	}
 	{
 		// The older base after a lost file: what it knows and the world does not is no loss of ids.

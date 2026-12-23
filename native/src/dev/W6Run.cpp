@@ -419,8 +419,9 @@ namespace ls::dev
 			return m;
 		}
 
-		// Behind a load: the ids of the sites the script follows, and whether the marker's scan has followed it to a new id: the
-		// engine keeps scans by form id (0x1307117), and the backfill relies on it (Docs/PLAN-STARTER.md 6.3).
+		// Behind a load: the ids of the sites the script follows, and whether the marker's scan has followed it to a new id, as
+		// the backfill relies on. For the marker of a placed site the engine keeps the scan per body under a 12-byte key, not the
+		// form id (0x13070C0 -> 0x7B7EB0 -> 0x7B8030), and a load gives the key the new id (0x18107A0; Docs/PLAN-STARTER.md 6.3).
 		void FindAgain()
 		{
 			const std::vector<sites::Record> all = Records();

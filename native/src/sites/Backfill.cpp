@@ -164,8 +164,9 @@ namespace ls::sites
 			if (book.LoadBegun()) {
 				return;
 			}
+			std::size_t named = 0;
 			for (const Found& f : touched) {
-				Entry* const e = Enter(book, f.instance);
+				Entry* const e = Enter(book, f.instance, &named);
 				if (f.marker.have) {
 					e->site.marker = RefOf(book, f.marker.reference);
 					e->site.markerType = f.marker.type;
@@ -177,6 +178,9 @@ namespace ls::sites
 				if (f.examined) {
 					Mark(book, *e, kTouch_Examined, book.hour, false);
 				}
+			}
+			if (named > kNamed) {
+				log::Line("LS ... and %zu more: %zu sites entered or came back", named - kNamed, named);
 			}
 			if (done) {
 				book.state.backfillOwed = false;

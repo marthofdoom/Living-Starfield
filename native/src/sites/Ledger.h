@@ -114,6 +114,8 @@ namespace ls::sites
 		std::size_t Protected() const { return protected_.Count(); }
 
 	private:
+		static constexpr std::size_t kNamed = 5;  // log lines of one kind for a pass: they are written one by one, under the state lock
+
 		struct Gone
 		{
 			std::uint32_t instance = 0;
@@ -152,7 +154,7 @@ namespace ls::sites
 		Entry*        ByInstance(Book& book, const FormRef& instance);
 		Entry*        ByIdentity(Book& book, std::uint64_t identity);
 		std::uint64_t IdentityOf(Book& book, const FormRef& planet, const FormRef& layout, double longitude, double latitude) const;  // 0 = not known
-		Entry*        Enter(Book& book, std::uint32_t instance);
+		Entry*        Enter(Book& book, std::uint32_t instance, std::size_t* named = nullptr);  // named: counts the new and the returned ones, and past kNamed they have no line
 		void          Mark(Book& book, Entry& entry, Touch touch, std::uint32_t hour, bool hourKnown);
 		void          Attach(Entry& entry, const FormRef& instance, std::uint32_t id, bool revived);
 		Entry*        GoneAt(Book& book, const FormRef& planet, const FormRef& layout, double longitude, double latitude);

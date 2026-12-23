@@ -17,8 +17,6 @@ namespace ls::sites
 {
 	namespace
 	{
-		constexpr std::size_t kNamed = 5;  // lines of one kind for a pass: the log is written line by line, under the state lock
-
 		bool CanMove(const Site& s) { return !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed && s.planet.Any(); }
 		bool IsRunTime(std::uint32_t id) { return (id >> 24) == 0xFF; }
 	}
@@ -229,6 +227,15 @@ namespace ls::sites
 			FindMoved(book, missing, gone, moved, back);
 		}
 
+		if (pass == Pass::Load) {
+			// Nothing here finds a site again whose id is new and whose place nobody knows. The engine's own marks of what the
+			// player discovered or examined do: the backfill enters it anew, in this frame, before any guard is precise.
+			const auto blind = std::count_if(missing.begin(), missing.end(), [&](std::size_t i) { return data.entries[i].site.kind != kKind_Fixed && !CanMove(data.entries[i].site); });
+			if (blind > 0) {
+				book.state.backfillOwed = true;
+				log::Line("LS %zu missing sites have no known place: the backfill looks for them", static_cast<std::size_t>(blind));
+			}
+		}
 		if (!missing.empty()) {
 			const std::size_t allowed = std::max<std::size_t>(limits::kMissingSites, live * limits::kMissingPercent / 100);
 			// Behind the backfill's walk any number may be missing: every instance the engine holds has an id that resolves
