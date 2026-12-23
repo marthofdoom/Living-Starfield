@@ -1,6 +1,7 @@
 // The per-save file on Linux: format 1, the form on disk, the campaign's way through saves and loads with files in memory
 // (every case of Docs/PLAN-STARTER.md 3.5), the LD2 guard, retention, golden files (12.1 items 5 and 9).
 #include "HostTest.h"
+#include "HostTestCampaign.h"
 
 #include "CampaignId.h"
 #include "CoSave.h"
@@ -27,6 +28,7 @@
 
 using namespace ls;
 using namespace ls::save;
+using namespace hosttest;
 
 namespace
 {
@@ -100,6 +102,18 @@ namespace
 		s.plugins.IndexOf("Starfield.esm");
 		s.plugins.IndexOf("LivingStarfield.esm");
 		s.world = { 5000, 12, 3, 1, 0x1122334455667788u, { 0x0102030405060708u, 0x1112131415161718u }, { 0.5f, 1.0f, 2.0f } };
+		sites::Entry a, b;  // every field another value
+		a.site = { 0xA1A2A3A4A5A6A7A8u, { 0, 0x100007 }, { 1, 0x200001 }, { 0, 0x300001 }, { FormRef::kRunTime, 0xFF800001 }, { FormRef::kRunTime, 0xFF000001 }, 0.1, -1.25, 1, 0, 0x211,
+			10, 11, 12, 13, 14, 1767225600001u, 40, 2, 3 };
+		a.status = { 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31 };
+		b.site.identity = 0xB1;
+		b.site.kind = 2;
+		b.site.flags = 0x41;
+		b.site.marker = { 0, 0x5000 };
+		s.sites.entries = { a, b };
+		s.sites.pending = { { { FormRef::kRunTime, 0xFF000002 }, { 0, 0x100008 }, { 1, 0x200002 }, 1.5, -0.75, 4999, 'S' } };
+		s.sites.undrained = { { { 0, 0x5001 }, 2, 4998 } };
+		s.sites.tombs = { { 0xC1C2C3C4C5C6C7C8u, 4000, 17, 0x210 } };
 		return s;
 	}
 	Moment FullMoment()
@@ -113,7 +127,14 @@ namespace
 		m.pluginVersion = 0x00010000;
 		m.utcMs = 1767225600000u;
 		m.options = "LS_Density_SitesPerBlock=10\nLS_Spacing_Standard=300\n";
+		m.queued = { { { FormRef::kRunTime, 0xFF800007 }, 1, 5001 } };
 		return m;
+	}
+	std::string SitesOf(const State& s)  // as text: every field
+	{
+		Loaded l;
+		l.state.sites = s.sites;
+		return Dump(l);
 	}
 	bool Same(const State& a, const State& b)
 	{
@@ -121,6 +142,9 @@ namespace
 		          a.world.tickHour == b.world.tickHour && a.world.startHour == b.world.startHour && a.world.simVersion == b.world.simVersion &&
 		          a.world.runInDone == b.world.runInDone && a.world.seed == b.world.seed && std::equal(a.world.random, a.world.random + 2, b.world.random) &&
 		          std::equal(a.world.pace, a.world.pace + 3, b.world.pace) && a.carried.size() == b.carried.size();
+		State whole = b;
+		whole.sites.undrained = a.sites.undrained;  // a file's list also has what was in the queue
+		ok = ok && SitesOf(a) == SitesOf(whole);
 		for (std::size_t i = 0; ok && i < a.carried.size(); ++i) {
 			ok = a.carried[i].header == b.carried[i].header && a.carried[i].payload == b.carried[i].payload;
 		}
@@ -164,6 +188,30 @@ static void TestFormat()
 		State empty;
 		Check(ReadBytes(WriteFile(empty, Moment{}), l) == Verdict::Good && Same(l.state, empty) && l.flags == kFile_NoSim, "file: round trip of an empty state");
 		Check(HourOf(0) == 0 && HourOf(1.0f) == 24 && HourOf(0.99f) == 23 && HourOf(-1) == 0 && HourOf(NAN) == 0 && HourOf(1e30f) == 0, "file: hours of a clock value");
+	}
+	{
+		Loaded     x;
+		const bool good = ReadBytes(file, x) == Verdict::Good && x.state.sites.entries.size() == 2 && x.state.sites.undrained.size() == 2 && x.state.sites.undrained[1].hour == 5001 &&
+		                  !x.noLedger;
+		// The places the table of 6.1 gives.
+		const Bytes site = Parts(file).Find("SITE")->payload, status = Parts(file).Find("SITS")->payload;
+		const bool  places = site.size() == 192 && status.size() == 64 && GetLe<std::uint64_t>(site.data()) == 0xA1A2A3A4A5A6A7A8u && GetLe<double>(site.data() + 38) == 0.1 &&
+		                    site[54] == 1 && GetLe<std::uint16_t>(site.data() + 56) == 0x211 && GetLe<std::uint32_t>(site.data() + 70) == 13 && GetLe<std::uint16_t>(site.data() + 90) == 3 &&
+		                    status[24] == 27 && GetLe<std::uint32_t>(status.data() + 28) == 31;
+		Check(good && places, "file: round trip of SITE, SITS, PEND, UNDR (the state's and the queue's) and TOMB, every field at its place");
+		// SITS in another order and with a stranger; no SITE at all.
+		Parts p(file);
+		auto& st = *p.Find("SITS");
+		std::swap_ranges(st.payload.begin(), st.payload.begin() + 32, st.payload.begin() + 32);
+		Loaded y, z;
+		const bool joined = ReadBytes(p.Join(), y) == Verdict::Good && SitesOf(y.state) == SitesOf(x.state);
+		State owes = s;
+		owes.backfillOwed = false;
+		Parts clean(WriteFile(owes, m));
+		std::erase_if(clean.sections, [](const Parts::Section& s) { return std::memcmp(s.header.data(), "SITE", 4) == 0; });
+		const bool with = ReadBytes(WriteFile(owes, m), z) == Verdict::Good && !z.state.backfillOwed;
+		Check(joined && with && ReadBytes(clean.Join(), z) == Verdict::Good && z.noLedger && z.state.backfillOwed && z.state.sites.entries.empty(),
+			"file: SITS finds its site whatever the order; a file without SITE owes the backfill");
 	}
 	{
 		bool shorter = true, flipped = true;
@@ -239,18 +287,12 @@ static void TestFormat()
 		Check(ok, "file: an unknown section with the carry flag survives three saves in which PLUG grows; one without it is dropped");
 	}
 	{
-		// The worst case of the ledger (2,000 sites and their states, stage W4), as a carried section: under 5 ms.
+		// The ledger at its limit, with as many sites waiting and every tomb: under 5 ms.
 		State big = s;
 		for (const std::uint32_t entries : { 0u, 200u, 2000u }) {
-			big.carried.clear();
-			if (entries) {
-				Carried c;
-				std::memcpy(c.header.data(), "BIGG", 4);
-				SetLe<std::uint16_t>(c.header.data() + 6, kSection_Carry);
-				c.payload.assign(entries * 128, 0x5A);
-				SetLe(c.header.data() + 16, static_cast<std::uint32_t>(c.payload.size()));
-				big.carried.push_back(c);
-			}
+			big.sites.entries.assign(entries, s.sites.entries[0]);
+			big.sites.pending.assign(entries, s.sites.pending[0]);
+			big.sites.tombs.assign(entries ? limits::kKeepTombs : 0, s.sites.tombs[0]);
 			const char* const folder = std::getenv("TMPDIR");
 			const std::string path = std::string(folder ? folder : ".") + "/hosttest.lsv";
 			double            best = 1e9;
@@ -264,7 +306,7 @@ static void TestFormat()
 			}
 			std::remove(path.c_str());
 			char what[160];
-			std::snprintf(what, sizeof(what), "file: serialize and write %u entries of 128 bytes: %.2f ms for %zu bytes (limit 5 ms, no flush)", entries, best, size);
+			std::snprintf(what, sizeof(what), "file: serialize and write %u sites: %.2f ms for %zu bytes (limit 5 ms, no flush)", entries, best, size);
 			Check(best < 5, what);
 		}
 	}
@@ -303,6 +345,20 @@ static void TestGolden(const std::string& folder, bool write)
 		char              what[160];
 		std::snprintf(what, sizeof(what), "golden file %s.lsv: reads as its .txt says, and the writer still makes the same %zu bytes", f.name, bytes.size());
 		Check(good && WriteFile(f.state, f.moment) == bytes, what);
+	}
+	{
+		// Stage W3's own file, kept as it wrote it.
+		const std::string path = folder + "/w3-full";
+		std::ifstream     a(path + ".lsv", std::ios::binary);
+		const Bytes       bytes{ std::istreambuf_iterator<char>(a), {} };
+		Loaded            l;
+		const bool        read = ReadBytes(bytes, l) == Verdict::Good;
+		if (write) {
+			std::ofstream(path + ".txt", std::ios::binary) << Dump(l);
+		}
+		std::ifstream     b(path + ".txt", std::ios::binary);
+		const std::string text{ std::istreambuf_iterator<char>(b), {} };
+		Check(read && l.noLedger && l.state.backfillOwed && !text.empty() && Dump(l) == text, "golden file w3-full.lsv, of the stage before the ledger: reads as its .txt says, backfill owed");
 	}
 }
 
@@ -397,6 +453,33 @@ static void TestFormDisk()
 		ok &= back == ref && FromDisk(e, back, plugins, id, form) == FormFault::Ok && id == v.id && (form != nullptr) == (v.id != 0);
 	}
 	Check(ok && plugins.Names().size() == 4, "form on disk: full, medium, small, run-time and no form, there and back through the exe's own two functions");
+	{
+		// The reader that makes no call, against the exe's own code; also with update files, which have no index.
+		static FakeFile update{ "Update.esm", kFile_Update, 0, 0, 0 };
+		bool            same = true;
+		const auto      compare = [&] {
+			void* const files = g_handler + game::kData_FilesByKind;
+			for (std::uint32_t top = 0; top < 0xFF; ++top) {
+				for (const std::uint32_t low : { 0x000001u, 0x34ABCDu, 0x567ABCu, 0x568001u, 0x35FFFFu, 0xFFFFFFu }) {
+					same &= FileOfIdRead(files, top << 24 | low) == g_leafFile(files, top << 24 | low);
+				}
+			}
+		};
+		compare();
+		FakeFile* const first = g_fulls[1];
+		FakeFile* const second = g_fulls[2];
+		FakeFile* const third = g_fulls[3];
+		g_fulls[1] = &update;
+		compare();
+		g_fulls[2] = nullptr;
+		g_fulls[3] = &update;
+		compare();
+		g_fulls[1] = first;
+		compare();
+		g_fulls[2] = second;
+		g_fulls[3] = third;
+		Check(same && FileOfIdRead(g_handler + game::kData_FilesByKind, 0xFE567ABC) == &g_small, "form on disk: the file of an id without an engine call equals the exe's own function");
+	}
 	// Another load order: the same bytes name the same forms.
 	{
 		g_full.bytes[0x218] = 0x05;
@@ -439,161 +522,6 @@ static void TestFormDisk()
 }
 
 // ---------------------------------------------------------------- the session
-
-namespace
-{
-	struct MemoryFiles : Files
-	{
-		struct Entry
-		{
-			Bytes         bytes;
-			std::uint64_t modified = 0;
-		};
-		std::map<std::string, std::map<std::string, Entry>> folders[2];  // [trash][campaign][name]
-		std::vector<std::string>                            bad;
-		std::uint64_t                                       now = 1000;
-		bool                                                failWrites = false, unreadable = false;
-		int                                                 writes = 0;
-
-		WriteReport Write(const std::string& c, const std::string& n, const Bytes& b) override
-		{
-			++writes;
-			WriteReport r;
-			if (failWrites) {
-				r.step = "write";
-				r.error = 112;
-				return r;
-			}
-			folders[0][c][n] = { b, ++now };
-			r.ok = true;
-			return r;
-		}
-		FileRead Read(const std::string& c, const std::string& n, bool trash, Bytes& b) override
-		{
-			const auto& f = folders[trash][c];
-			const auto  at = f.find(n);
-			if (at == f.end()) return FileRead::Missing;
-			if (unreadable) return FileRead::Unreadable;
-			b = at->second.bytes;
-			return FileRead::Ok;
-		}
-		std::vector<FileInfo> List(const std::string& c, bool trash) override
-		{
-			std::vector<FileInfo> out;
-			for (const auto& [name, entry] : folders[trash][c]) {
-				FileInfo i;
-				i.name = name;
-				i.modifiedMs = entry.modified;
-				if (ParseFileName(name, i.seq, i.key)) out.push_back(i);
-			}
-			return out;
-		}
-		bool Move(const std::string& c, const std::string& n, bool toTrash) override
-		{
-			auto node = folders[!toTrash][c].extract(n);
-			if (node.empty()) return false;
-			folders[toTrash][c].insert(std::move(node));
-			return true;
-		}
-		bool MarkBad(const std::string& c, const std::string& n) override
-		{
-			bad.push_back(n);
-			return folders[0][c].erase(n) == 1;
-		}
-		bool DeleteFromTrash(const std::string& c, const std::string& n) override { return folders[1][c].erase(n) == 1; }
-	};
-
-	struct Globals  // the five forms, as the engine keeps them, and what a save holds of them
-	{
-		alignas(8) std::uint8_t form[5][0x60] = {};
-		using Values = Cells::Raw;
-		void Init()
-		{
-			std::memset(form, 0, sizeof(form));
-			for (auto& f : form) f[game::kForm_Type] = game::kType_Global;
-		}
-		float Get(int i) const { return game::At<float>(form[i], game::kGlobal_Value); }
-		void  Set(const std::array<float, 5>& v)
-		{
-			for (int i = 0; i < 5; ++i) SetLe(form[i] + game::kGlobal_Value, v[static_cast<std::size_t>(i)]);
-		}
-		std::array<float, 5> All() const { return { Get(0), Get(1), Get(2), Get(3), Get(4) }; }
-	};
-	Globals              g_globals;
-	bool                 g_formGone = false;
-	std::uint64_t        g_random = 1;
-	bool                 g_randomFails = false;
-	std::uint64_t        g_micros = 0;
-
-	struct Campaigns  // one session with a console-like driver
-	{
-		MemoryFiles files;
-		Session     s;
-		float       days = 100;
-
-		Campaigns() { Boot(); }
-		void Boot()  // the game starts
-		{
-			notice::Reset();
-			g_log.clear();
-			g_globals.Init();
-			g_formGone = false;
-			g_randomFails = false;
-			Session::Outside o;
-			o.files = &files;
-			o.random = [](void* out, std::size_t size) {
-				for (std::size_t i = 0; i < size; ++i) {
-					g_random = g_random * 6364136223846793005u + 1442695040888963407u;
-					static_cast<std::uint8_t*>(out)[i] = static_cast<std::uint8_t>(g_random >> 33);
-				}
-				return !g_randomFails;
-			};
-			o.utcMs = []() -> std::uint64_t { return 1767225600000u; };
-			o.micros = []() -> std::uint64_t { return ++g_micros; };
-			o.gameVersion = 1;
-			o.pluginVersion = 2;
-			s.Start(o);
-			Refresh();
-		}
-		bool Refresh()
-		{
-			const char* why = "";
-			return s.cells.Refresh([](std::uint32_t id) -> void* { return g_formGone && id == 0x12000803 ? nullptr : (id >> 24) == 0x12 ? g_globals.form[(id & 0xFFFFFF) - 0x800] : nullptr; },
-				0x12, why);
-		}
-		Clock Now() const { return { true, days }; }
-		void  Frame() { s.Frame(Now()); }
-		// A save: the seat, then the engine keeps the globals.
-		std::array<float, 5> Save(SaveReport* report = nullptr)
-		{
-			const SaveReport r = s.PreSave(Now());
-			if (report) *report = r;
-			return g_globals.All();
-		}
-		void Load(const std::array<float, 5>& values, bool good = true, bool frame = true)
-		{
-			s.PreLoad();
-			if (good) {
-				g_globals.Set(values);
-				s.LoadDone();
-			} else {
-				s.EndFailedLoad();
-			}
-			if (frame) Frame();
-		}
-		std::string  Folder() { return FolderName(s.Copy().campaign); }
-		std::string  Name(const std::array<float, 5>& v) const { return FileName(static_cast<std::uint32_t>(v[3]), static_cast<std::uint32_t>(v[4])); }
-		bool         Precise() const { return s.CurrentMode() == Mode::Precise; }
-		Loaded       File(const std::string& folder, const std::string& name)
-		{
-			Loaded l;
-			ReadBytes(files.folders[0][folder][name].bytes, l);
-			return l;
-		}
-	};
-	using What = SaveReport::What;
-	constexpr std::array<float, 5> kNoGlobals = {};
-}
 
 static void TestSession()
 {
@@ -732,6 +660,18 @@ static void TestSession()
 		const bool still = !c.Precise() && c.s.Copy().backfillOwed;
 		Check(trash && missing && owed && still, "session: a file in trash is taken back; a missing one: the next older file as base, amnesty, backfill owed until it is done");
 
+		// The nearest older file lies in trash: it is the base, not one further back; it stays there.
+		{
+			const Bytes four = disk[c.Name(s4)].bytes;
+			c.files.Move(folder, c.Name(s2), true);
+			disk.erase(c.Name(s4));
+			g_log.clear();
+			c.Load(s4);
+			Check(c.s.Copy().fromSeq == 2 && !c.Precise() && Logged("LS !!!! this save has no file: trash: s00000002") && c.files.folders[1][folder].count(c.Name(s2)) == 1,
+				"session: the older base is looked for in trash too");
+			disk[c.Name(s4)].bytes = four;
+			c.files.Move(folder, c.Name(s2), false);
+		}
 		disk[c.Name(s2)].bytes[100] ^= 1;
 		c.Load(s2);
 		const bool bad = c.files.bad == std::vector<std::string>{ c.Name(s2) } && !c.Precise() && c.s.Copy().fromSeq == 1;
@@ -812,7 +752,7 @@ static void TestSession()
 		const auto save = d.Save();
 		d.days += static_cast<float>(limits::kDllAbsentDays / 2);
 		d.Load(save);
-		const bool tolerant = d.Precise() && !d.s.Copy().dllAbsent;
+		const bool tolerant = d.Precise() && !d.s.Copy().dllAbsent && Logged("LS the save's clock is 7.");
 		d.days = 50;
 		g_log.clear();
 		d.Load(save);

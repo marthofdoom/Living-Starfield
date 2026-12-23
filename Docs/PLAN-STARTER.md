@@ -845,6 +845,15 @@ native/tests/       golden/*.lsv; HostTest and LoadTest grow
 
 W3 as built: `core/GroupRows.*` (the check rows a group needs beside its seats, 10.1), `core/Notice.*`; `save/Session.*` (the state machine of 4.2 and 4.3, no OS call), `save/LoadGuard.h` (the LD2 and LD1 guards), `save/Files.h` (what the files need from a file system) with `save/SaveFiles.*` behind it, `save/FormDisk.*`, `save/SaveSeats.*` (what the thunks and the frame job call, the worker thread). Tests: `tests/HostTestSave.cpp`, `tests/HostTestSeats.cpp`, `tests/LoadTestSave.h`; the golden files are written by `HostTest ... tests/golden write`.
 
+W4 as built: `core/SiteRows.cpp` (check rows: the engine functions and layouts the ledger relies on; the two count settings in a set of their own), `save/FormRef.h`, `sites/Records.h` (the records of 6.1 to 6.5), `sites/Guards.cpp` (P1 to P7, the removal ring), `sites/SiteSeats.*` (what the thunks call, the two sinks, the engine's addresses). Tests: `tests/HostTestSites.cpp` over a stand-in for the engine's sites, `tests/HostTestCampaign.h`, `LoadTest` scenario `sites`; `golden/w3-full` is a file of stage W3 and stays. Four points differ from the text of section 6:
+
+- **Far markers** (6.3 says to skip cells with form flags 0x2400). READ: 0x400 is the persistent cell of a worldspace, and a marker is a persistent reference whose own cell is not attached while it is far away; skipping it would lose exactly the markers a scanner examines. For such a cell, or none, the worldspace comes from 0x565C60 (id 45851) and counts as a site only when 0xAD3520 gives that same worldspace back; otherwise the marker is a fixed place.
+- **Order in the frame job** (4.3): the clock step runs before the ledger, because only it can tell that the save was played on without the DLL.
+- **A touch the backfill finds** has hour 0 for "discovered" or "examined" but the current hour as `last_touch_hour`, so it is not the first to leave at the limit.
+- **A site that left at the limit** comes back at its next touch, not at its bare creation.
+
+Precise mode is tied to the load count it was decided for: from the start of a load until the frame job has resolved the ledger again, every guard says no.
+
 Rules: no OS calls in `ProtectedSet`, `Ledger`, `Identity`, `CoSaveRead/Write` byte code, `Store`, `Clock`, `Tick`, `Tunables`; they run in `HostTest` on Linux. One file per mechanism, none over about 400 lines.
 
 Added to that layout since: `native/src/core/Notice.*` (10.3, W3), `native/src/sites/Touch.cpp` (visited poll, examined), `sites/Limit.cpp` (6.5), `sites/Backfill.cpp` (6.4), `sites/MapView.*` and `sites/Travel.cpp` (W7), `native/src/travel/TravelTime.cpp` and `travel/Charge.h` (W8; `Charge.h` holds the rule of 16.2 with no OS or engine call and runs in `HostTest`), `native/data/mission_bodies.toml`. W2 as built keeps the seat table in `core/SeatTable.h` and the thunks in `core/Thunks.*`; later stages add their thunks there or in their own folder and register them through `ThunkOf`.

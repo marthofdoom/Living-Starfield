@@ -10,7 +10,7 @@
 namespace ls::save
 {
 	// Data load, before the seats are written: looks up the five globals. False: `why`.
-	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, const char*& why);
+	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, const char*& why);
 	// Data load, the group is installed: deletes unfinished files of the last session and starts the worker.
 	void Open();
 
@@ -19,6 +19,9 @@ namespace ls::save
 	void OnLoad();        // seat LD2, before the original
 	void OnLoadFailed();  // seat LD2, the original answered false or was left by an exception
 	void OnLoadDone();    // seat LD1, after the original
+
+	// --- the site thunks and event sinks, any thread ---
+	bool Amnesty();  // also while a load is open
 
 	// --- the frame job ---
 	bool          LoadOpen();

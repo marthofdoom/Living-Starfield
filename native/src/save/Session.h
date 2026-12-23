@@ -2,6 +2,7 @@
 #include "CampaignId.h"
 #include "CoSave.h"
 #include "Files.h"
+#include "Ledger.h"
 
 #include <atomic>
 #include <cstdint>
@@ -58,6 +59,7 @@ namespace ls::save
 			std::uint64_t (*utcMs)() = nullptr;
 			std::uint64_t (*micros)() = nullptr;
 			std::uint32_t gameVersion = 0, pluginVersion = 0;
+			sites::Ledger* ledger = nullptr;  // null: no site ledger in this session, sites of a file are only carried along
 		};
 
 		// Before the seats are written: no campaign, no load, amnesty.
@@ -71,13 +73,17 @@ namespace ls::save
 		// The saving thread (seat SV1), before the engine's own work.
 		SaveReport PreSave(const Clock& clock);
 
-		// The frame job, after its own test of LoadOpen. Steps 2 to 4 of 4.3: reconcile when something changed, the clock.
+		// The frame job, after its own test of LoadOpen. Steps 2 to 5 of 4.3: reconcile when something changed, the clock, the
+		// ledger. The clock comes before the ledger: only it can tell that the save was played on without the DLL, and no
+		// site may be given up before that is known.
 		void Frame(const Clock& clock);
 		void SetOptions(std::string text);  // for section OPTS
 
 		bool          LoadOpen() const { return started_.load(std::memory_order_acquire) != ended_.load(std::memory_order_acquire); }
 		std::uint32_t LoadsStarted() const { return started_.load(std::memory_order_acquire); }  // the load stamp
-		Mode          CurrentMode() const { return mode_.load(std::memory_order_acquire); }
+		// Precise only for the very world it was decided for: from the start of a load on it is amnesty, whatever the frame job
+		// stores meanwhile.
+		Mode          CurrentMode() const { return !LoadOpen() && preciseFor_.load(std::memory_order_acquire) == LoadsStarted() + 1 ? Mode::Precise : Mode::Amnesty; }
 		bool          InStep();
 		State         Copy();  // tests
 
@@ -85,7 +91,7 @@ namespace ls::save
 
 	private:
 		bool          InStepLocked() const;
-		void          Reconcile(const Ids& now, std::uint32_t ended, const Clock& clock);
+		void          Reconcile(const Ids& now, std::uint32_t ended);
 		void          NewCampaign(bool fromLoad);
 		void          Open(const Ids& ids);
 		bool          TakeFile(const Ids& ids, const std::string& folder);
@@ -93,12 +99,12 @@ namespace ls::save
 		void          Fresh(const Campaign& campaign);
 		void          Block(const Campaign& campaign, const std::string& name);
 		void          StepClock(const Clock& clock);
-		void          Settle();  // the mode that fits the state
+		void          Settle(bool reconciled, const Clock& clock);  // the mode that fits the state
 		std::uint32_t NewKey();
 
 		std::atomic<std::uint32_t> started_{ 0 }, ended_{ 0 }, good_{ 0 };  // loads begun, ended either way, ended well
 		std::atomic<bool>          force_{ false };                         // forceReconcile
-		std::atomic<Mode>          mode_{ Mode::Amnesty };
+		std::atomic<std::uint32_t> preciseFor_{ 0 };  // loads begun, plus 1, when the frame job called this world precise; 0 = amnesty
 		Cells::Raw                 beforeLoad_ = {};  // the load worker only
 
 		std::mutex            lock_;  // everything below

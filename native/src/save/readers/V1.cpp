@@ -1,4 +1,5 @@
 #include "CoSave.h"
+#include "FormDisk.h"
 
 // The sections of format 1. Never edited after the freeze (stage W6): a new format gets a reader of its own beside this
 // one (Docs/PLAN-STARTER.md 3.4).
@@ -48,6 +49,116 @@ namespace ls::save
 			return true;
 		}
 
+		// Offsets: 6.1 to 6.5 and CoSaveWrite.cpp. A record shorter than the last field used here is no record of format 1.
+		bool Long(const SectionView& s, std::size_t size, const char*& why)
+		{
+			if (s.count != 0 && s.recordSize < size) {
+				why = "a section's records are too short";
+				return false;
+			}
+			return true;
+		}
+		bool Sites(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 92, why)) {
+				return false;
+			}
+			loaded.noLedger = false;
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto   r = s.Record<kSiteSize>(i);
+				sites::Entry e;
+				sites::Site& o = e.site;
+				o.identity = GetLe<std::uint64_t>(r.data());
+				o.planet = GetRef(r.data() + 8);
+				o.layout = GetRef(r.data() + 14);
+				o.location = GetRef(r.data() + 20);
+				o.marker = GetRef(r.data() + 26);
+				o.instance = GetRef(r.data() + 32);
+				o.longitude = GetLe<double>(r.data() + 38);
+				o.latitude = GetLe<double>(r.data() + 46);
+				o.kind = r[54];
+				o.removedBy = r[55];
+				o.flags = GetLe<std::uint16_t>(r.data() + 56);
+				o.discoveredHour = GetLe<std::uint32_t>(r.data() + 58);
+				o.examinedHour = GetLe<std::uint32_t>(r.data() + 62);
+				o.firstVisitHour = GetLe<std::uint32_t>(r.data() + 66);
+				o.lastTouchHour = GetLe<std::uint32_t>(r.data() + 70);
+				o.lastSeenHour = GetLe<std::uint32_t>(r.data() + 74);
+				o.discoveredUtc = GetLe<std::uint64_t>(r.data() + 78);
+				o.markerType = GetLe<std::uint16_t>(r.data() + 86);
+				o.revivals = GetLe<std::uint16_t>(r.data() + 88);
+				o.markerCategory = GetLe<std::uint16_t>(r.data() + 90);
+				loaded.state.sites.entries.push_back(e);
+			}
+			return true;
+		}
+		bool Statuses(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 32, why)) {
+				return false;
+			}
+			std::vector<sites::Entry>& entries = loaded.state.sites.entries;
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto          r = s.Record<kStatusSize>(i);
+				const std::uint64_t identity = GetLe<std::uint64_t>(r.data());
+				// Written in the order of SITE: the same place first, then a search.
+				std::size_t at = i < entries.size() && entries[i].site.identity == identity ? i : 0;
+				while (at < entries.size() && entries[at].site.identity != identity) {
+					++at;
+				}
+				if (at == entries.size()) {
+					continue;
+				}
+				sites::Status& o = entries[at].status;
+				o.holder = GetLe<std::uint16_t>(r.data() + 8);
+				o.builder = GetLe<std::uint16_t>(r.data() + 10);
+				o.prevHolder = GetLe<std::uint16_t>(r.data() + 12);
+				o.holderChanges = GetLe<std::uint16_t>(r.data() + 14);
+				o.holderSince = GetLe<std::uint32_t>(r.data() + 16);
+				o.cleanupDue = GetLe<std::uint32_t>(r.data() + 20);
+				o.condition = r[24];
+				o.force = r[25];
+				o.boss = r[26];
+				o.weight = r[27];
+				o.visitedLast = GetLe<std::uint32_t>(r.data() + 28);
+			}
+			return true;
+		}
+		bool Created(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 39, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kPendingSize>(i);
+				loaded.state.sites.pending.push_back({ GetRef(r.data()), GetRef(r.data() + 6), GetRef(r.data() + 12), GetLe<double>(r.data() + 18), GetLe<double>(r.data() + 26),
+					GetLe<std::uint32_t>(r.data() + 34), r[38] });
+			}
+			return true;
+		}
+		bool Undrained(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 12, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kQueuedSize>(i);
+				loaded.state.sites.undrained.push_back({ GetRef(r.data()), r[6], GetLe<std::uint32_t>(r.data() + 8) });
+			}
+			return true;
+		}
+		bool Tombs(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 16, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kTombSize>(i);
+				loaded.state.sites.tombs.push_back({ GetLe<std::uint64_t>(r.data()), GetLe<std::uint32_t>(r.data() + 8), r[12], GetLe<std::uint16_t>(r.data() + 14) });
+			}
+			return true;
+		}
+
 		bool Opts(const SectionView& s, Loaded& loaded, const char*&)
 		{
 			loaded.options.assign(reinterpret_cast<const char*>(s.payload), s.length);
@@ -64,6 +175,11 @@ namespace ls::save
 		constexpr Section kSections[] = {
 			{ "PLUG", 1, true, Plug },
 			{ "WRLD", 1, true, Wrld },
+			{ "SITE", 1, false, Sites },
+			{ "SITS", 1, false, Statuses },
+			{ "PEND", 1, false, Created },
+			{ "UNDR", 1, false, Undrained },
+			{ "TOMB", 1, false, Tombs },
 			{ "OPTS", 1, false, Opts },
 		};
 	}
@@ -71,6 +187,7 @@ namespace ls::save
 	bool ReadSectionsV1(const std::vector<SectionView>& sections, Loaded& loaded, const char*& why)
 	{
 		bool seen[std::size(kSections)] = {};
+		loaded.noLedger = true;
 		for (const SectionView& s : sections) {
 			std::size_t known = 0;
 			while (known < std::size(kSections) && (std::memcmp(kSections[known].tag, s.tag, 4) != 0 || kSections[known].version != s.version)) {
@@ -100,6 +217,8 @@ namespace ls::save
 				return false;
 			}
 		}
+		// Written before the ledger was: which sites were touched is not known, so an empty ledger must not be trusted.
+		loaded.state.backfillOwed = loaded.state.backfillOwed || loaded.noLedger;
 		return true;
 	}
 }

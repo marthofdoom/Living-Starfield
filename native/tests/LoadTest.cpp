@@ -93,6 +93,9 @@ namespace
 		const char*   name;
 		int           group;
 	};
+	// What the site ledger calls. Checked: 10 bytes (13 of the two sources); the stubs start behind them.
+	constexpr std::uint32_t kSiteLock = 0x22C8D10, kSiteUnlock = 0x2B6720, kMarkerData = 0x50A840, kAddSink = 0x22C8E80, kDiscoveredSource = 0xB9C020, kScannedSource = 0xB9BF40;
+	constexpr std::uint32_t kMarkerType = 0x5EFD258, kMaxSavedOverlays = 0x5E8F248, kLandingBuffer = 0x5E8F818;
 	constexpr ReleaseSeat kRelease[13] = { { 0x183C987, "SV1", 0 }, { 0x184177A, "LD2", 0 }, { 0x18417EF, "LD1", 0 }, { 0x18B31BA, "P1", 1 }, { 0x18B1DCB, "P2", 1 },
 		{ 0x18B9FF5, "P3", 1 }, { 0x18BA02B, "P4", 1 }, { 0x77DA3A, "P5", 1 }, { 0x77DA65, "P6", 1 }, { 0x18B9E88, "P7", 2 }, { 0x18AD67F, "T2", 3 }, { 0x18AEDAA, "T3", 3 },
 		{ 0x18BA947, "T4", 3 } };
@@ -181,12 +184,20 @@ namespace
 	constexpr float          kEsmGlobals[11] = { 300, 400, 24, 34, 69, 34, 59, 84, 49, 74, 89 };
 	constexpr float          kDefaults[12] = { 10, 300, 400, 25, 35, 70, 35, 60, 85, 50, 75, 90 };
 
+	std::vector<std::pair<std::uint32_t, void*>> g_forms;  // more forms, of the site scenario
+	bool                     g_masterLoaded = false;
+	alignas(16) std::uint8_t g_masterFile[0x300];
 	void* g_planetForm = nullptr;  // what LookupFormByID gives for the land spots' PNDT form
 
 	void* FakeLookupForm(std::uint32_t id)
 	{
 		if (id == kPlanetForm) {
 			return g_planetForm;
+		}
+		for (const auto& [known, form] : g_forms) {
+			if (id == known) {
+				return form;
+			}
 		}
 		if ((id >> 24) == kIndex && (id & 0xFFFFFF) >= 0x901 && (id & 0xFFFFFF) <= 0x90C) {
 			return g_options[(id & 0xFFFFFF) - 0x901];
@@ -204,6 +215,9 @@ namespace
 
 	void* FakeLookupFile(void* dataHandler, const char* name)
 	{
+		if (dataHandler == g_dataHandler && g_masterLoaded && _stricmp(name, "Starfield.esm") == 0) {
+			return g_masterFile;
+		}
 		if (dataHandler != g_dataHandler || _stricmp(name, "LivingStarfield.esm") != 0 || !g_fileLoaded) {
 			return nullptr;
 		}
@@ -255,6 +269,8 @@ namespace
 				Put<float>(image, kSettings[i].rva + 8, 8.0f);
 			}
 		}
+		Put<std::uint32_t>(image, kMaxSavedOverlays + 8, 100);
+		Put<std::uint32_t>(image, kLandingBuffer + 8, 3);
 		Put<void*>(image, kDataHandler, g_dataHandler);
 		Put<void*>(image, kSaveLoadManager, g_manager);
 		Put<std::uint32_t>(image, kMainThreadId, GetCurrentThreadId());
@@ -276,10 +292,12 @@ namespace
 		std::size_t        size;
 	};
 	std::vector<Redirect> g_redirects;
+	std::vector<Redirect> g_lateRedirects;  // over bytes the plugin checks at data load: out while it does
+	bool                  g_redirected = false;
 
-	void Redirects(std::uint8_t* image, bool on)
+	void Redirects(std::uint8_t* image, bool on, std::vector<Redirect>& list)
 	{
-		for (Redirect& r : g_redirects) {
+		for (Redirect& r : list) {
 			r.size = r.undo.size() + 12;
 			if (on) {
 				std::memcpy(r.saved, image + r.at, r.size);
@@ -295,6 +313,32 @@ namespace
 			}
 		}
 		FlushInstructionCache(GetCurrentProcess(), image, 0x6000000);
+	}
+	void Redirects(std::uint8_t* image, bool on)
+	{
+		g_redirected = on;
+		Redirects(image, on, g_redirects);
+		Redirects(image, on, g_lateRedirects);
+	}
+
+	// --- the engine's side of the site ledger ---
+	std::vector<std::pair<void*, void*>> g_sinks;  // source, sink
+	int                                  g_locks = 0, g_unlocks = 0;
+	void                                 FakeSiteLock(void*) { ++g_locks; }
+	void                                 FakeSiteUnlock(void*) { ++g_unlocks; }
+	void*                                FakeMarkerData(void* extra) { return extra; }
+	void                                 FakeAddSink(void* source, void* sink) { g_sinks.emplace_back(source, sink); }
+	int                                  g_discoveredSource = 0, g_scannedSource = 0;
+	void*                                FakeDiscoveredSource() { return &g_discoveredSource; }
+	void*                                FakeScannedSource() { return &g_scannedSource; }
+	void                                 SiteRedirects()
+	{
+		g_redirects.push_back({ kSiteLock + 10, {}, reinterpret_cast<const void*>(&FakeSiteLock), {}, 0 });
+		g_redirects.push_back({ kSiteUnlock + 10, { 0x48, 0x83, 0xE9, 0x04 }, reinterpret_cast<const void*>(&FakeSiteUnlock), {}, 0 });  // sub rcx, 4
+		g_redirects.push_back({ kMarkerData + 10, {}, reinterpret_cast<const void*>(&FakeMarkerData), {}, 0 });
+		g_redirects.push_back({ kAddSink + 10, {}, reinterpret_cast<const void*>(&FakeAddSink), {}, 0 });
+		g_redirects.push_back({ kDiscoveredSource + 13, { 0x48, 0x83, 0xC4, 0x28 }, reinterpret_cast<const void*>(&FakeDiscoveredSource), {}, 0 });  // add rsp, 0x28
+		g_redirects.push_back({ kScannedSource + 13, { 0x48, 0x83, 0xC4, 0x28 }, reinterpret_cast<const void*>(&FakeScannedSource), {}, 0 });
 	}
 
 	std::vector<std::uint8_t> MapGame(const wchar_t* path)
@@ -393,7 +437,13 @@ namespace
 	void DataLoaded()
 	{
 		SFSEMessagingInterface::Message message{ "SFSE", SFSEMessagingInterface::kMessage_PostDataLoad, 0, nullptr };
+		if (g_redirected) {
+			Redirects(reinterpret_cast<std::uint8_t*>(kBase), false, g_lateRedirects);
+		}
 		g_listener(&message);
+		if (g_redirected) {
+			Redirects(reinterpret_cast<std::uint8_t*>(kBase), true, g_lateRedirects);
+		}
 	}
 
 	// One engine frame: SFSE runs the task on another thread first (ignored by the gate), then on the main thread.
@@ -552,7 +602,14 @@ namespace
 		}
 		ok &= g_task != nullptr;
 		g_task = nullptr;
+		// Without its guards the ledger raises the two settings by which the game deletes by number.
+		std::uint32_t raised = 0;
+		for (const std::uint32_t at : { kMaxSavedOverlays + 8, kLandingBuffer + 8 }) {
+			raised += Get<std::uint32_t>(image, at) == 1000000;
+			std::memcpy(image + at, pristine.data() + at, 4);
+		}
 		const std::uint32_t seats = ChangedSeats(image, pristine);
+		ok &= raised == (seats != ~0u && (seats & kGroupSeats[1]) ? 0u : 2u);
 		RestoreSeats(image, pristine);
 		return ok ? seats : ~0u;
 	}
@@ -1074,6 +1131,7 @@ namespace
 		g_redirects.push_back({ kLookupFile + 10, { 0x48, 0x83, 0xC4, 0x20, 0x5F }, reinterpret_cast<const void*>(&FakeLookupFile), {}, 0 });
 		g_redirects.push_back({ kExecuteLine + 10, {}, reinterpret_cast<const void*>(&FakeExecuteLine), {}, 0 });
 		g_redirects.push_back({ kDrain, {}, reinterpret_cast<const void*>(&FakeDrain), {}, 0 });
+		SiteRedirects();
 		g_redirects.push_back({ kLand + 10, {}, reinterpret_cast<const void*>(&FakeLand), {}, 0 });
 		g_redirects.push_back({ kPlanetOf + 10, {}, reinterpret_cast<const void*>(&FakePlanetOf), {}, 0 });
 		g_redirects.push_back({ kCreateSite, {}, reinterpret_cast<const void*>(&FakeMakeSite), {}, 0 });
@@ -1937,8 +1995,10 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	g_redirects.push_back({ kSaveGame1, {}, reinterpret_cast<const void*>(&FakeOne<kSaveGame1>), {}, 0 });
 	g_redirects.push_back({ kReadSave, {}, reinterpret_cast<const void*>(&FakeReadSave), {}, 0 });
 	g_redirects.push_back({ kAfterLoad, {}, reinterpret_cast<const void*>(&FakeAfterLoad), {}, 0 });
-	g_redirects.push_back({ kRemoveOne, {}, reinterpret_cast<const void*>(&FakeOne<kRemoveOne>), {}, 0 });
-	g_redirects.push_back({ kCanRemove, {}, reinterpret_cast<const void*>(&FakeOne<kCanRemove>), {}, 0 });
+	g_lateRedirects.push_back({ kRemoveOne, {}, reinterpret_cast<const void*>(&FakeOne<kRemoveOne>), {}, 0 });
+	g_lateRedirects.push_back({ kCanRemove, {}, reinterpret_cast<const void*>(&FakeOne<kCanRemove>), {}, 0 });
+	g_redirects.push_back({ kPlanetOf + 10, {}, reinterpret_cast<const void*>(&FakePlanetOf), {}, 0 });
+	SiteRedirects();
 	if (dev) {
 		g_redirects.push_back({ kExecuteLine + 10, {}, reinterpret_cast<const void*>(&FakeExecuteLine), {}, 0 });
 		g_redirects.push_back({ kBlockCreation, {}, reinterpret_cast<const void*>(&FakeBlockCreation), {}, 0 });
@@ -2166,12 +2226,19 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			for (int i = 3; i < 10; ++i) {  // P1 to P7; P5 and P6 may get a null form
 				const std::uint32_t callee = kRelease[i].name[1] == '5' || kRelease[i].name[1] == '6' ? kCanRemove : kRemoveOne;
 				for (const std::uintptr_t argument : { reinterpret_cast<std::uintptr_t>(callee == kCanRemove ? siteForm : site), std::uintptr_t{ 0 } }) {
-					ok &= reinterpret_cast<One>(Through(kRelease[i].at))(argument) == answer && g_calls.back() == Call{ callee, argument, 0, 0, 0 };
+					// After the load above and before the next frame it is amnesty: the guards P1 to P6 say no without asking. Not
+					// in the dev DLL, whose observe mode is on.
+					const bool        no = !dev && i < 9 && !(callee == kCanRemove && argument == 0);
+					const std::size_t before = g_calls.size();
+					ok &= reinterpret_cast<One>(Through(kRelease[i].at))(argument) == (no ? 0 : answer) && g_calls.size() == before + !no &&
+					      (no || g_calls.back() == Call{ callee, argument, 0, 0, 0 });
 					++n;
 				}
 			}
 		}
-		Check(ok && n == 28 && g_calls.size() == 2 * (3 + 14), "seats: SV1, LD2, LD1 and P1 to P7 call their original once with every argument and return its whole result");
+		Check(ok && n == 28 && g_calls.size() == 2u * (dev ? 3 + 14 : 3 + 4),
+			dev ? "seats: SV1, LD2, LD1 and P1 to P7 call their original once with every argument and return its whole result (observe mode)" :
+			      "seats: SV1, LD2, LD1, P7 and a null instance at P5, P6 reach their original once and return its whole result; P1 to P6 answer false in amnesty");
 		for (int i = 0; i < 11; ++i) {
 			g_siteArgs[i] = 0x9000000000000000 + i;
 		}

@@ -2,9 +2,10 @@
 #include "SeatTable.h"
 
 // The thunks behind the seats of SeatTable.h. Every thunk calls its original once with every argument and returns its
-// result unchanged. In this stage (W3) only those of group S-save do more: SV1 writes the per-save file before the
-// original, LD2 and LD1 count the load (save/SaveSeats.h). The others run on any thread, some of them under the site
-// manager's write lock: no lock, no allocation, no log line, no call into the engine or SFSE.
+// result unchanged, but for the guards. SV1 writes the per-save file before the original, LD2 and LD1 count the load
+// (save/SaveSeats.h). P1 to P6 answer "no" for a site the ledger keeps, without calling the original, and P7 watches
+// (sites/SiteSeats.h); T2 to T4 report the new site. Those of the sites run on any thread, most of them under the site
+// manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
 namespace ls::seats
 {
 	// Before any seat is written: where the originals are; no subscriber, observe mode off.
@@ -29,7 +30,13 @@ namespace ls::seats
 	};
 	// Called on the thread that created the site, after the call. The rules above hold for it too. Null = nobody.
 	using CreateFn = void (*)(const SiteCreated& event);
-	void SubscribeCreate(CreateFn subscriber);
+	enum CreateConsumer : std::uint32_t
+	{
+		kConsumer_Ledger = 0,
+		kConsumer_Dev,  // the density test
+		kConsumerCount
+	};
+	void SubscribeCreate(CreateConsumer consumer, CreateFn subscriber);
 
 	// Observe mode (off unless the dev build's test ini asks for it): every thunk calls its original, does none of its own
 	// work, and leaves an event; LogObserved, called in the frame job, writes them as `LS seat` lines. P1 to P7 carry the

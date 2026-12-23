@@ -63,6 +63,51 @@ namespace ls::game
 	// Site record of the site manager: longitude and latitude f64 +0x00, +0x08 (radians), the instance worldspace +0x10
 	inline constexpr std::size_t kSite_Position = 0x0;
 	inline constexpr std::size_t kSite_Form = 0x10;
+	inline constexpr std::size_t kSite_Requester = 0x20;  // form* or null: a quest asked for the site
+	inline constexpr std::size_t kSite_Scanned = 0x30;    // u8: something in the site was scanned
+
+	// Site manager [0x61E1D80] and its containers (the engine's own walk: 0x18B0DC0, 0x18BAA00)
+	inline constexpr std::size_t   kManager_Lock = 0x300;
+	inline constexpr std::size_t   kManager_Bodies = 0x378;        // entries
+	inline constexpr std::size_t   kManager_BodyCapacity = 0x380;  // u64
+	inline constexpr std::size_t   kTiles_Entries = 0x20;
+	inline constexpr std::size_t   kTiles_Capacity = 0x28;         // u64
+	inline constexpr std::size_t   kHash_Stride = 0x20;            // of both tables: key u32 +0, value pointer +8, next u32 +0x18
+	inline constexpr std::size_t   kHash_Value = 0x8;
+	inline constexpr std::size_t   kHash_Next = 0x18;
+	inline constexpr std::uint32_t kHash_Empty = 0xFFFFFFFF;
+	inline constexpr std::size_t   kTile_Count = 0x0;              // u32
+	inline constexpr std::size_t   kTile_Records = 0x8;            // one pointer each
+
+	// Worldspace (type 0x56), PlanetData (type 0xBA)
+	inline constexpr std::uint8_t kType_Worldspace = 0x56;
+	inline constexpr std::uint8_t kType_Planet = 0xBA;
+	inline constexpr std::size_t  kWorld_Location = 0x2B0;
+
+	// A location's reference entry: type form +0, reference form id u32 +8
+	inline constexpr std::size_t kEntry_Type = 0x0;
+	inline constexpr std::size_t kEntry_Reference = 0x8;
+
+	// Reference and cell
+	inline constexpr std::size_t   kRef_Cell = 0xB0;
+	inline constexpr std::size_t   kRef_Extra = 0xC8;
+	inline constexpr std::size_t   kCell_Kind = 0x48;           // u8: bit 0 interior
+	inline constexpr std::size_t   kCell_Exterior = 0x58;       // cell coordinates i32 x, y
+	inline constexpr std::size_t   kCell_Worldspace = 0x110;
+	inline constexpr std::uint32_t kCell_Unplaced = 0x2400;     // form flags 0x400 (a worldspace's persistent cell), 0x2000: no cell of the grid
+
+	// Map marker data (0x50A840)
+	inline constexpr std::size_t   kMarker_Flags = 0x18;  // u32
+	inline constexpr std::size_t   kMarker_Type = 0x20;   // u16
+	inline constexpr std::size_t   kMarker_Category = 0x22;  // u16
+	inline constexpr std::uint32_t kMarkerFlag_Discovered = 0x20;
+
+	// ObjectScannedEvent: the reference +0, u8 kind +0x12, 6 = map marker. MapMarkerDiscoveredEvent: the reference +0
+	inline constexpr std::size_t  kScanned_Kind = 0x12;
+	inline constexpr std::uint8_t kScannedKind_Marker = 6;
+
+	// Planet state [0x5FD9C30]: the body whose surface is loaded
+	inline constexpr std::size_t kPlanetState_Body = 0x80;  // u32
 
 	// Setting object (SettingT<GameSettingCollection>): vtable +0, value +8 (u32 or f32), default +0x10, name +0x18
 	inline constexpr std::size_t kSetting_Vtable = 0x0;
@@ -71,10 +116,18 @@ namespace ls::game
 
 	// Save/load manager [0x5E6D6E8]: request word +0x50, last start +0x950 (frame/LoadWatch.h)
 
-	// Engine functions the release calls (and those of the player message: core/Notice.h). Nothing else is called.
+	// Engine functions the release calls. Beside them: the player message (core/Notice.h), the originals of the seats, the
+	// two event sources and the function that adds a sink (sites/SiteSeats.cpp).
 	using LookupFormFn = void* (*)(std::uint32_t id);                     // 0x5DE3B0, id 47401
 	using LookupFileFn = void* (*)(void* dataHandler, const char* name);  // 0x598430, id 46372
 	using FileOfIdFn = void* (*)(void* filesByKind, std::uint32_t id);    // 0x5B62A0, id 1015183
 	using LocalToRuntimeFn = void (*)(void* file, std::uint32_t* id);     // 0x5B78C0, id 1015184
 	using ResetRunningFn = bool (*)();                                    // 0x187FDD0, id 99355
+	using ManagerLockFn = void (*)(void* lock);                           // 0x22C8D10 id 123819, 0x2B6720 id 35640
+	using OverlayAtFn = void* (*)(void* world, const void* cellCoords);   // 0xAD3520, id 62344
+	using WorldOfRefFn = void* (*)(void* reference);                      // 0x565C60, id 45851
+	using PlanetFormFn = void* (*)(std::uint32_t body);                   // 0x7791D0, id 51562
+	using MarkerDataFn = void* (*)(void* extraList);                      // 0x50A840, id 44761
+	using WalkLocationFn = std::uint32_t (*)(void* location, void* visitor);  // 0xAC18B0, id 62144
+	using CanRemoveFn = bool (*)(void* instance);                         // 0x1328C90, id 83309
 }

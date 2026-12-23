@@ -1,5 +1,6 @@
 #pragma once
 #include "CoSave.h"
+#include "FormRef.h"
 #include "Game.h"
 
 #include <cstdint>
@@ -8,16 +9,6 @@
 // The load order may change between a save and its load; the plugin's name and the local id do not.
 namespace ls::save
 {
-	struct FormRef
-	{
-		static constexpr std::uint16_t kNone = 0xFFFF;
-		static constexpr std::uint16_t kRunTime = 0xFFFE;  // `local` is a whole run-time id (0xFF......), valid for this save only
-		static constexpr std::size_t   kSize = 6;
-
-		std::uint16_t plugin = kNone;
-		std::uint32_t local = 0;
-		bool          operator==(const FormRef&) const = default;
-	};
 	inline void SetRef(std::uint8_t* p, const FormRef& ref)
 	{
 		SetLe(p, ref.plugin);
@@ -29,6 +20,7 @@ namespace ls::save
 
 	inline constexpr std::uint32_t kFile_Small = 0x100;   // tested first, as the engine does
 	inline constexpr std::uint32_t kFile_Medium = 0x400;
+	inline constexpr std::uint32_t kFile_Update = 0x200;  // no index of its own
 
 	constexpr std::uint32_t LocalMask(std::uint32_t fileFlags) { return fileFlags & kFile_Small ? 0xFFF : (fileFlags & kFile_Medium ? 0xFFFF : 0xFFFFFF); }
 	// A local id above the file's mask would be cut by the engine and name another form.
@@ -64,6 +56,9 @@ namespace ls::save
 	};
 	// Appends the file's name to PLUG when it is new. An id without a file gives "none" and NoFile.
 	FormFault ToDisk(const FormEngine& engine, std::uint32_t id, PlugTable& plugins, FormRef& ref);
+	// What fileOfId returns, by plain reads of the same tables (0x5B62A0, checked whole at load) and without a call: for the
+	// saving thread, which may not call the engine. The tables do not change after data load.
+	void* FileOfIdRead(void* filesByKind, std::uint32_t id);
 	// `id` and `form` are 0 and null unless the result is Ok; "none" is Ok with 0 and null. The caller checks the type byte.
 	FormFault FromDisk(const FormEngine& engine, const FormRef& ref, const PlugTable& plugins, std::uint32_t& id, void*& form);
 }

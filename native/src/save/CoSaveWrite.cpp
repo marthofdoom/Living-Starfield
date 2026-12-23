@@ -1,4 +1,5 @@
 #include "CoSave.h"
+#include "FormDisk.h"
 
 #include <cmath>
 
@@ -88,6 +89,107 @@ namespace ls::save
 			}
 			return 1;
 		}
+		// SITE, in the order of the table in 6.1.
+		std::uint32_t Sites(const State& state, const Moment&, Bytes& out)
+		{
+			const std::size_t at = out.size();
+			out.resize(at + state.sites.entries.size() * kSiteSize);
+			std::uint8_t* r = out.data() + at;
+			for (const sites::Entry& e : state.sites.entries) {
+				const sites::Site& s = e.site;
+				SetLe(r + 0, s.identity);
+				SetRef(r + 8, s.planet);
+				SetRef(r + 14, s.layout);
+				SetRef(r + 20, s.location);
+				SetRef(r + 26, s.marker);
+				SetRef(r + 32, s.instance);
+				SetLe(r + 38, s.longitude);
+				SetLe(r + 46, s.latitude);
+				r[54] = s.kind;
+				r[55] = s.removedBy;
+				SetLe(r + 56, s.flags);
+				SetLe(r + 58, s.discoveredHour);
+				SetLe(r + 62, s.examinedHour);
+				SetLe(r + 66, s.firstVisitHour);
+				SetLe(r + 70, s.lastTouchHour);
+				SetLe(r + 74, s.lastSeenHour);
+				SetLe(r + 78, s.discoveredUtc);
+				SetLe(r + 86, s.markerType);
+				SetLe(r + 88, s.revivals);
+				SetLe(r + 90, s.markerCategory);
+				r += kSiteSize;
+			}
+			return static_cast<std::uint32_t>(state.sites.entries.size());
+		}
+		// SITS, 6.2.
+		std::uint32_t Statuses(const State& state, const Moment&, Bytes& out)
+		{
+			const std::size_t at = out.size();
+			out.resize(at + state.sites.entries.size() * kStatusSize);
+			std::uint8_t* r = out.data() + at;
+			for (const sites::Entry& e : state.sites.entries) {
+				const sites::Status& s = e.status;
+				SetLe(r + 0, e.site.identity);
+				SetLe(r + 8, s.holder);
+				SetLe(r + 10, s.builder);
+				SetLe(r + 12, s.prevHolder);
+				SetLe(r + 14, s.holderChanges);
+				SetLe(r + 16, s.holderSince);
+				SetLe(r + 20, s.cleanupDue);
+				r[24] = s.condition;
+				r[25] = s.force;
+				r[26] = s.boss;
+				r[27] = s.weight;
+				SetLe(r + 28, s.visitedLast);
+				r += kStatusSize;
+			}
+			return static_cast<std::uint32_t>(state.sites.entries.size());
+		}
+		// PEND: instance +0, planet +6, layout +12, longitude +18, latitude +26, hour +34, route +38.
+		std::uint32_t Created(const State& state, const Moment&, Bytes& out)
+		{
+			const std::size_t at = out.size();
+			out.resize(at + state.sites.pending.size() * kPendingSize);
+			std::uint8_t* r = out.data() + at;
+			for (const sites::Pending& p : state.sites.pending) {
+				SetRef(r + 0, p.instance);
+				SetRef(r + 6, p.planet);
+				SetRef(r + 12, p.layout);
+				SetLe(r + 18, p.longitude);
+				SetLe(r + 26, p.latitude);
+				SetLe(r + 34, p.hour);
+				r[38] = p.route;
+				r += kPendingSize;
+			}
+			return static_cast<std::uint32_t>(state.sites.pending.size());
+		}
+		// UNDR: reference +0, touch +6, hour +8. What the last load left, then what waits in the queue now.
+		std::uint32_t Undrained(const State& state, const Moment& moment, Bytes& out)
+		{
+			for (const std::vector<sites::Queued>* list : { &state.sites.undrained, &moment.queued }) {
+				for (const sites::Queued& q : *list) {
+					const std::size_t at = out.size();
+					out.resize(at + kQueuedSize);
+					SetRef(out.data() + at, q.reference);
+					out[at + 6] = q.touch;
+					SetLe(out.data() + at + 8, q.hour);
+				}
+			}
+			return static_cast<std::uint32_t>(state.sites.undrained.size() + moment.queued.size());
+		}
+		// TOMB: identity +0, hour +8, reason +12, flags +14.
+		std::uint32_t Tombs(const State& state, const Moment&, Bytes& out)
+		{
+			for (const sites::Tomb& t : state.sites.tombs) {
+				const std::size_t at = out.size();
+				out.resize(at + kTombSize);
+				SetLe(out.data() + at, t.identity);
+				SetLe(out.data() + at + 8, t.hour);
+				out[at + 12] = t.reason;
+				SetLe(out.data() + at + 14, t.flags);
+			}
+			return static_cast<std::uint32_t>(state.sites.tombs.size());
+		}
 		std::uint32_t Opts(const State&, const Moment& moment, Bytes& out)
 		{
 			out.insert(out.end(), moment.options.begin(), moment.options.end());
@@ -103,6 +205,11 @@ namespace ls::save
 		constexpr Section kSections[] = {
 			{ "PLUG", 1, 0, 0, Plug },  // first: the others refer to it
 			{ "WRLD", 1, 0, kWorldSize, Wrld },
+			{ "SITE", 1, 0, kSiteSize, Sites },  // before SITS, which joins it by identity
+			{ "SITS", 1, 0, kStatusSize, Statuses },
+			{ "PEND", 1, 0, kPendingSize, Created },
+			{ "UNDR", 1, 0, kQueuedSize, Undrained },
+			{ "TOMB", 1, 0, kTombSize, Tombs },
 			{ "OPTS", 1, kSection_Derived, 0, Opts },
 		};
 	}

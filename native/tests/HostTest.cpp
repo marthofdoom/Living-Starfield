@@ -941,6 +941,7 @@ int main(int argc, char** argv)
 	TestFrameGate();
 	TestLoadWatch();
 	TestSeatGroups();
+	TestSites();
 	TestSave(argv[4], write);
 	std::printf("HostTest: %d failure(s)\n", g_failures);
 	return g_failures != 0;

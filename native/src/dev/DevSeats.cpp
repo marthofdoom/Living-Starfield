@@ -212,7 +212,7 @@ namespace ls::dev
 	{
 		g_ready = false;
 		g_live.store(false, std::memory_order_release);
-		seats::SubscribeCreate(nullptr);
+		seats::SubscribeCreate(seats::kConsumer_Dev, nullptr);
 		g_console = {};
 		LandCancel();
 		g_land = {};
@@ -230,7 +230,7 @@ namespace ls::dev
 			Disarm("the CreateSite seats T2 to T4 are not installed (see the lines above)");
 			return 0;
 		}
-		seats::SubscribeCreate(&OnCreate);
+		seats::SubscribeCreate(seats::kConsumer_Dev, &OnCreate);
 		if (!seats::WriteSeats("LS dev", "LS dev", kRows, g_planned, kSeatCount, reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)))) {
 			// No seat: the automated run must not drive the game either.
 			Disarm("an observer seat could not be written (see the line above)");

@@ -232,6 +232,16 @@ namespace
 		return g_task && Logged("LS installed SV1") && Logged("LS campaign A=0 B=0 C=0 seq=0 key=0");
 	}
 
+	// The two sites of ScenarioSites through the scan's CreateSite call, on another thread.
+	void MakeCreations(std::uint32_t body, const double (&positions)[2][2])
+	{
+		std::thread([&] {
+			for (const auto& position : positions) {
+				reinterpret_cast<SiteFn>(Through(kRelease[11].at))(body, 0, reinterpret_cast<std::uintptr_t>(g_layout), reinterpret_cast<std::uintptr_t>(position), 0, 0, 0, 0, 0, 0, 0);
+			}
+		}).join();
+	}
+
 	// ---------------- the scenarios
 
 	void ScenarioSaves()
@@ -408,6 +418,7 @@ namespace
 	// The order of one write, seen at the DLL's imports.
 	std::vector<std::string> g_steps;
 	bool                     g_failMove = false, g_record = false;
+	int                      g_failMoves = 0;  // this many renames fail first
 	std::string              Narrow(const wchar_t* path)
 	{
 		std::string out;
@@ -432,7 +443,7 @@ namespace
 	BOOL WINAPI RecordMove(LPCWSTR from, LPCWSTR to, DWORD flags)
 	{
 		if (g_record) g_steps.push_back("move" + Narrow(from) + ">" + Narrow(to));
-		if (g_failMove) {
+		if (g_failMove || g_failMoves-- > 0) {
 			SetLastError(ERROR_SHARING_VIOLATION);
 			return FALSE;
 		}
@@ -481,6 +492,15 @@ namespace
 			"files: a write that fails: the save goes on, no half file is left, one line and one message");
 		const Kept three = Save();
 		Check(three[3] == 3 && GoodFile(three, 4), "files: the next save is written again");
+		// Somebody holds the new file for a moment.
+		g_steps.clear();
+		g_messages.clear();
+		g_failMoves = 3;
+		g_record = true;
+		const Kept patient = Save();
+		g_record = false;
+		Frames(1);
+		Check(GoodFile(patient, 4) && std::count(g_steps.begin(), g_steps.end(), "move.tmp>") == 4 && g_messages.empty(), "files: a rename refused three times by a sharing violation is tried again and works");
 
 		// That save has no file.
 		g_messages.clear();
@@ -583,12 +603,14 @@ namespace
 		Put<void*>(Image(), kCalendar, nullptr);  // what the worker does (0x18976CD)
 		SetCampaign(kNothing);
 		const std::size_t log = ReadLog().size();
+		g_clock += 60000;  // longer than the gap by which the load watch knows a load
+		Put<std::uint64_t>(g_manager, 0x950, Get<std::uint64_t>(g_manager, 0x950) + 1000);  // the save manager did something meanwhile
 		Frames(100);
 		const Kept during = Save();
 		Check(ReadLog().size() == log && Setting(2) == 30 && Campaign() == kNothing && during == kNothing && FileCount() == 1, "reset: while it runs the job does nothing, the options poll included; a save gets no file");
 		SetEvent(reset.event);
 		Frames(1);
-		Check(Logged("LS a game reset has ended") && Count("LS campaign new") == 2 && Logged("clock=none") && FolderOf(Campaign()) != FolderOf(one),
+		Check(Logged("LS a game reset has ended") && Count("LS campaign new") == 2 && Logged("clock=none") && FolderOf(Campaign()) != FolderOf(one) && !Logged("GapLoad"),
 			"reset: when it has ended, with no calendar yet, a new campaign begins");
 		Frames(20);
 		const Kept noClock = Save();
@@ -631,6 +653,139 @@ namespace
 			"noroute: changed code of the message route: no message, the log says it, everything else goes on");
 	}
 
+	// 12.1 item 9: a site through the seats T3, P1, P5 and P7, the two event sinks and a file (stage W4).
+	void ScenarioSites()
+	{
+		static constexpr std::uint32_t kKept = 0xFF000100, kOther = 0xFF000101, kMarker = 0xFF800000, kSurfaceForm = 0x00001000, kBody = 77;
+		alignas(16) static std::uint8_t instances[2][0x300], extra[2][0x40], location[2][0x180], entries[2][2][0x18], markers[2][0x100], markerType[0x40];
+		alignas(16) static std::uint8_t manager[0x400], bodies[3][0x20], tiles[2][0x20], tileMap[0x40], tile[0x10], records[2][0x40], surface[0x300];
+		static void*                    list[2] = { records[0], records[1] };
+		static void*                    fulls[1] = { g_masterFile };
+		static const double             positions[2][2] = { { 0.5, -0.25 }, { 0.75, 0.125 } };
+		SaveModel();
+		g_masterLoaded = true;
+		std::memcpy(g_masterFile + 0x38, "Starfield.esm", 14);
+		Put<std::uint32_t>(g_dataHandler, 0x1580, 1);
+		Put<void*>(g_dataHandler, 0x1588, fulls);
+		Put<std::uint32_t>(g_pndt, 0x28, kPlanetForm);
+		Put<std::uint32_t>(g_pndt, 0x54, kBody);
+		Put<std::uint32_t>(g_layout, 0x28, 0x000ABCDE);
+		Put<std::uint32_t>(surface, 0x28, kSurfaceForm);
+		Put<std::uint8_t>(surface, 0x2E, 0x56);
+		Put<void*>(Image(), kMarkerType, markerType);
+		g_forms = { { kSurfaceForm, surface } };
+		for (std::uint32_t i = 0; i < 2; ++i) {
+			Put<std::uint32_t>(instances[i], 0x28, kKept + i);
+			Put<std::uint8_t>(instances[i], 0x2E, 0x56);
+			Put<void*>(instances[i], 0x2B0, location[i]);
+			Put<std::uint32_t>(location[i], 0xF8, 2);  // read by the engine's own walk 0xAC18B0
+			Put<void*>(location[i], 0x100, entries[i]);
+			Put<void*>(entries[i][0], 0, g_file);
+			Put<void*>(entries[i][1], 0, markerType);
+			Put<std::uint32_t>(entries[i][1], 8, kMarker + i);
+			Put<std::uint32_t>(markers[i], 0x28, kMarker + i);
+			Put<void*>(markers[i], 0xB0, g_cells[i]);
+			Put<void*>(markers[i], 0xC8, extra[i]);
+			Put<std::uint16_t>(extra[i], 0x20, 41);
+			Put<void*>(g_cells[i], 0x110, instances[i]);
+			Put<void*>(g_cells[i], 0x58, g_cellXY[i]);
+			std::memcpy(records[i], positions[i], 16);
+			Put<void*>(records[i], 0x10, instances[i]);
+			g_forms.emplace_back(kKept + i, instances[i]);
+			g_forms.emplace_back(kMarker + i, markers[i]);
+			g_model.push_back({ positions[i][0], positions[i][1], 0, 0, 0, 0, 0, false, kBody });
+		}
+		// One body between two empty slots, one tile.
+		for (auto& slot : bodies) Put<std::uint32_t>(slot, 0x18, 0xFFFFFFFF);
+		Put<std::uint32_t>(bodies[1], 0, kBody);
+		Put<void*>(bodies[1], 8, tileMap);
+		Put<std::uint32_t>(bodies[1], 0x18, 0);
+		Put<std::uint32_t>(tiles[0], 0x18, 0xFFFFFFFF);
+		Put<void*>(tiles[1], 8, tile);
+		Put<void*>(tileMap, 0x20, tiles);
+		Put<std::uint64_t>(tileMap, 0x28, 2);
+		Put<std::uint32_t>(tile, 0, 2);
+		Put<void*>(tile, 8, list);
+		Put<void*>(manager, 0x378, bodies);
+		Put<std::uint64_t>(manager, 0x380, 3);
+		Put<void*>(Image(), kPlanetContent, manager);
+		static std::uint32_t removed = 0;
+		removed = 0;
+		g_redirects.push_back({ kCreateSite, {}, reinterpret_cast<const void*>(+[](std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t raw) -> std::uintptr_t {
+			                       return reinterpret_cast<std::uintptr_t>(instances[std::memcmp(reinterpret_cast<const void*>(raw), positions[0], 16) != 0]);
+		                       }),
+			{}, 0 });
+		g_redirects.push_back({ kOverlayAt + 10, {}, reinterpret_cast<const void*>(+[](void* world, const void*) -> void* { return world == surface ? nullptr : world; }), {}, 0 });
+		g_lateRedirects.push_back({ kRemoveOne, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return ++removed, 0x7701; }), {}, 0 });
+		g_lateRedirects.push_back({ kCanRemove, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return 0x7701; }), {}, 0 });
+		DeleteFileW((TestFolder() + L"Data\\SFSE\\Plugins\\LivingStarfield-test.ini").c_str());
+		const bool loaded = LoadPlugin();
+		Redirects(Image(), true);
+		DataLoaded();
+		Check(loaded && g_task && Logged("LS site ledger ready: guards installed") && g_sinks.size() == 2 && g_sinks[0].first == &g_discoveredSource && g_sinks[1].first == &g_scannedSource,
+			"sites: the ledger is ready, one sink at each of the two sources");
+
+		const auto seat = [](int i, const void* argument) { return reinterpret_cast<OneFn>(Through(kRelease[i].at))(reinterpret_cast<std::uintptr_t>(argument)); };
+		const auto event = [](std::size_t sink, void* reference, std::uint8_t kind) {
+			std::uint32_t result = 1;
+			std::thread([&] {
+				alignas(8) std::uint8_t e[0x18]{};
+				Put<void*>(e, 0, reference);
+				Put<std::uint8_t>(e, 0x12, kind);
+				void* const object = g_sinks[sink].second;
+				result = (*static_cast<std::uint32_t (***)(void*, const void*, void*)>(object))[1](object, e, g_sinks[sink].first);
+			}).join();
+			return result;
+		};
+		Check(seat(3, records[0]) == 0 && seat(7, instances[0]) == 0 && removed == 0, "sites: before the first frame it is amnesty: no site may go");
+		Frames(1);
+		const bool precise = Logged("mode=precise backfill=0");
+		MakeCreations(kBody, positions);
+		Frames(1);
+		Check(precise && seat(3, records[1]) == 0x7701 && removed == 1 && seat(8, instances[1]) == 0x7701, "sites: in precise mode a site nobody has touched may go");
+		MakeCreations(kBody, positions);
+		const bool zero = event(1, markers[0], 5) == 0 && event(1, markers[0], 6) == 0 && event(0, nullptr, 0) == 0;
+		Frames(1);
+		Check(zero && Logged("LS site 90BE2CF66E84EAC8 entered: instance=FF000100 kind=1 planet=0000:05DEDA layout=0000:0ABCDE lon=0.500000 lat=-0.250000") && !Logged("instance=FF000101") &&
+		          Logged("touch=2 place=site") && Count("LS marker ref=") == 1,
+			"sites: a scan event of kind 6 on another thread enters its site, with the planet and layout of its creation; another kind does nothing");
+		removed = 0;
+		bool kept = true;
+		for (int i = 3; i < 7; ++i) kept &= seat(i, records[0]) == 0;
+		for (int i = 7; i < 9; ++i) kept &= seat(i, instances[0]) == 0;
+		Check(kept && removed == 0, "sites: P1 to P6 refuse a kept site, the engine's functions are not called");
+
+		// Visited: the player's cell.
+		SetCell(g_cells[1]);
+		Sleep(1100);  // the poll goes by the performance counter
+		Frames(1);
+		SetCell(g_inside);
+		Check(Logged(" entered: instance=FF000101 kind=1") && seat(3, records[1]) == 0, "sites: the player inside a site: visited, kept");
+
+		// Through a file.
+		const Kept one = Save();
+		Frames(1);
+		Load(one);
+		const bool open = seat(3, records[1]) == 0 && removed == 0;
+		Frames(1);
+		Check(open && GoodFile(one, 4) && Logged("LS sites=2 live=2 resolved=2") && Count("mode=precise") == 2 && seat(3, records[0]) == 0,
+			"sites: saved and loaded: both resolve, precise, still kept");
+
+		// A save from before the plugin: the engine's own walk over a location finds the discovered one.
+		Put<std::uint32_t>(extra[0], 0x18, 0x23);
+		Load(kNothing);
+		Frames(1);
+		Check(Logged("LS backfill records=2 discovered=1 examined=0 no_marker=0 unresolved=0: done") && Count("mode=precise") == 3 && seat(3, records[0]) == 0 && seat(3, records[1]) == 0x7701 &&
+		          g_locks == g_unlocks && g_locks > 0,
+			"sites: a save from before the plugin: the backfill enters the discovered site, precise in the same frame, the other may go");
+
+		// The quest route is watched only.
+		removed = 0;
+		const bool gone = seat(9, records[0]) == 0x7701 && removed == 1;
+		Frames(1);
+		Check(gone && Logged("the game removed its copy (reason 3)") && seat(3, records[0]) == 0x7701 && g_messages.empty(), "sites: P7 lets the quest route through; the site is marked gone and no longer kept");
+	}
+
 	struct SaveScenario
 	{
 		const wchar_t* name;
@@ -645,5 +800,6 @@ namespace
 		{ L"reset", ScenarioReset },
 		{ L"noglobals", ScenarioNoGlobals },
 		{ L"noroute", ScenarioNoRoute },
+		{ L"sites", ScenarioSites },
 	};
 }

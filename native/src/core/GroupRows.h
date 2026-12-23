@@ -62,4 +62,42 @@ namespace ls
 	extern const Seat              kNoticeRows[kNoticeRowCount];
 	extern const Range             kNoticeRanges[kNoticeRangeCount];
 	extern const RowSet            kNoticeSet;
+
+	// Group S-sites and the site ledger (SiteRows.cpp): the engine's site manager, its records, its map markers.
+	enum SiteRow : std::uint32_t
+	{
+		kFn_RemoveOne = 0,
+		kFn_CanRemove,
+		kFn_ManagerLock,
+		kFn_ManagerUnlock,
+		kFn_OverlayAt,
+		kFn_WorldOfRef,
+		kFn_PlanetForm,
+		kFn_MarkerData,
+		kFn_WalkLocation,
+		kFn_DiscoveredSource,
+		kFn_ScannedSource,
+		kFn_AddSink,
+		kData_SiteManager,
+		kData_PlanetState,
+		kData_SitePlayer,
+		kData_MarkerType,
+		kSiteRowCount
+	};
+	inline constexpr std::uint32_t kSiteRangeCount = 21;
+	extern const Seat              kSiteRows[kSiteRowCount];
+	extern const Range             kSiteRanges[kSiteRangeCount];
+	extern const RowSet            kSitesSet;
+
+	// The two settings of 5.4 and 5.6. A miss leaves both alone and nothing else changes.
+	enum CountRow : std::uint32_t
+	{
+		kData_MaxSavedOverlays = 0,
+		kData_LandingKeepBuffer,
+		kCountRowCount
+	};
+	inline constexpr std::uint32_t kCountRangeCount = 4;
+	extern const Seat              kCountRows[kCountRowCount];
+	extern const Range             kCountRanges[kCountRangeCount];
+	extern const RowSet            kCountSet;
 }

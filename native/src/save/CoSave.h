@@ -1,4 +1,6 @@
 #pragma once
+#include "Records.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +25,11 @@ namespace ls::save
 	inline constexpr std::size_t   kHeaderSize = 72;
 	inline constexpr std::size_t   kSectionHeaderSize = 20;
 	inline constexpr std::size_t   kWorldSize = 64;
+	inline constexpr std::size_t   kSiteSize = 96;     // SITE
+	inline constexpr std::size_t   kStatusSize = 32;   // SITS
+	inline constexpr std::size_t   kPendingSize = 40;  // PEND
+	inline constexpr std::size_t   kQueuedSize = 12;   // UNDR
+	inline constexpr std::size_t   kTombSize = 16;     // TOMB
 
 	enum FileFlag : std::uint8_t
 	{
@@ -87,6 +94,7 @@ namespace ls::save
 		bool                 backfillOwed = false;
 		PlugTable            plugins;
 		World                world;
+		sites::SiteData      sites;
 		std::vector<Carried> carried;
 	};
 
@@ -99,6 +107,7 @@ namespace ls::save
 		std::uint32_t    gameVersion = 0, pluginVersion = 0;
 		std::uint64_t    utcMs = 0;
 		std::string_view options;  // section OPTS, for diagnosis only
+		std::vector<sites::Queued> queued;  // marker events the frame job has not seen: section UNDR, after the state's own
 	};
 
 	// floor(days x 24); 0 for a value that is no time.
@@ -125,6 +134,7 @@ namespace ls::save
 		std::uint64_t utcMs = 0;
 		std::string   options;
 		std::uint32_t dropped = 0;  // unknown sections without the carry flag
+		bool          noLedger = false;  // no section SITE: written before stage W4, the backfill is owed
 	};
 	// `why` says what is wrong with a Bad file.
 	Verdict Read(const std::uint8_t* data, std::size_t size, Loaded& loaded, const char*& why);

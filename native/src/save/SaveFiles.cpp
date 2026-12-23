@@ -36,6 +36,22 @@ namespace ls::save
 			FindClose(find);
 		}
 
+		// A virus scanner, the cloud or a backup holds a new file for a moment: five tries, 10 ms apart. The last error stays.
+		template <class Try>
+		bool Patiently(Try&& attempt)
+		{
+			for (int i = 0;; ++i) {
+				if (attempt()) {
+					return true;
+				}
+				const DWORD error = GetLastError();
+				if (i == 4 || (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION && error != ERROR_ACCESS_DENIED)) {
+					return false;
+				}
+				Sleep(10);
+			}
+		}
+
 		bool WriteWhole(HANDLE file, const std::vector<std::uint8_t>& bytes)
 		{
 			DWORD done = 0;
@@ -113,7 +129,7 @@ namespace ls::save
 		}
 		r.flushUs = Micros() - begun - r.writeUs;
 		CloseHandle(file);
-		r.ok = flushed && MoveFileExW(unfinished.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+		r.ok = flushed && Patiently([&] { return MoveFileExW(unfinished.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0; });
 		if (flushed && !r.ok) {
 			r.step = "rename";
 			r.error = GetLastError();
@@ -131,8 +147,11 @@ namespace ls::save
 		if (folder.empty()) {
 			return FileRead::Unreadable;
 		}
-		const HANDLE file = CreateFileW((folder + Wide(name)).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-		if (file == INVALID_HANDLE_VALUE) {
+		HANDLE file = INVALID_HANDLE_VALUE;
+		if (!Patiently([&] {
+				file = CreateFileW((folder + Wide(name)).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+				return file != INVALID_HANDLE_VALUE;
+			})) {
 			const DWORD error = GetLastError();
 			return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? FileRead::Missing : FileRead::Unreadable;
 		}

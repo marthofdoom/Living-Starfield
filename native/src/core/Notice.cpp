@@ -17,6 +17,7 @@ namespace ls::notice
 			"Living Starfield: the data of this save was not found, it starts from older data. See LivingStarfield.log",
 			"Living Starfield: its data for this save could not be written. See LivingStarfield.log",
 			"Living Starfield: this save needs a newer version of the mod. See LivingStarfield.log",
+			"Living Starfield: more sites are kept than its limit, none may go. See LivingStarfield.log",
 		};
 		constexpr std::uint32_t kLasting = (1u << kLastingFaults) - 1;
 

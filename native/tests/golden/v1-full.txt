@@ -5,6 +5,19 @@ PLUG count=2
   Starfield.esm
   LivingStarfield.esm
 WRLD tick=5000 start=12 sim=3 runin=1 seed=1122334455667788 random=0102030405060708/1112131415161718 pace=0.5/1/2
+SITE count=2
+  A1A2A3A4A5A6A7A8 kind=1 by=0 flags=529 lon=0.10000000000000001 lat=-1.25
+    planet=0000:100007 layout=0001:200001 location=0000:300001 marker=FFFE:FF800001 instance=FFFE:FF000001
+    hours=10/11/12/13/14 utc=1767225600001 type=40 category=3 revivals=2
+    holder=21/22/23 changes=24 since=25 due=26 condition=27 force=28 boss=29 weight=30 visited=31
+  00000000000000B1 kind=2 by=0 flags=65 lon=0 lat=0
+    planet=FFFF:000000 layout=FFFF:000000 location=FFFF:000000 marker=0000:005000 instance=FFFF:000000
+    hours=0/0/0/0/0 utc=0 type=0 category=0 revivals=0
+    holder=0/0/0 changes=0 since=0 due=0 condition=0 force=0 boss=0 weight=0 visited=0
+PEND instance=FFFE:FF000002 planet=0000:100008 layout=0001:200002 lon=1.5 lat=-0.75 hour=4999 route=S
+UNDR ref=0000:00005001 touch=2 hour=4998
+UNDR ref=FFFE:FF800007 touch=1 hour=5001
+TOMB C1C2C3C4C5C6C7C8 hour=4000 reason=17 flags=528
 OPTS LS_Density_SitesPerBlock=10
 LS_Spacing_Standard=300
 

@@ -16,6 +16,7 @@ namespace ls::notice
 		kFault_FileMissing = kLastingFaults,
 		kFault_WriteFailed,
 		kFault_NewerFile,
+		kFault_LedgerGrown,
 		kFaultCount
 	};
 	const char* Text(Fault fault);  // ASCII, at most 120 characters

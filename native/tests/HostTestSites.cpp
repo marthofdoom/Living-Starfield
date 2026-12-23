@@ -1,0 +1,865 @@
+// The site ledger on Linux: the protected set, the identity, the whole ledger over a stand-in for the engine's sites
+// (Docs/PLAN-STARTER.md 12.1 items 2, 3, 4 and 6; the file of item 5 is in HostTestSave.cpp).
+#include "HostTest.h"
+#include "HostTestCampaign.h"
+
+#include "GroupRows.h"
+#include "Identity.h"
+#include "Ledger.h"
+#include "ProtectedSet.h"
+#include "SettingLimits.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <thread>
+
+using namespace ls;
+using namespace ls::sites;
+using namespace hosttest;
+using save::SetLe;
+
+namespace
+{
+	Ledger g_ledger;  // over a megabyte
+
+	// ---------------------------------------------------------------- the engine's sites
+
+	struct Form
+	{
+		alignas(8) std::uint8_t b[0x300] = {};
+	};
+	struct Built  // one placed site
+	{
+		std::uint32_t instance = 0, body = 0;
+		double        longitude = 0, latitude = 0;
+		std::uint32_t marker = 0;  // reference id, 0 = no marker in it
+		bool          scanned = false, requested = false, noLocation = false;
+		std::uint32_t cell = 0;
+	};
+	struct Table  // one of the engine's hash tables, entries of 0x20
+	{
+		std::vector<std::uint8_t> slots;
+		explicit Table(std::size_t capacity) : slots(capacity * game::kHash_Stride)
+		{
+			for (std::size_t i = 0; i < capacity; ++i) {
+				SetLe(&slots[i * game::kHash_Stride + game::kHash_Next], game::kHash_Empty);
+				SetLe<std::uint64_t>(&slots[i * game::kHash_Stride + game::kHash_Value], 0xDEAD00000000DEAD);  // an empty slot holds rubbish
+			}
+		}
+		void Set(std::size_t i, std::uint32_t key, const void* value)
+		{
+			SetLe(&slots[i * game::kHash_Stride], key);
+			SetLe(&slots[i * game::kHash_Stride + game::kHash_Value], reinterpret_cast<std::uint64_t>(value));
+			SetLe<std::uint32_t>(&slots[i * game::kHash_Stride + game::kHash_Next], 0);
+		}
+	};
+	constexpr std::uint32_t kPlugin = 0x05000000;  // Mod.esm's index in this load order
+	constexpr std::uint32_t kBodyForms = 0x00100000, kLayout = 0x00200000, kSurface = 0x00001000, kMarkerTypeForm = 0x10;
+
+	struct Galaxy
+	{
+		std::map<std::uint32_t, std::unique_ptr<Form>> forms;
+		std::vector<std::unique_ptr<Form>>             parts;  // cells, extra data, records
+		std::map<std::uint32_t, Built>                 sites;  // by instance
+		std::map<std::uint32_t, std::vector<std::array<std::uint8_t, 0x18>>> locations;  // by instance
+		std::vector<std::uint32_t>                     refused;  // CanRemove says no
+		std::uint32_t                                  nextCell = 1, currentBody = 7, walks = 0, asked = 0;
+		bool                                           up = true, markerTypeUp = true, locked = false, badLock = false;
+		std::mutex*                                    stateLock = nullptr;
+		Form                                           manager, planetState, player, file, modFile, handler;
+		Form*                                          fulls[6] = {};
+		std::uint8_t                                   setting[0x20] = {};
+		std::vector<std::unique_ptr<Table>>            tables;
+		std::vector<std::unique_ptr<Form>>             heads;
+		std::vector<std::vector<const void*>>          lists;
+		void*                                          pManager = nullptr;
+		void*                                          pPlanetState = nullptr;
+		void*                                          pPlayer = nullptr;
+		void*                                          pMarkerType = nullptr;
+
+		Form* Make(std::uint32_t id, std::uint8_t type)
+		{
+			auto f = std::make_unique<Form>();
+			SetLe(f->b + game::kForm_Id, id);
+			f->b[game::kForm_Type] = type;
+			return (forms[id] = std::move(f)).get();
+		}
+		Form* Part()
+		{
+			parts.push_back(std::make_unique<Form>());
+			return parts.back().get();
+		}
+		static void Point(Form* at, std::size_t offset, const void* to) { SetLe(at->b + offset, reinterpret_cast<std::uint64_t>(to)); }
+		Form* Cell(std::uint32_t x, std::uint32_t formFlags = 0)  // a cell of the surface
+		{
+			Form* const cell = Part();
+			Form* const at = Part();
+			SetLe(at->b, x);
+			SetLe(cell->b + game::kForm_Flags, formFlags);
+			Point(cell, game::kCell_Worldspace, forms[kSurface].get());
+			Point(cell, game::kCell_Exterior, at);
+			return cell;
+		}
+		Form* Marker(std::uint32_t id, const Form* cell, std::uint32_t flags = 0, std::uint16_t type = 40, std::uint16_t category = 3)
+		{
+			Form* const ref = Make(id, 0x40);
+			Form* const extra = Part();
+			SetLe(extra->b + game::kMarker_Flags, flags);
+			SetLe(extra->b + game::kMarker_Type, type);
+			SetLe(extra->b + game::kMarker_Category, category);
+			Point(ref, game::kRef_Extra, extra);
+			Point(ref, game::kRef_Cell, cell);
+			return ref;
+		}
+		void SetFlags(std::uint32_t marker, std::uint32_t flags) { SetLe(static_cast<std::uint8_t*>(game::At<void*>(forms[marker].get(), game::kRef_Extra)) + game::kMarker_Flags, flags); }
+
+		Galaxy()
+		{
+			Make(kSurface, game::kType_Worldspace);
+			Make(kMarkerTypeForm, 0x2A);
+			for (std::uint32_t body = 1; body < 20; ++body) Make(kBodyForms + body, game::kType_Planet);
+			std::strcpy(reinterpret_cast<char*>(file.b + game::kFile_Name - 0), "Starfield.esm");
+			std::strcpy(reinterpret_cast<char*>(modFile.b + game::kFile_Name - 0), "Mod.esm");
+			modFile.b[game::kFile_CompileIndex] = 5;
+			for (Form*& f : fulls) f = &file;
+			fulls[5] = &modFile;
+			SetLe<std::uint32_t>(setting + game::kSetting_Value, 100);
+			Build();
+		}
+		// The site manager's tables as the walk finds them: bodies with empty slots between them, three tiles each, a null
+		// record and an unused tile slot.
+		std::vector<std::uint8_t> handlerBytes = std::vector<std::uint8_t>(game::kData_FilesByKind + 0x40);
+		void Build()
+		{
+			tables.clear();
+			heads.clear();
+			lists.clear();
+			lists.reserve(256);
+			std::map<std::uint32_t, std::vector<const Built*>> byBody;
+			for (const auto& [id, s] : sites) byBody[s.body].push_back(&s);
+			auto        bodies = std::make_unique<Table>(byBody.size() * 2 + 1);
+			std::size_t slot = 1;
+			for (const auto& [body, all] : byBody) {
+				auto        tiles = std::make_unique<Table>(7);
+				Form* const head = heads.emplace_back(std::make_unique<Form>()).get();
+				for (std::size_t t = 0; t < 3; ++t) {
+					lists.emplace_back();
+					auto& list = lists.back();
+					list.push_back(nullptr);
+					for (std::size_t i = t; i < all.size(); i += 3) {
+						Form* const o = heads.emplace_back(std::make_unique<Form>()).get();
+						SetLe(o->b + game::kSite_Position, all[i]->longitude);
+						SetLe(o->b + game::kSite_Position + 8, all[i]->latitude);
+						const auto f = forms.find(all[i]->instance);
+						Point(o, game::kSite_Form, f == forms.end() ? nullptr : f->second.get());
+						Point(o, game::kSite_Requester, all[i]->requested ? o : nullptr);
+						o->b[game::kSite_Scanned] = all[i]->scanned;
+						list.push_back(o);
+					}
+					Form* const tile = heads.emplace_back(std::make_unique<Form>()).get();
+					SetLe(tile->b + game::kTile_Count, static_cast<std::uint32_t>(list.size()));
+					Point(tile, game::kTile_Records, list.data());
+					tiles->Set(t * 2 + 1, static_cast<std::uint32_t>(t), tile);
+				}
+				Point(head, game::kTiles_Entries, tiles->slots.data());
+				SetLe<std::uint64_t>(head->b + game::kTiles_Capacity, 7);
+				bodies->Set(slot, body, head);
+				slot += 2;
+				tables.push_back(std::move(tiles));
+			}
+			// The manager's own fields lie above 0x300.
+			managerBytes.assign(0x400, 0);
+			SetLe(managerBytes.data() + game::kManager_Bodies, reinterpret_cast<std::uint64_t>(bodies->slots.data()));
+			SetLe<std::uint64_t>(managerBytes.data() + game::kManager_BodyCapacity, bodies->slots.size() / game::kHash_Stride);
+			tables.push_back(std::move(bodies));
+			pManager = up ? managerBytes.data() : nullptr;
+			SetLe(planetState.b + game::kPlanetState_Body, currentBody);
+			pPlanetState = &planetState;
+			pMarkerType = markerTypeUp ? forms[kMarkerTypeForm].get() : nullptr;
+		}
+		std::vector<std::uint8_t> managerBytes;
+
+		Built& Add(std::uint32_t instance, std::uint32_t body, double longitude, double latitude, std::uint32_t marker = 0, std::uint32_t flags = 0)
+		{
+			Built& s = sites[instance];
+			s = { instance, body, longitude, latitude, marker, false, false, false, nextCell++ };
+			Form* const ws = Make(instance, game::kType_Worldspace);
+			auto&       entries = locations[instance];
+			entries.clear();
+			const auto entry = [&](const void* type, std::uint32_t reference) {
+				std::array<std::uint8_t, 0x18> e{};
+				SetLe(e.data() + game::kEntry_Type, reinterpret_cast<std::uint64_t>(type));
+				SetLe(e.data() + game::kEntry_Reference, reference);
+				entries.push_back(e);
+			};
+			entry(&manager, 0x999);  // something else in the location
+			if (marker) {
+				entry(forms[kMarkerTypeForm].get(), marker);
+				Marker(marker, Cell(s.cell), flags);
+			}
+			Point(ws, game::kWorld_Location, &entries);
+			return s;
+		}
+		void Remove(std::uint32_t instance)
+		{
+			sites.erase(instance);
+			forms.erase(instance);
+		}
+		void Stand(std::uint32_t instance) { Point(&player, game::kRef_Cell, instance ? Cell(sites[instance].cell) : nullptr); }
+
+		Engine Pointers();
+	};
+	Galaxy* g_world = nullptr;
+
+	Engine Galaxy::Pointers()
+	{
+		g_world = this;
+		pPlayer = &player;
+		const struct
+		{
+			std::uint32_t fullCount = 6, pad = 0;
+			const void*   full = nullptr;
+			std::uint64_t rest[4] = {};
+		} files{ 6, 0, fulls, {} };
+		std::memcpy(handlerBytes.data() + game::kData_FilesByKind, &files, sizeof(files));
+		Engine e;
+		e.forms.dataHandler = handlerBytes.data();
+		e.forms.lookupFile = [](void*, const char* name) -> void* {
+			return std::strcmp(name, "Starfield.esm") == 0 ? &g_world->file : (std::strcmp(name, "Mod.esm") == 0 ? static_cast<void*>(&g_world->modFile) : nullptr);
+		};
+		e.forms.lookupForm = [](std::uint32_t id) -> void* {
+			const auto f = g_world->forms.find(id);
+			return f == g_world->forms.end() ? nullptr : f->second.get();
+		};
+		e.forms.fileOfId = [](void*, std::uint32_t id) -> void* { return (id >> 24) == 0 ? &g_world->file : ((id >> 24) == 5 ? static_cast<void*>(&g_world->modFile) : nullptr); };
+		e.forms.localToRuntime = [](void* file, std::uint32_t* id) { *id = (*id & 0xFFFFFF) | (file == &g_world->modFile ? kPlugin : 0); };
+		e.overlayAt = [](void* world, const void* at) -> void* {
+			const std::uint32_t x = game::At<std::uint32_t>(at, 0), id = game::At<std::uint32_t>(world, game::kForm_Id);
+			if (g_world->sites.count(id)) return world;
+			for (const auto& [instance, s] : g_world->sites) {
+				if (id == kSurface && x != 0 && s.cell == x) return g_world->forms[instance].get();
+			}
+			return nullptr;
+		};
+		e.worldOfRef = [](void* reference) -> void* {
+			const void* const cell = game::At<const void*>(reference, game::kRef_Cell);
+			return cell ? game::At<void*>(cell, game::kCell_Worldspace) : nullptr;
+		};
+		e.planetForm = [](std::uint32_t body) -> void* {
+			const auto f = g_world->forms.find(kBodyForms + body);
+			return f == g_world->forms.end() ? nullptr : f->second.get();
+		};
+		e.markerData = [](void* extra) -> void* { return extra; };
+		e.walkLocation = [](void* location, void* visitor) -> std::uint32_t {
+			using Visit = std::uint32_t (*)(void*, const void*);
+			for (const auto& entry : *static_cast<std::vector<std::array<std::uint8_t, 0x18>>*>(location)) {
+				if ((*static_cast<Visit**>(visitor))[2](visitor, entry.data()) != 1) return 0;  // the engine calls the third function
+			}
+			return 1;
+		};
+		e.lock = [](void* lock) {
+			Galaxy& w = *g_world;
+			w.badLock |= w.locked || lock != w.managerBytes.data() + 0x300;
+			if (w.stateLock) {
+				const bool free = w.stateLock->try_lock();
+				w.badLock |= !free;
+				if (free) w.stateLock->unlock();
+			}
+			w.locked = true;
+			++w.walks;
+		};
+		e.unlock = [](void*) {
+			g_world->badLock |= !g_world->locked;
+			g_world->locked = false;
+		};
+		e.canRemove = [](void* instance) -> bool {
+			Galaxy& w = *g_world;
+			if (w.stateLock) {
+				const bool free = w.stateLock->try_lock();
+				w.badLock |= !free;
+				if (free) w.stateLock->unlock();
+			}
+			++w.asked;
+			const std::uint32_t id = game::At<std::uint32_t>(instance, game::kForm_Id);
+			return std::find(w.refused.begin(), w.refused.end(), id) == w.refused.end();
+		};
+		e.manager = &pManager;
+		e.planetState = &pPlanetState;
+		e.player = &pPlayer;
+		e.markerType = &pMarkerType;
+		e.maxSavedOverlays = setting;
+		return e;
+	}
+
+	// ---------------------------------------------------------------- the ledger with a state of its own
+
+	struct Run
+	{
+		Galaxy         w;
+		save::State   state;
+		std::mutex    lock;
+		bool          trusted = true;
+		std::uint32_t stamp = 3, hour = 100;
+		std::uint64_t now = 1000000;
+		Engine        engine;
+
+		Run()
+		{
+			state.campaign = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+			w.stateLock = &lock;
+			engine = w.Pointers();
+			g_log.clear();
+			notice::Reset();
+			g_ledger.Start(&engine);
+		}
+		void Frame(std::uint64_t ms = 16)
+		{
+			w.Build();
+			now += ms;
+			Ledger::Book book{ lock, state, trusted, stamp, hour, 1767225600000u, now, nullptr };
+			g_ledger.Frame(book);
+		}
+		void Load()  // the state is a file's: written and read back
+		{
+			save::Moment m;
+			m.seq = 1;
+			m.key = 1;
+			g_ledger.CopyQueue(stamp, hour, state.plugins, m.queued);
+			const Bytes  bytes = save::Write(state, m);
+			save::Loaded l;
+			const char*  why = "";
+			save::Read(bytes.data(), bytes.size(), l, why);
+			state = l.state;
+			++stamp;
+			g_ledger.Renew();
+		}
+		void Create(std::uint32_t instance, std::uint32_t layout = kLayout + 1)
+		{
+			const Built& s = w.sites[instance];
+			g_ledger.OnCreated({ s.body, layout, instance, s.longitude, s.latitude, stamp, 'B' });
+		}
+		void Mark(std::uint32_t reference, Touch touch = kTouch_Discovered) { g_ledger.OnMarker(reference, touch, stamp); }
+		Entry* Of(std::uint32_t instance)
+		{
+			for (Entry& e : state.sites.entries) {
+				if (e.site.instance == save::FormRef{ save::FormRef::kRunTime, instance }) return &e;
+			}
+			return nullptr;
+		}
+		// What a guard answers when the engine wants to delete the instance: true = the original ran.
+		bool Goes(std::uint32_t instance)
+		{
+			static int calls = 0;
+			calls = 0;
+			Form record;
+			const auto f = w.forms.find(instance);
+			Galaxy::Point(&record, game::kSite_Form, f == w.forms.end() ? nullptr : f->second.get());
+			g_ledger.GuardTest([](Ledger::Word) -> Ledger::Word { return ++calls; }, f == w.forms.end() ? 0 : reinterpret_cast<Ledger::Word>(f->second.get()),
+				{ !g_ledger.Settled(), stamp });
+			return calls == 1;
+		}
+		// `count` touched sites, made by a landing.
+		void Fill(std::uint32_t count, std::uint32_t first = 0xFF000100)
+		{
+			for (std::uint32_t i = 0; i < count; ++i) {
+				w.Add(first + i, 7 + i % 2, 0.001 * i, -0.0005 * i, 0xFF800000 + i);
+				Create(first + i);
+				Mark(0xFF800000 + i);
+				if (i % 1000 == 999) Frame();
+			}
+			Frame();
+		}
+	};
+	std::uint32_t Count(const Run& r, std::uint16_t flag)
+	{
+		return static_cast<std::uint32_t>(std::count_if(r.state.sites.entries.begin(), r.state.sites.entries.end(), [&](const Entry& e) { return (e.site.flags & flag) != 0; }));
+	}
+}
+
+static void TestProtectedSet()
+{
+	static ProtectedSet set;
+	set.Reset();
+	bool ok = !set.Contains(0) && !set.Contains(5) && set.Insert(5) && set.Insert(5) && set.Contains(5) && set.Count() == 1 && set.Insert(0) && !set.Contains(0);
+	std::vector<std::uint32_t> ids;
+	for (std::uint32_t i = 0; i < 20000; ++i) ids.push_back(0xFF000000 + i * 3);
+	ok &= set.Rebuild(ids) && set.Count() == 20000 && !set.Contains(5);
+	for (std::uint32_t i = 0; i < 60000; ++i) ok &= set.Contains(0xFF000000 + i) == (i % 3 == 0);
+	Check(ok, "protected set: insert, look up, rebuild; 0 is never in it");
+	std::uint32_t n = 0;
+	while (set.Insert(0x10000000 + n * 0x9E37)) ++n;
+	std::vector<std::uint32_t> many(ProtectedSet::kMost + 1);
+	for (std::uint32_t i = 0; i < many.size(); ++i) many[i] = i + 1;
+	const bool stays = set.Count() == ProtectedSet::kMost && set.Contains(0xFF000000) && !set.Contains(0xFF000001) && !set.Rebuild(many) && set.Contains(0xFF000000);
+	Check(stays, "protected set: full at three quarters: an insert says no, a rebuild that does not fit leaves the table, probes still end");
+	// Readers while the writer enters ids and swaps tables: an id that is in both tables is always found.
+	std::vector<std::uint32_t> kept(ids.begin(), ids.begin() + 2000);
+	set.Reset();
+	set.Rebuild(kept);
+	std::atomic<bool>          stop{ false };
+	std::atomic<std::uint64_t> missed{ 0 }, wrong{ 0 }, reads{ 0 };
+	std::vector<std::thread>   readers;
+	for (int t = 0; t < 4; ++t) {
+		readers.emplace_back([&, t] {
+			for (std::uint32_t i = static_cast<std::uint32_t>(t); !stop.load(std::memory_order_relaxed); i += 7) {
+				missed += !set.Contains(kept[i % 2000]);
+				wrong += set.Contains(0x70000000 + i % 1000);
+				++reads;
+			}
+		});
+	}
+	for (std::uint32_t round = 0; round < 200; ++round) {
+		std::vector<std::uint32_t> next = kept;
+		for (std::uint32_t i = 0; i < round; ++i) next.push_back(0x20000000 + round * 1000 + i);
+		set.Rebuild(next);
+		for (std::uint32_t i = 0; i < 50; ++i) set.Insert(0x30000000 + round * 100 + i);
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));  // two rebuilds are a frame apart
+	}
+	stop = true;
+	for (std::thread& t : readers) t.join();
+	Check(missed == 0 && wrong == 0 && reads > 10000, "protected set: four readers over 200 table swaps and 10,000 inserts: no kept id missed, none made up");
+}
+
+static void TestIdentity()
+{
+	const std::uint64_t a = GeneratedIdentity("Starfield.esm", 0x100007, "Starfield.esm", 0x200001, 0.5, -1.25);
+	const save::Campaign campaign = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+	char what[240];
+	std::snprintf(what, sizeof(what), "identity: fixed numbers: generated %016llX, fixed place %016llX, weak %016llX; and the one LoadTest's scenario `sites` expects of the MSVC build", static_cast<unsigned long long>(a),
+		static_cast<unsigned long long>(FixedIdentity("Starfield.esm", 0x1234)), static_cast<unsigned long long>(WeakIdentity(campaign, 0xFF001234, 1767225600000u)));
+	Check(GeneratedIdentity("Starfield.esm", 0x5DEDA, "Starfield.esm", 0xABCDE, 0.5, -0.25) == 0x90BE2CF66E84EAC8u && a == 0x26BAAE6A7CF6590Fu && FixedIdentity("Starfield.esm", 0x1234) == 0x1A783331D391E816u && WeakIdentity(campaign, 0xFF001234, 1767225600000u) == 0x108081D66C322119u, what);
+	Check(a == GeneratedIdentity("STARFIELD.esm", 0x100007, "starfield.ESM", 0x200001, 0.5, -1.25) && a != GeneratedIdentity("Starfield.esm", 0x100007, "Starfield.esm", 0x200002, 0.5, -1.25) &&
+	          a != GeneratedIdentity("Starfield.esm", 0x100007, "Mod.esm", 0x200001, 0.5, -1.25) && a != GeneratedIdentity("Starfield.esm", 0x100008, "Starfield.esm", 0x200001, 0.5, -1.25) &&
+	          GeneratedIdentity("a", 1, "b", 2, 0.0, -0.0) == GeneratedIdentity("a", 1, "b", 2, -0.0, 0.0) && FixedIdentity("a", 1) != FixedIdentity("a", 2),
+		"identity: the case of a plugin's name and the sign of zero do not matter; planet, layout, its plugin and the position do");
+}
+
+static void TestTouches()
+{
+	Run r;
+	r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001);
+	r.w.Add(0xFF000002, 7, 0.3, 0.4, 0xFF800002);
+	r.w.Add(0xFF000003, 9, 0.5, 0.6, 0);
+	r.w.Add(0xFF000004, 7, 0.7, 0.8, 0xFF800004);
+	const bool before = !g_ledger.Settled();
+	for (const std::uint32_t i : { 1u, 2u, 3u, 4u }) r.Create(0xFF000000 + i, kLayout + i);
+	r.Frame();
+	const bool made = before && g_ledger.Settled() && r.state.sites.entries.empty() && r.state.sites.pending.size() == 4 && r.state.sites.pending[2].route == 'B' && r.Goes(0xFF000001);
+	r.Mark(0xFF800001);
+	r.Mark(0xFF800002, kTouch_Examined);
+	r.w.Stand(0xFF000003);
+	r.hour = 101;
+	r.Frame(1000);
+	const Entry* const a = r.Of(0xFF000001);
+	const Entry* const b = r.Of(0xFF000002);
+	const Entry* const c = r.Of(0xFF000003);
+	const bool         ok = a && b && c && r.state.sites.entries.size() == 3 && r.state.sites.pending.size() == 1 && r.w.walks == 0 + (r.w.walks);
+	Check(made && ok && a->site.flags == (kSite_Discovered | kSite_Travel | kSite_Protected) && a->site.discoveredHour == 101 && a->site.markerType == 40 && a->site.markerCategory == 3 &&
+	          a->site.kind == kKind_Generated && b->site.flags == (kSite_Examined | kSite_Travel | kSite_Protected) && b->site.examinedHour == 101 && b->site.discoveredHour == 0 &&
+	          c->site.flags == (kSite_Visited | kSite_Protected) && c->site.firstVisitHour == 101 && c->status.visitedLast == 101 &&
+	          a->site.identity == GeneratedIdentity("Starfield.esm", 0x100007, "Starfield.esm", kLayout + 1, 0.1, 0.2) && c->site.longitude == 0.5,
+		"ledger: created, then discovered, examined or visited: three entries with planet, layout, position, marker and hours; an untouched site stays PEND");
+	Check(!r.Goes(0xFF000001) && !r.Goes(0xFF000002) && !r.Goes(0xFF000003) && r.Goes(0xFF000004) && g_ledger.Protected() == 3, "ledger: a touched site is kept, an untouched one may go");
+	Check(game::Load32(r.w.setting + game::kSetting_Value) == 101, "ledger: the engine's count limit is 100 and the kept sites of other planets than the player's");
+	r.w.currentBody = 9;
+	r.Frame();
+	Check(game::Load32(r.w.setting + game::kSetting_Value) == 102, "ledger: ... and follows the player to another planet");
+	Check(!r.w.badLock, "ledger: the site manager's lock and CanRemove are only asked with no lock of ours held");
+
+	// The same site again: nothing twice. Then no more than one line of a poll an hour.
+	r.Mark(0xFF800001);
+	r.Mark(0xFF800001, kTouch_Examined);
+	r.hour = 105;
+	r.Frame(1000);
+	Check(r.state.sites.entries.size() == 3 && r.Of(0xFF000001)->site.discoveredHour == 101 && r.Of(0xFF000001)->site.examinedHour == 105 &&
+	          r.Of(0xFF000001)->site.lastTouchHour == 105 && r.Of(0xFF000003)->status.visitedLast == 105 && r.Of(0xFF000003)->site.firstVisitHour == 101,
+		"ledger: a second touch keeps the first one's hour and moves the last touch");
+
+	// Fixed places, interiors, far markers, a plugin's own worldspace.
+	r.w.Marker(0x00005000, r.w.Cell(900));
+	r.w.Marker(0x00005001, r.w.Cell(901));
+	r.w.Marker(0x00005002, r.w.Cell(902))->b[0] = 0;
+	const_cast<std::uint8_t*>(game::At<const std::uint8_t*>(r.w.forms[0x00005002].get(), game::kRef_Cell))[game::kCell_Kind] = 1;
+	r.w.Add(0xFF000005, 7, 0.9, 1.0, 0xFF800005);
+	Form* const persistent = r.w.Cell(0, 0x400);  // the persistent cell of the placed site itself: its marker is far away
+	Galaxy::Point(persistent, game::kCell_Worldspace, r.w.forms[0xFF000005].get());
+	Galaxy::Point(persistent, game::kCell_Exterior, nullptr);
+	r.w.Marker(0xFF800005, persistent);
+	r.w.Marker(0x00005003, r.w.Cell(0, 0x400));  // of the surface: a city far away
+	r.Mark(0x00005000);
+	r.Mark(0x00005001, kTouch_Examined);
+	r.Mark(0x00005002);
+	r.Mark(0x00005003);
+	r.Mark(0xFF800005, kTouch_Examined);
+	r.Mark(0x00007777);  // no such form
+	r.Frame();
+	const auto fixed = std::find_if(r.state.sites.entries.begin(), r.state.sites.entries.end(), [](const Entry& e) { return e.site.identity == FixedIdentity("Starfield.esm", 0x5000); });
+	Check(r.state.sites.entries.size() == 6 && fixed != r.state.sites.entries.end() && fixed->site.kind == kKind_Fixed && fixed->site.instance == save::FormRef{} &&
+	          !(fixed->site.flags & kSite_Protected) && r.Of(0xFF000005) && (r.Of(0xFF000005)->site.flags & kSite_Examined) && Logged("without a use 1"),
+		"ledger: a marker outside any site is a fixed place when discovered, nothing when only scanned; one in an interior is nothing; a far marker in its site's persistent cell finds the site");
+	// Made without us: the engine's record gives planet and position, the identity is weak until the creation is known.
+	const Entry* const e = r.Of(0xFF000005);
+	const bool weak = (e->site.flags & kSite_Weak) && !(e->site.flags & kSite_NoPosition) && e->site.longitude == 0.9 && e->site.planet.local == kBodyForms + 7 && !e->site.layout.Any();
+	r.Create(0xFF000005, kLayout + 5);
+	r.Frame();
+	Check(weak && r.Of(0xFF000005)->site.flags == (kSite_Examined | kSite_Travel | kSite_Protected) &&
+	          r.Of(0xFF000005)->site.identity == GeneratedIdentity("Starfield.esm", 0x100007, "Starfield.esm", kLayout + 5, 0.9, 1.0) && r.state.sites.pending.size() == 1,
+		"ledger: a site made without us is weak, with the engine's planet and position; its creation, seen later, names it");
+}
+
+static void TestRemovalAndRevival()
+{
+	Run r;
+	r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001);
+	r.w.Add(0xFF000002, 7, 0.3, 0.4);
+	r.Create(0xFF000001);
+	r.Create(0xFF000002);
+	r.Mark(0xFF800001);
+	r.Frame();
+	const std::uint64_t identity = r.Of(0xFF000001)->site.identity;
+	const auto record = [&](std::uint32_t instance) {
+		static Form f;
+		SetLe(f.b + game::kSite_Position, r.w.sites[instance].longitude);
+		SetLe(f.b + game::kSite_Position + 8, r.w.sites[instance].latitude);
+		Galaxy::Point(&f, game::kSite_Form, r.w.forms[instance].get());
+		return reinterpret_cast<Ledger::Word>(&f);
+	};
+	static int calls = 0;
+	const auto yes = [](Ledger::Word w) -> Ledger::Word {
+		++calls;
+		std::memset(reinterpret_cast<std::uint8_t*>(w) + game::kSite_Form, 0, 8);  // as RemoveOne does
+		return 0xFFFFFFFFFFFFFF01;
+	};
+	const auto no = [](Ledger::Word) -> Ledger::Word { return 0xABCDEF00; };
+	const Ledger::Now precise{ false, r.stamp }, amnesty{ true, r.stamp };
+	calls = 0;
+	bool ok = g_ledger.GuardRemove(yes, record(0xFF000001), kRemoval_Count, precise) == 0 && g_ledger.GuardRemove(yes, record(0xFF000002), kRemoval_Count, amnesty) == 0 && calls == 0;
+	ok &= g_ledger.GuardTest([](Ledger::Word) -> Ledger::Word { return 0x101; }, 0, amnesty) == 0x101;  // null goes through
+	ok &= g_ledger.GuardRemove(no, record(0xFF000002), kRemoval_Old, precise) == 0xABCDEF00;
+	r.Frame();
+	ok &= r.state.sites.pending.size() == 1;
+	ok &= g_ledger.GuardRemove(yes, record(0xFF000002), kRemoval_Old, precise) == 0xFFFFFFFFFFFFFF01 && calls == 1;
+	r.w.Remove(0xFF000002);
+	r.Frame();
+	Check(ok && r.state.sites.pending.empty() && r.state.sites.entries.size() == 1,
+		"guards: a kept site and every site in amnesty: false without the original; else the original's whole result; a removal takes the PEND entry, a refused one does not");
+
+	// The quest route removes a kept site: gone, and back at the same place under another id.
+	g_ledger.WatchRemove(yes, record(0xFF000001), kRemoval_Quest, precise);
+	r.w.Remove(0xFF000001);
+	r.Frame();
+	const Entry& e = r.state.sites.entries[0];
+	const bool gone = (e.site.flags & kSite_Gone) && !(e.site.flags & kSite_Protected) && e.site.removedBy == kRemoval_Quest && !e.site.instance.Any() && !e.site.marker.Any() &&
+	                  g_ledger.Protected() == 0 && e.site.longitude == 0.1 && e.site.layout.local == kLayout + 1;
+	r.w.Add(0xFF000009, 7, 0.1, 0.2, 0xFF800009);
+	r.Create(0xFF000009, kLayout + 2);  // another layout on the same spot
+	r.Frame();
+	const bool other = (r.state.sites.entries[0].site.flags & kSite_Gone) && r.state.sites.entries.size() == 1;
+	r.Create(0xFF000009);
+	r.Frame();
+	const Entry* const back = r.Of(0xFF000009);
+	Check(gone && other && back && back->site.identity == identity && back->site.revivals == 1 && !(back->site.flags & kSite_Gone) && back->site.removedBy == 0 && !r.Goes(0xFF000009) &&
+	          (back->site.flags & kSite_Discovered) && r.state.sites.entries.size() == 1 && r.state.sites.pending.empty(),
+		"ledger: a removed site keeps its seed; the same layout at the same place revives it with its history, another layout there does not");
+	// An entry of an older load says nothing about this one.
+	const std::uint32_t old = r.stamp;
+	r.Load();
+	r.w.Add(0xFF000010, 7, 2, 2, 0xFF800010);
+	g_ledger.OnCreated({ 7, kLayout, 0xFF000010, 2, 2, old, 'B' });
+	g_ledger.OnMarker(0xFF800010, kTouch_Discovered, old);
+	g_ledger.WatchRemove(yes, record(0xFF000009), kRemoval_Quest, { false, old });
+	r.Frame();
+	Check(r.state.sites.entries.size() == 1 && r.state.sites.pending.empty() && r.Of(0xFF000009) && Logged("of an older load 3"), "ledger: creations, removals and marker events of an older load are dropped and counted");
+	// The engine gives a freed id to another site.
+	r.w.Add(0xFF000009, 8, 1.5, 1.5);
+	r.Create(0xFF000009, kLayout + 7);
+	r.Frame();
+	Check((r.state.sites.entries[0].site.flags & kSite_Gone) && r.state.sites.pending.size() == 1 && r.Goes(0xFF000009), "ledger: an id that comes back with another site does not keep that one");
+}
+
+static void TestReconcile()
+{
+	{
+		Run r;
+		r.Fill(200);
+		r.Mark(0xFF800003, kTouch_Examined);  // the save finds it in the queue
+		const std::size_t before = r.state.sites.entries.size();
+		r.hour = 110;
+		r.Load();
+		const bool waiting = !g_ledger.Settled() && r.state.sites.undrained.size() == 1 && !r.Goes(0xFF000100);
+		r.hour = 150;
+		r.Frame();
+		const bool twice = r.Of(0xFF000103)->site.examinedHour == 150 && r.Of(0xFF000103)->site.lastTouchHour == 150;  // still in the queue of this session: dropped by its stamp
+		Check(before == 200 && waiting && g_ledger.Settled() && Count(r, kSite_Gone) == 0 && Count(r, kSite_Protected) == 200 && g_ledger.Protected() == 200 && !twice &&
+		          r.Of(0xFF000103)->site.examinedHour == 110 && r.state.sites.undrained.empty() && r.Of(0xFF000100)->site.lastSeenHour == 150,
+			"reconcile: 200 sites through a file: all resolve, precise; a marker event the save found in the queue is replayed with its hour");
+		// Three of 200 are not there.
+		for (const std::uint32_t i : { 5u, 6u, 7u }) r.w.Remove(0xFF000100 + i);
+		r.Load();
+		r.Frame();
+		Check(g_ledger.Settled() && Count(r, kSite_Gone) == 3 && Logged("is missing: its seed stays") && r.trusted, "reconcile: 3 of 200 missing: marked gone, one line each, precise");
+		// One under another id.
+		r.w.Add(0xFF0F0000, r.w.sites[0xFF000110].body, r.w.sites[0xFF000110].longitude, r.w.sites[0xFF000110].latitude);
+		r.w.Remove(0xFF000110);
+		r.Load();
+		r.Frame();
+		Check(Count(r, kSite_Gone) == 3 && r.Of(0xFF0F0000) && !r.Of(0xFF000110) && !r.Goes(0xFF0F0000), "reconcile: a site whose id changed is found again by planet and position");
+		// Fifty.
+		for (std::uint32_t i = 100; i < 150; ++i) r.w.Remove(0xFF000100 + i);
+		r.Load();
+		r.Frame();
+		const bool loud = !g_ledger.Settled() && Count(r, kSite_Gone) == 3 && Count(r, kSite_Unverified) == 50 && Logged("LS !!!! 50 of 197 kept sites are not in this world") && !r.Goes(0xFF000101);
+		g_log.clear();
+		r.Frame(61000);
+		r.Frame(61000);
+		Check(loud && !g_ledger.Settled() && !Logged("LS !!!!"), "reconcile: 50 of 200 missing: nothing is marked, every site is kept for the session, one line");
+	}
+	{
+		// The minute's pass: a site that vanished without a guard, PEND of a deleted site.
+		Run r;
+		r.Fill(4);
+		r.w.Add(0xFF000900, 7, 3, 3);
+		r.Create(0xFF000900);
+		r.Frame();
+		const bool pending = r.state.sites.pending.size() == 1;
+		r.w.Remove(0xFF000900);
+		r.w.Remove(0xFF000101);
+		r.Frame(1000);
+		const bool still = r.state.sites.pending.size() == 1 && Count(r, kSite_Gone) == 0;
+		r.Frame(60000);
+		Check(pending && still && r.state.sites.pending.empty() && Count(r, kSite_Gone) == 1 && g_ledger.Settled(), "reconcile: once a minute what is no longer there leaves PEND and is marked gone");
+		// No site manager after a load: wait, in amnesty.
+		r.w.Remove(0xFF000102);
+		r.w.up = false;
+		r.Load();
+		r.Frame();
+		r.Frame();
+		const bool waits = !g_ledger.Settled() && Count(r, kSite_Gone) == 1;
+		r.w.up = true;
+		r.Frame();
+		Check(waits && g_ledger.Settled() && Count(r, kSite_Gone) == 2, "reconcile: without the site manager it waits, in amnesty, and goes on when it is there");
+	}
+}
+
+static void TestBackfill()
+{
+	const auto owe = [](Run& r) {
+		r.state.backfillOwed = true;
+		r.trusted = false;
+	};
+	{
+		Run r;
+		owe(r);
+		r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001, 0x23);          // discovered
+		r.w.Add(0xFF000002, 9, 0.3, 0.4, 0xFF800002, 1).scanned = true;  // examined
+		r.w.Add(0xFF000003, 9, 0.5, 0.6, 0xFF800003, 1);             // neither
+		r.w.Add(0xFF000004, 9, 0.7, 0.8);                            // no marker
+		r.w.Add(0xFF000005, 9, 0.9, 0.9);
+		SetLe<std::uint64_t>(r.w.forms[0xFF000005]->b + game::kWorld_Location, 0);  // no location
+		r.w.Add(0xFF000006, 7, 0.1, 0.9, 0xFF800006, 0x20).requested = true;
+		r.w.markerTypeUp = false;
+		r.Frame();
+		const bool waits = r.state.backfillOwed && !Logged("LS backfill");
+		r.w.markerTypeUp = true;
+		r.Frame();
+		const Entry* const a = r.Of(0xFF000001);
+		const Entry* const b = r.Of(0xFF000002);
+		const Entry* const q = r.Of(0xFF000006);
+		Check(waits && Logged("LS backfill records=6 discovered=2 examined=1 no_marker=2 unresolved=0: done") && !r.state.backfillOwed && r.trusted && g_ledger.Settled() &&
+		          r.state.sites.entries.size() == 3 && a && a->site.flags == (kSite_Discovered | kSite_Travel | kSite_Protected | kSite_Weak) && a->site.discoveredHour == 0 &&
+		          a->site.marker.local == 0xFF800001 && b && (b->site.flags & kSite_Examined) && b->site.planet.local == kBodyForms + 9 && b->site.latitude == 0.4 && q &&
+		          q->site.kind == kKind_Quest && r.Goes(0xFF000004) && !r.Goes(0xFF000002) && !r.w.badLock,
+			"backfill: two bodies, three tiles, empty slots: discovered and examined sites enter, sites without a marker or a location do not block, the flag is cleared");
+	}
+	{
+		Run r;
+		owe(r);
+		r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001, 0x20);
+		r.w.Add(0xFF000002, 7, 0.3, 0.4, 0xFF800002, 0x20);
+		r.w.forms.erase(0xFF800002);  // named by the location, not there
+		bool owed = true;
+		for (int file = 0; file < 3; ++file) {
+			r.Frame();
+			r.Frame();
+			owed &= r.state.backfillOwed && !r.trusted && g_ledger.Protected() == 2 && r.Of(0xFF000001) && !r.Of(0xFF000002) && Logged("unresolved=1: still owed") &&
+			        std::count_if(g_log.begin(), g_log.end(), [](const std::string& l) { return l.find("LS backfill") == 0; }) == 1;
+			g_log.clear();
+			r.Load();
+			owed &= r.state.backfillOwed;
+		}
+		r.w.Marker(0xFF800002, r.w.Cell(r.w.sites[0xFF000002].cell), 0x20);
+		r.Frame();
+		Check(owed && !r.state.backfillOwed && r.trusted && r.Of(0xFF000002) && g_ledger.Settled(),
+			"backfill: a marker that does not resolve keeps the flag over three files and its site; the next load's walk that finds it clears both");
+	}
+	{
+		// The older base after a lost file: what it knows and the world does not is no loss of ids.
+		Run r;
+		r.Fill(200);
+		for (std::uint32_t i = 100; i < 150; ++i) r.w.Remove(0xFF000100 + i);
+		r.Load();
+		owe(r);
+		r.Frame();
+		const std::uint32_t gone = Count(r, kSite_Gone), unverified = Count(r, kSite_Unverified);
+		char what[200];
+		std::snprintf(what, sizeof(what), "backfill: an older base with 50 of 200 not in the world: the walk ends, the rule of 6.4 judges the rest (gone %u, unverified %u, amnesty)", gone, unverified);
+		Check(!r.state.backfillOwed && gone == 0 && unverified == 50 && !g_ledger.Settled(), what);
+	}
+}
+
+static void TestLimit()
+{
+	Run r;
+	r.Fill(2000);
+	const bool full = r.state.sites.entries.size() == 2000 && r.state.sites.tombs.empty();
+	// The three oldest: refused by CanRemove, under the player's feet, a quest's; the fourth may go.
+	for (std::uint32_t i = 0; i < 2000; ++i) r.Of(0xFF000100 + i)->site.lastTouchHour = 1000 + i;
+	r.w.refused = { 0xFF000100 };
+	r.w.Stand(0xFF000101);
+	r.hour = 1001;
+	r.Frame(1000);
+	r.Of(0xFF000102)->site.kind = kKind_Quest;
+	const std::uint64_t fourth = r.Of(0xFF000103)->site.identity;
+	r.hour = 5000;
+	r.w.asked = 0;
+	r.w.Add(0xFF00F000, 7, 3, 3, 0xFF80F000);
+	r.w.Marker(0x5000, r.w.Cell(9999));  // a fixed place does not count
+	r.Create(0xFF00F000);
+	r.Mark(0xFF80F000);
+	r.Mark(0x5000);
+	r.Frame();
+	const SiteData& d = r.state.sites;
+	Check(full && d.entries.size() == 2001 && r.Of(0xFF00F000) && !r.Of(0xFF000103) && r.Of(0xFF000100) && r.Of(0xFF000101) && r.Of(0xFF000102) && d.tombs.size() == 1 &&
+	          d.tombs[0].identity == fourth && d.tombs[0].reason == kRemoval_Limit && d.tombs[0].hour == 5000 && r.Goes(0xFF000103) && !r.Goes(0xFF000100) && r.w.asked == 2 &&
+	          (r.Of(0xFF000100)->site.flags & kSite_Pinned) && g_ledger.Protected() == 2000 && !r.w.badLock,
+		"limit: site 2,001 pushes out the oldest that may go; one CanRemove refuses, the player's and a quest's stay; a fixed place does not count");
+	// Found again: the same identity, its history starts anew.
+	r.Mark(0xFF800003);
+	r.Frame();
+	const auto again = std::find_if(d.entries.begin(), d.entries.end(), [&](const Entry& e) { return e.site.longitude == 0.003 && e.site.latitude == -0.0015; });
+	Check(again != d.entries.end() && again->site.discoveredHour == 5000 && d.entries.size() == 2001 && d.tombs.size() == 2, "limit: a site that left and is found again enters again, its history new");
+	// Nothing may go: the ledger grows, and says so once.
+	for (Entry& e : r.state.sites.entries) if (e.site.kind != kKind_Fixed) e.site.kind = kKind_Quest;
+	r.w.Add(0xFF00F001, 7, 3, 4, 0xFF80F001).requested = true;
+	r.Mark(0xFF80F001);
+	r.Frame();
+	r.Frame(61000);
+	Check(d.entries.size() == 2002 && std::count_if(g_log.begin(), g_log.end(), [](const std::string& l) { return l.find("the ledger grows") != std::string::npos; }) == 1,
+		"limit: with every site pinned the ledger grows past it, one line");
+	Run s;
+	SetLe<std::uint32_t>(s.w.setting + game::kSetting_Value, 250);
+	s.Fill(3);
+	Check(game::Load32(s.w.setting + game::kSetting_Value) == 250 && Logged("LS !!!! uPlanetContentMaxSavedOverlays is 250"), "limit: a count limit that is not vanilla's is left alone");
+}
+
+static void TestTombs()
+{
+	Run r;
+	for (std::uint32_t i = 0; i < limits::kKeepTombs; ++i) r.state.sites.tombs.push_back({ i + 1, 1, kRemoval_Limit, 0 });
+	r.Fill(2010, 0xFF100000);
+	Check(r.state.sites.entries.size() == 2000 && r.state.sites.tombs.size() == limits::kKeepTombs && r.state.sites.tombs[0].identity == 11, "limit: of those that left the newest 4,096 are kept");
+}
+
+// The session with its ledger: modes over loads, files without the ledger's sections, a load that fails or begins in between.
+static void TestWithSession()
+{
+	Galaxy  w;
+	Engine e = w.Pointers();
+	g_ledger.Start(&e);
+	Campaigns c(&g_ledger);
+	const auto frame = [&] {
+		w.Build();
+		c.Frame();
+	};
+	const auto touch = [&](std::uint32_t i) {
+		w.Add(0xFF000000 + i, 7, 0.1 * i, 0.2, 0xFF800000 + i, 0x20);
+		g_ledger.OnCreated({ 7, kLayout, 0xFF000000 + i, 0.1 * i, 0.2, c.s.LoadsStarted(), 'B' });
+		g_ledger.OnMarker(0xFF800000 + i, kTouch_Discovered, c.s.LoadsStarted());
+	};
+	frame();
+	const bool fresh = c.Precise();
+	touch(1);
+	const auto inQueue = c.Save();  // not in step with a frame: the event is in the queue
+	const auto queued = c.File(c.Folder(), c.Name(inQueue));
+	frame();
+	touch(2);
+	frame();
+	const auto s2 = c.Save();
+	const auto f2 = c.File(c.Folder(), c.Name(s2));
+	Check(fresh && queued.state.sites.entries.empty() && queued.state.sites.undrained.size() == 1 && queued.state.sites.undrained[0].reference.local == 0xFF800001 &&
+	          f2.state.sites.entries.size() == 2 && f2.state.sites.undrained.empty(),
+		"session with sites: a save writes the ledger, and the marker events still waiting into UNDR");
+
+	// A file of stage W3: no section SITE.
+	Bytes& bytes = c.files.folders[0][c.Folder()][c.Name(s2)].bytes;
+	const Bytes whole = bytes;
+	{
+		save::Loaded l = f2;
+		// Written again without the five sections: their tags become unknown ones without the carry flag.
+		for (std::size_t at = save::kHeaderSize; at < bytes.size();) {
+			const std::uint32_t length = save::GetLe<std::uint32_t>(bytes.data() + at + 16);
+			for (const char* tag : { "SITE", "SITS", "PEND", "UNDR", "TOMB" }) {
+				if (std::memcmp(bytes.data() + at, tag, 4) == 0) bytes[at] = 'x';
+			}
+			const std::size_t size = save::kSectionHeaderSize + length;
+			SetLe(bytes.data() + at + size, save::Crc32(bytes.data() + at, size));
+			at += size + 4;
+		}
+	}
+	g_log.clear();
+	w.Build();
+	c.Load(s2, true, false);
+	const bool open = !c.Precise();
+	frame();
+	const auto after = c.s.Copy();
+	Check(open && Logged("is from before the site ledger") && Logged("LS backfill records=2 discovered=2") && c.Precise() && after.sites.entries.size() == 2 && !after.backfillOwed,
+		"session with sites: a file from before the ledger is never precise with an empty one: it owes the backfill, which finds the sites");
+	bytes = whole;
+
+	// A failed load: amnesty until the ledger was held against the world again; the sites stay.
+	c.Load(s2);
+	const bool good = c.Precise();
+	c.s.PreLoad();
+	const bool during = !c.Precise();
+	c.s.EndFailedLoad();
+	const bool afterEnd = !c.Precise() || !c.s.InStep();
+	w.up = false;
+	w.Remove(0xFF000001);
+	g_log.clear();
+	frame();
+	const bool held = !c.Precise() && Logged("why=failed load") && Logged("mode=amnesty");
+	w.up = true;
+	frame();
+	Check(good && during && afterEnd && held && c.Precise() && c.s.Copy().sites.entries.size() == 2 && Logged("LS mode=precise"),
+		"session with sites: a failed load goes back to precise only after the ledger was resolved again");
+
+	// The global clock is not there: whether the DLL was away is not known.
+	c.s.PreLoad();
+	g_globals.Set(s2);
+	c.s.LoadDone();
+	w.Build();
+	c.s.Frame(Clock{});
+	const bool unknown = !c.Precise();
+	frame();
+	Check(unknown && c.Precise(), "session with sites: precise only once the save's clock was compared with its file's");
+}
+
+void TestSites()
+{
+	TestProtectedSet();
+	TestIdentity();
+	TestTouches();
+	TestRemovalAndRevival();
+	TestReconcile();
+	TestBackfill();
+	TestLimit();
+	TestTombs();
+	TestWithSession();
+	// The marker's flag stores the backfill rests on (12.1 item 2); witnesses only, the DLL does not ask for them.
+	const auto is = [](std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); };
+	Check(is(0x208046B, { 0x83, 0x48, 0x18, 0x20 }) && is(0x206AAE8, { 0x8B, 0x40, 0x18, 0xD1, 0xE8, 0x24, 0x01 }) && is(0x2076408, { 0x0F, 0xB6, 0x40, 0x18, 0x24, 0x01 }),
+		"exe: SetMarkerDiscovered stores bit 5 of the flags at +0x18; travel is bit 1, visible bit 0");
+}

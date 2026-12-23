@@ -25,7 +25,7 @@ namespace ls::save
 		const std::lock_guard hold(lock_);
 		started_ = ended_ = good_ = 0;
 		force_ = false;
-		mode_ = Mode::Amnesty;
+		preciseFor_ = 0;
 		out_ = outside;
 		have_ = trusted_ = newer_ = startClock_ = loadedClock_ = false;
 		ids_ = Ids{};
@@ -42,7 +42,7 @@ namespace ls::save
 
 	void Session::PreLoad()
 	{
-		mode_.store(Mode::Amnesty, std::memory_order_release);
+		preciseFor_.store(0, std::memory_order_release);
 		if (LoadOpen()) {  // one load at a time, by reading: the last one was left between its reader and its after-load work
 			ended_.store(started_.load(std::memory_order_acquire), std::memory_order_release);
 		}
@@ -136,6 +136,9 @@ namespace ls::save
 			m.pluginVersion = out_.pluginVersion;
 			m.utcMs = out_.utcMs();
 			m.options = options_;
+			if (out_.ledger) {
+				out_.ledger->CopyQueue(stamp_, HourOf(m.days), state_.plugins, m.queued);
+			}
 			bytes = save::Write(state_, m);
 			r.campaign = FolderName(state_.campaign);
 		}
@@ -160,19 +163,36 @@ namespace ls::save
 
 	void Session::Frame(const Clock& clock)
 	{
+		bool reconciled = false;
+		{
+			const std::lock_guard hold(lock_);
+			if (LoadOpen() || !cells.Ready()) {
+				return;
+			}
+			const std::uint32_t ended = ended_.load(std::memory_order_acquire);
+			const Ids           now = cells.Read();
+			if (LoadOpen() || ended != ended_.load(std::memory_order_acquire)) {
+				return;  // a load has begun since: its zeros are no new campaign
+			}
+			if (!have_ || now != ids_ || stamp_ != ended || force_.load(std::memory_order_acquire)) {
+				preciseFor_.store(0, std::memory_order_release);  // until the ledger was held against this world, whatever kind of load it was
+				Reconcile(now, ended);
+				reconciled = true;
+				if (out_.ledger) {
+					out_.ledger->Renew();
+				}
+			}
+			StepClock(clock);
+		}
+		if (out_.ledger) {
+			sites::Ledger::Book book{ lock_, state_, trusted_, stamp_, state_.world.tickHour, out_.utcMs(), out_.micros() / 1000, &started_ };
+			out_.ledger->Frame(book);  // takes the state lock for each change
+		}
 		const std::lock_guard hold(lock_);
-		if (LoadOpen() || !cells.Ready()) {
-			return;
-		}
-		const std::uint32_t ended = ended_.load(std::memory_order_acquire);
-		const Ids           now = cells.Read();
-		if (!have_ || now != ids_ || stamp_ != ended || force_.load(std::memory_order_acquire)) {
-			Reconcile(now, ended, clock);
-		}
-		StepClock(clock);
+		Settle(reconciled, clock);
 	}
 
-	void Session::Reconcile(const Ids& now, std::uint32_t ended, const Clock& clock)
+	void Session::Reconcile(const Ids& now, std::uint32_t ended)
 	{
 		const std::uint32_t good = good_.load(std::memory_order_acquire);
 		const bool          loaded = good != goodSeen_;  // a load ended well since the last reconcile
@@ -192,12 +212,23 @@ namespace ls::save
 		stamp_ = ended;
 		force_.store(false, std::memory_order_release);
 		have_ = true;
-		Settle();
-		log::Line("LS reconciled campaign=%s seq=%u key=%06X mode=%s backfill=%u absent=%u loads=%u clock=%s", FolderName(state_.campaign).c_str(), ids_.seq, ids_.key,
-			CurrentMode() == Mode::Precise ? "precise" : "amnesty", state_.backfillOwed ? 1u : 0u, state_.dllAbsent ? 1u : 0u, ended, clock.have ? "there" : "none");
 	}
 
-	void Session::Settle() { mode_.store(trusted_ && !newer_ && !state_.backfillOwed ? Mode::Precise : Mode::Amnesty, std::memory_order_release); }
+	void Session::Settle(bool reconciled, const Clock& clock)
+	{
+		// fileDays_: the save's clock was not there yet, so whether the DLL was away is not known.
+		const bool precise = trusted_ && !newer_ && !state_.backfillOwed && !fileDays_ && (!out_.ledger || out_.ledger->Settled());
+		const std::uint32_t value = precise ? stamp_ + 1 : 0;
+		const bool changed = preciseFor_.exchange(value, std::memory_order_acq_rel) != value;
+		if (!reconciled) {
+			if (changed) {
+				log::Line("LS mode=%s backfill=%u", precise ? "precise" : "amnesty", state_.backfillOwed ? 1u : 0u);
+			}
+			return;
+		}
+		log::Line("LS reconciled campaign=%s seq=%u key=%06X mode=%s backfill=%u absent=%u loads=%u clock=%s", FolderName(state_.campaign).c_str(), ids_.seq, ids_.key,
+			precise ? "precise" : "amnesty", state_.backfillOwed ? 1u : 0u, state_.dllAbsent ? 1u : 0u, stamp_, clock.have ? "there" : "none");
+	}
 
 	void Session::Fresh(const Campaign& campaign)
 	{
@@ -289,6 +320,9 @@ namespace ls::save
 			if (trash) {
 				log::Line("LS %s taken back from trash%s", name.c_str(), out_.files->Move(folder, name, false) ? "" : " (it could not be moved)");
 			}
+			if (loaded.noLedger) {
+				log::Line("LS %s is from before the site ledger: the sites the game knows are entered before any may go", name.c_str());
+			}
 			state_ = std::move(loaded.state);
 			startClock_ = false;
 			fileDays_ = loaded.days;
@@ -302,14 +336,25 @@ namespace ls::save
 
 	void Session::TakeBase(const Ids& ids, const std::string& folder)
 	{
-		std::vector<FileInfo> files = out_.files->List(folder, false);
-		std::erase_if(files, [&](const FileInfo& f) { return f.seq > ids.seq; });
-		std::sort(files.begin(), files.end(), [](const FileInfo& a, const FileInfo& b) { return a.seq != b.seq ? a.seq > b.seq : a.modifiedMs > b.modifiedMs; });
-		for (const FileInfo& f : files) {
+		// The nearest older file may have been moved to trash\ by the retention.
+		struct Base : FileInfo
+		{
+			bool trash = false;
+		};
+		std::vector<Base> files;
+		for (const bool trash : { false, true }) {
+			for (const FileInfo& f : out_.files->List(folder, trash)) {
+				if (f.seq <= ids.seq) {
+					files.push_back({ f, trash });
+				}
+			}
+		}
+		std::stable_sort(files.begin(), files.end(), [](const Base& a, const Base& b) { return a.seq != b.seq ? a.seq > b.seq : a.modifiedMs > b.modifiedMs; });
+		for (const Base& f : files) {
 			std::vector<std::uint8_t> bytes;
 			Loaded                    loaded;
 			const char*               why = "";
-			if (out_.files->Read(folder, f.name, false, bytes) != FileRead::Ok) {
+			if (out_.files->Read(folder, f.name, f.trash, bytes) != FileRead::Ok) {
 				continue;
 			}
 			const Verdict verdict = save::Read(bytes.data(), bytes.size(), loaded, why);
@@ -318,14 +363,14 @@ namespace ls::save
 				return;
 			}
 			if (verdict == Verdict::Bad || loaded.state.campaign != BytesOf(ids)) {
-				log::Line("LS !!!! %s is not a good file: %s%s", f.name.c_str(), verdict == Verdict::Bad ? why : "it is of another campaign",
-					out_.files->MarkBad(folder, f.name) ? "; kept as .bad" : "");
+				log::Line("LS !!!! %s%s is not a good file: %s%s", f.trash ? "trash: " : "", f.name.c_str(), verdict == Verdict::Bad ? why : "it is of another campaign",
+					!f.trash && out_.files->MarkBad(folder, f.name) ? "; kept as .bad" : "");
 				continue;
 			}
 			state_ = std::move(loaded.state);
 			startClock_ = false;
 			fileDays_.reset();
-			log::Line("LS !!!! this save has no file: %s of the same campaign is the base, not verified", f.name.c_str());
+			log::Line("LS !!!! this save has no file: %s%s of the same campaign is the base, not verified", f.trash ? "trash: " : "", f.name.c_str());
 			return;
 		}
 		Fresh(BytesOf(ids));
@@ -339,9 +384,10 @@ namespace ls::save
 		}
 		if (fileDays_) {
 			const double ahead = static_cast<double>(clock.days) - static_cast<double>(*fileDays_);
+			// The line tells whether the 15 minutes are a good number: what a load moves the clock by.
+			log::Line("LS the save's clock is %.2f game minutes ahead of its file's (played without this plugin: above %.0f)", ahead * 24 * 60, limits::kDllAbsentDays * 24 * 60);
 			if (ahead > limits::kDllAbsentDays) {
 				state_.dllAbsent = state_.backfillOwed = true;
-				Settle();
 				log::Line("LS the save is %.2f hours ahead of its file: played without this plugin; mode=amnesty backfill=1", ahead * 24);
 			}
 			fileDays_.reset();

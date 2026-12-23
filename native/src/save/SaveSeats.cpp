@@ -105,7 +105,7 @@ namespace ls::save
 		}
 	}
 
-	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, const char*& why)
+	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, const char*& why)
 	{
 		Session::Outside outside;
 		outside.files = &g_files;
@@ -114,6 +114,7 @@ namespace ls::save
 		outside.micros = &Micros;
 		outside.gameVersion = kGameVersionPacked;
 		outside.pluginVersion = kPluginVersion;
+		outside.ledger = ledger;
 		g_session.Start(outside);
 		g_events.Reset();
 		g_dropsLogged = 0;
@@ -206,6 +207,7 @@ namespace ls::save
 
 	// ---------------------------------------------------------------- the frame job
 
+	bool          Amnesty() { return g_session.CurrentMode() == Mode::Amnesty; }
 	bool          LoadOpen() { return g_session.LoadOpen(); }
 	std::uint32_t LoadsStarted() { return g_session.LoadsStarted(); }
 	void          SetOptions(std::string text) { g_session.SetOptions(std::move(text)); }

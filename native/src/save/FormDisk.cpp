@@ -26,6 +26,32 @@ namespace ls::save
 		return FormFault::Ok;
 	}
 
+	void* FileOfIdRead(void* filesByKind, std::uint32_t id)
+	{
+		const auto pick = [&](std::size_t count, std::size_t array, std::uint32_t index) -> void* {
+			return index < game::At<std::uint32_t>(filesByKind, count) ? game::At<void* const*>(filesByKind, array)[index] : nullptr;
+		};
+		const std::uint32_t top = id >> 24;
+		if (top == 0xFE) {
+			return pick(0x10, 0x18, id >> 12 & 0xFFF);
+		}
+		if (top == 0xFD) {
+			return pick(0x20, 0x28, id >> 16 & 0xFF);
+		}
+		// The update files (flag 0x200) that follow the first file have no index of their own (0x5B62E9 to 0x5B6324).
+		const std::uint32_t count = game::At<std::uint32_t>(filesByKind, 0);
+		std::uint32_t       index = top;
+		for (std::uint32_t i = 0; top != 0 && i < count; ++i) {
+			const void* const file = game::At<void* const*>(filesByKind, 8)[i];
+			if (file && (game::At<std::uint32_t>(file, game::kFile_Flags) & kFile_Update)) {
+				++index;
+			} else if (file && i != 0) {
+				break;
+			}
+		}
+		return pick(0, 8, index);
+	}
+
 	FormFault FromDisk(const FormEngine& engine, const FormRef& ref, const PlugTable& plugins, std::uint32_t& id, void*& form)
 	{
 		id = 0;

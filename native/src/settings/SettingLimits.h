@@ -66,6 +66,16 @@ namespace ls::limits
 	// moves between the load and the first frame, and what a float of days can hold.
 	inline constexpr double kDllAbsentDays = 15.0 / (24 * 60);
 
+	// The site ledger (PLAN-STARTER.md 6.4, 6.5): the generated and quest sites touched most recently; never below 1,000.
+	inline constexpr std::uint32_t kKeepSites = 2000;
+	static_assert(kKeepSites >= 1000);
+	inline constexpr std::uint32_t kKeepTombs = 4096;  // the newest that left at the limit
+	// Kept sites that do not resolve after a load of a good file: up to the larger of the two, each is marked gone; more, and
+	// nothing is marked and every site is kept.
+	inline constexpr std::uint32_t kMissingSites = 3, kMissingPercent = 2;
+	inline constexpr std::uint32_t kVanillaSavedOverlays = 100;  // uPlanetContentMaxSavedOverlays (0x4EA54)
+	inline constexpr std::uint32_t kKeepEveryOverlay = 1000000;  // that setting and uLandingKeepBufferSize without the guards (5.6)
+
 	// A store that has to be made again this often within kFightWindowMs means another writer: logged once per target.
 	inline constexpr std::uint32_t kFightRewrites = 5;
 	inline constexpr std::uint64_t kFightWindowMs = 60000;

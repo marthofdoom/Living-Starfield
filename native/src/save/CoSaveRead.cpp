@@ -83,10 +83,44 @@ namespace ls::save
 		return ReadSectionsV1(sections, loaded, why) ? Verdict::Good : Verdict::Bad;
 	}
 
+	namespace
+	{
+		template <class Add>
+		void DumpSites(const sites::SiteData& d, Add&& add)
+		{
+			const auto id = [](std::uint64_t v) { return static_cast<unsigned long long>(v); };
+			add("SITE count=%zu", d.entries.size());
+			for (const sites::Entry& e : d.entries) {
+				const sites::Site&   s = e.site;
+				const sites::Status& t = e.status;
+				add("  %016llX kind=%u by=%u flags=%u lon=%.17g lat=%.17g", id(s.identity), unsigned{ s.kind }, unsigned{ s.removedBy }, unsigned{ s.flags }, s.longitude,
+					s.latitude);
+				add("    planet=%04X:%06X layout=%04X:%06X location=%04X:%06X marker=%04X:%06X instance=%04X:%06X", unsigned{ s.planet.plugin }, s.planet.local,
+					unsigned{ s.layout.plugin }, s.layout.local, unsigned{ s.location.plugin }, s.location.local, unsigned{ s.marker.plugin }, s.marker.local,
+					unsigned{ s.instance.plugin }, s.instance.local);
+				add("    hours=%u/%u/%u/%u/%u utc=%llu type=%u category=%u revivals=%u", s.discoveredHour, s.examinedHour, s.firstVisitHour, s.lastTouchHour, s.lastSeenHour,
+					id(s.discoveredUtc), unsigned{ s.markerType }, unsigned{ s.markerCategory }, unsigned{ s.revivals });
+				add("    holder=%u/%u/%u changes=%u since=%u due=%u condition=%u force=%u boss=%u weight=%u visited=%u", unsigned{ t.holder }, unsigned{ t.builder },
+					unsigned{ t.prevHolder }, unsigned{ t.holderChanges }, t.holderSince, t.cleanupDue, unsigned{ t.condition }, unsigned{ t.force }, unsigned{ t.boss },
+					unsigned{ t.weight }, t.visitedLast);
+			}
+			for (const sites::Pending& p : d.pending) {
+				add("PEND instance=%04X:%08X planet=%04X:%06X layout=%04X:%06X lon=%.17g lat=%.17g hour=%u route=%c", unsigned{ p.instance.plugin }, p.instance.local,
+					unsigned{ p.planet.plugin }, p.planet.local, unsigned{ p.layout.plugin }, p.layout.local, p.longitude, p.latitude, p.hour, p.route);
+			}
+			for (const sites::Queued& q : d.undrained) {
+				add("UNDR ref=%04X:%08X touch=%u hour=%u", unsigned{ q.reference.plugin }, q.reference.local, unsigned{ q.touch }, q.hour);
+			}
+			for (const sites::Tomb& t : d.tombs) {
+				add("TOMB %016llX hour=%u reason=%u flags=%u", id(t.identity), t.hour, unsigned{ t.reason }, unsigned{ t.flags });
+			}
+		}
+	}
+
 	std::string Dump(const Loaded& l)
 	{
 		std::string out;
-		char        line[200];
+		char        line[320];
 		const auto  add = [&](const char* format, auto... values) {
 			std::snprintf(line, sizeof(line), format, values...);
 			out += line;
@@ -109,6 +143,11 @@ namespace ls::save
 		add("WRLD tick=%u start=%u sim=%u runin=%u seed=%016llX random=%016llX/%016llX pace=%g/%g/%g", w.tickHour, w.startHour, unsigned{ w.simVersion },
 			unsigned{ w.runInDone }, static_cast<unsigned long long>(w.seed), static_cast<unsigned long long>(w.random[0]),
 			static_cast<unsigned long long>(w.random[1]), static_cast<double>(w.pace[0]), static_cast<double>(w.pace[1]), static_cast<double>(w.pace[2]));
+		if (l.noLedger) {
+			add("no SITE, backfill owed=%u", l.state.backfillOwed ? 1u : 0u);
+		} else {
+			DumpSites(l.state.sites, add);
+		}
 		out += "OPTS " + l.options + '\n';
 		add("dropped=%u", l.dropped);
 		for (const Carried& c : l.state.carried) {

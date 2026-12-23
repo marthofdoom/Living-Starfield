@@ -17,3 +17,4 @@ bool                            Logged(const char* part);
 
 void TestSeatGroups();                                     // HostTestSeats.cpp
 void TestSave(const std::string& goldenFolder, bool write);  // HostTestSave.cpp
+void TestSites();                                          // HostTestSites.cpp

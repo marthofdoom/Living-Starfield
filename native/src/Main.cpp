@@ -1,11 +1,12 @@
 // Living Starfield: the settings for site density and site chances (Docs/PLAN-DENSITY-CHANCES.md, stages D and R), and the
-// per-save file of the campaign (Docs/PLAN-STARTER.md, stage W3).
+// per-save file of the campaign (Docs/PLAN-STARTER.md, stage W3) with the site ledger and protection (stage W4).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
 // verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 13 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
-// permanent SFSE task. In this stage (W3) the seats of group S-save write a file at every save and count the loads
-// (save/SaveSeats.h); the thunks of the other groups only call their originals.
+// permanent SFSE task. The seats of group S-save write a file at every save and count the loads (save/SaveSeats.h); those
+// of S-sites keep the engine from deleting a site the player has touched; those of S-create and two event sinks tell the
+// ledger what there is and what was touched (sites/).
 //
 // The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
 // engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset on a worker. It
@@ -27,6 +28,7 @@
 #include "Options.h"
 #include "SaveSeats.h"
 #include "Seats.h"
+#include "SiteSeats.h"
 #include "Thunks.h"
 #include "Version.h"
 #ifdef LS_DEV_DENSITYTEST
@@ -169,6 +171,7 @@ namespace
 		}
 		if (g_resetSeen) {
 			g_resetSeen = false;
+			g_lastRunMs = GetTickCount64();  // the pause was the reset's: no gap for the load watch
 			log::Line("LS a game reset has ended");
 		}
 		++g_runs;
@@ -296,13 +299,22 @@ namespace
 			return;
 		}
 		const char* why = "";
-		if (!save::Start(Base(), options::g_engine.lookupForm, index, why)) {
+		// The seat groups print their own rows; here only whether the ledger can be used when its guards are not installed.
+		const bool ledger = VerifySet(kSitesSet, g_state.library, g_state.library_image, [](bool, const char*) {}) &&
+		                    VerifySet(kSaveSet, g_state.library, g_state.library_image, [](bool, const char*) {});
+		const bool count = VerifySet(kCountSet, g_state.library, g_state.library_image, [](bool ok, const char* line) {
+			if (!ok) {
+				log::Line("LS !!!! the engine's count limits stay as they are: %s", seats::WithoutRefused(line));
+			}
+		});
+		if (!save::Start(Base(), options::g_engine.lookupForm, index, sites::Start(Base(), dataHandler, ledger, count), why)) {
 			seats::Refuse(seats::kGroup_Save, (std::string("the global ") + why + " of " + kEsmName + " is not there").c_str());
 		}
 		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
 		if (seats::Installed(seats::kGroup_Save)) {
 			save::Open();
 		}
+		sites::Open(seats::Installed(seats::kGroup_Sites), seats::Installed(seats::kGroup_Save));
 		SetNoticeRoute();
 		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST

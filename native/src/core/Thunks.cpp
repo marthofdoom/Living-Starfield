@@ -5,6 +5,7 @@
 #include "Log.h"
 #include "Ring.h"
 #include "SaveSeats.h"
+#include "SiteSeats.h"
 
 #include <Windows.h>
 
@@ -31,7 +32,7 @@ namespace ls::seats
 		Word                    g_original[kSeatCount];
 		std::atomic<bool>       g_live[kGroupCount];
 		std::atomic<bool>       g_observe{ false };
-		std::atomic<CreateFn>   g_created{ nullptr };
+		std::atomic<CreateFn>   g_created[kConsumerCount];
 		Ring<SeatEvent, 4096>   g_events;
 		std::uint64_t           g_dropsLogged = 0;
 
@@ -113,6 +114,33 @@ namespace ls::seats
 			return save::FinishedLoad(reinterpret_cast<Word (*)(Word, Word)>(g_original[kLD1]), &save::OnLoadDone, manager, flag);
 		}
 
+		// Groups S-sites (RemoveOne, CanRemove).
+		constexpr sites::Removal RouteOf(SeatIndex seat)
+		{
+			switch (seat) {
+			case kP1: return sites::kRemoval_Count;
+			case kP2: return sites::kRemoval_Unload;
+			case kP3: return sites::kRemoval_NeverVisited;
+			case kP4: return sites::kRemoval_Old;
+			default: return sites::kRemoval_Quest;
+			}
+		}
+		template <SeatIndex Seat>
+		Word SiteThunk(Word argument)
+		{
+			if (!Live<Seat>() || g_observe.load(std::memory_order_relaxed)) {
+				return PassThunk<Seat>(argument);
+			}
+			const auto original = reinterpret_cast<Word (*)(Word)>(g_original[Seat]);
+			if constexpr (TakesForm(Seat)) {
+				return sites::OnTest(original, argument);
+			} else if constexpr (Seat == kP7) {
+				return sites::OnQuestRemove(original, argument);
+			} else {
+				return sites::OnRemove(original, argument, RouteOf(Seat));
+			}
+		}
+
 		// CreateSite, 11 pointer-sized arguments (it reads its 5th to 11th from the stack and no float register at entry:
 		// 0x18AB8D0 to 0x18AB8FC). ecx body id, r8 source worldspace, r9 16 bytes.
 		template <SeatIndex Seat, char Route>
@@ -120,8 +148,13 @@ namespace ls::seats
 		{
 			const auto original = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word, Word, Word, Word, Word, Word)>(g_original[Seat]);
 			const bool     live = Live<Seat>();
-			const CreateFn created = live ? g_created.load(std::memory_order_acquire) : nullptr;
 			const bool     observe = live && g_observe.load(std::memory_order_relaxed);
+			CreateFn       created[kConsumerCount] = {};
+			bool           any = false;
+			for (std::uint32_t i = 0; live && i < kConsumerCount; ++i) {
+				created[i] = g_created[i].load(std::memory_order_acquire);
+				any = any || created[i];
+			}
 			SeatEvent      seen;
 			if (observe) {
 				seen = Seen(Seat, a1);
@@ -133,7 +166,7 @@ namespace ls::seats
 				}
 				return result;
 			};
-			if (!created) {
+			if (!any) {
 				return note(original(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
 			}
 			SiteCreated e;
@@ -155,7 +188,11 @@ namespace ls::seats
 			} else {
 				e.resultKind = result ? 1 : 0;
 			}
-			created(e);
+			for (const CreateFn each : created) {
+				if (each) {
+					each(e);
+				}
+			}
 			return note(result);
 		}
 	}
@@ -167,13 +204,13 @@ namespace ls::seats
 		case kSV1: return reinterpret_cast<void*>(&SaveThunk);       // rcx
 		case kLD2: return reinterpret_cast<void*>(&ReadSaveThunk);  // rcx, rdx, r8b, r9b -> al
 		case kLD1: return reinterpret_cast<void*>(&AfterLoadThunk);  // rcx, dl
-		case kP1: return reinterpret_cast<void*>(&PassThunk<kP1>);  // rcx the site record -> al
-		case kP2: return reinterpret_cast<void*>(&PassThunk<kP2>);
-		case kP3: return reinterpret_cast<void*>(&PassThunk<kP3>);
-		case kP4: return reinterpret_cast<void*>(&PassThunk<kP4>);
-		case kP5: return reinterpret_cast<void*>(&PassThunk<kP5>);  // rcx the instance form, may be null -> al
-		case kP6: return reinterpret_cast<void*>(&PassThunk<kP6>);
-		case kP7: return reinterpret_cast<void*>(&PassThunk<kP7>);
+		case kP1: return reinterpret_cast<void*>(&SiteThunk<kP1>);  // rcx the site record -> al
+		case kP2: return reinterpret_cast<void*>(&SiteThunk<kP2>);
+		case kP3: return reinterpret_cast<void*>(&SiteThunk<kP3>);
+		case kP4: return reinterpret_cast<void*>(&SiteThunk<kP4>);
+		case kP5: return reinterpret_cast<void*>(&SiteThunk<kP5>);  // rcx the instance form, may be null -> al
+		case kP6: return reinterpret_cast<void*>(&SiteThunk<kP6>);
+		case kP7: return reinterpret_cast<void*>(&SiteThunk<kP7>);
 		case kT2: return reinterpret_cast<void*>(&CreateThunk<kT2, 'B'>);
 		case kT3: return reinterpret_cast<void*>(&CreateThunk<kT3, 'S'>);
 		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, 'L'>);
@@ -187,7 +224,9 @@ namespace ls::seats
 			live.store(false, std::memory_order_release);
 		}
 		g_observe.store(false, std::memory_order_relaxed);
-		g_created.store(nullptr, std::memory_order_relaxed);
+		for (auto& created : g_created) {
+			created.store(nullptr, std::memory_order_relaxed);
+		}
 		g_events.Reset();
 		g_dropsLogged = 0;
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
@@ -195,7 +234,7 @@ namespace ls::seats
 		}
 	}
 
-	void SubscribeCreate(CreateFn subscriber) { g_created.store(subscriber, std::memory_order_release); }
+	void SubscribeCreate(CreateConsumer consumer, CreateFn subscriber) { g_created[consumer].store(subscriber, std::memory_order_release); }
 	void SetLive(GroupIndex group, bool live) { g_live[group].store(live, std::memory_order_release); }
 	void SetObserve(bool on) { g_observe.store(on, std::memory_order_relaxed); }
 	bool Observing() { return g_observe.load(std::memory_order_relaxed); }

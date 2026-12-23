@@ -62,7 +62,7 @@ namespace ls::seats
 
 	inline constexpr Group kGroups[kGroupCount] = {
 		{ "S-save", kSV1, 3, kGroup_Save, &kSaveSet },
-		{ "S-sites", kP1, 6, kGroup_Sites, nullptr },
+		{ "S-sites", kP1, 6, kGroup_Sites, &kSitesSet },
 		{ "S-sites P7", kP7, 1, kGroup_Sites, nullptr },
 		{ "S-create", kT2, 3, kGroup_Create, nullptr },
 	};
