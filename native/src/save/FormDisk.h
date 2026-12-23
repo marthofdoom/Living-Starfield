@@ -54,6 +54,10 @@ namespace ls::save
 		NoForm,     // the plugin is there, the form is not
 		TableFull,  // PLUG has no room
 	};
+	// The file name of the plugin that owns the id, and the id inside it. Null: no loaded file does.
+	const char* OwnerOf(const FormEngine& engine, std::uint32_t id, std::uint32_t& local);
+	// The form of a plugin's file name and local id. `id` and `form` are 0 and null unless the result is Ok.
+	FormFault FromPlugin(const FormEngine& engine, const char* plugin, std::uint32_t local, std::uint32_t& id, void*& form);
 	// Appends the file's name to PLUG when it is new. An id without a file gives "none" and NoFile.
 	FormFault ToDisk(const FormEngine& engine, std::uint32_t id, PlugTable& plugins, FormRef& ref);
 	// What fileOfId returns, by plain reads of the same tables (0x5B62A0, checked whole at load) and without a call: for the

@@ -1,0 +1,136 @@
+# The factions of the world state (Docs/PLAN-STARTER.md 2.3; Docs/PLAN-PROCGEN.md 5.5 uses the same ids).
+# tables.py compiles this file into src/spine/SpineTables.h.
+#
+# id      0 to 63: every "set of factions" in a save file is 64 bits. An id is never reused and never renumbered: append only.
+# key     the name in the code
+# plugin, form   the game's own faction, by plugin file and the id inside it; found at data load, inactive when it is missing.
+#                Where the game has a crime faction for the power, that one: it is the one most of its people belong to.
+# system_owner   the keyword (Starfield.esm) that marks a star system as this faction's
+
+[[faction]]
+id = 0
+key = "Nobody"
+name = "nobody"
+
+[[faction]]
+id = 1
+key = "UnitedColonies"
+name = "United Colonies"
+plugin = "Starfield.esm"
+form = 0x05BD93          # CrimeFactionUC
+system_owner = 0x05BD8B  # LocSystemFactionUnitedColonies
+
+[[faction]]
+id = 2
+key = "Freestar"
+name = "Freestar Collective"
+plugin = "Starfield.esm"
+form = 0x0638E5          # CrimeFactionFreestar
+system_owner = 0x1E79B9  # LocSystemFactionFreestarCollective
+
+[[faction]]
+id = 3
+key = "CrimsonFleet"
+name = "Crimson Fleet"
+plugin = "Starfield.esm"
+form = 0x010B30          # CrimeFactionCrimsonFleet
+system_owner = 0x1E79B8  # LocSystemFactionCrimsonFleet
+
+[[faction]]
+id = 4
+key = "Ecliptic"
+name = "Ecliptic"
+plugin = "Starfield.esm"
+form = 0x27028D          # EclipticFaction
+
+[[faction]]
+id = 5
+key = "Spacers"
+name = "Spacers"
+plugin = "Starfield.esm"
+form = 0x27BB8C          # SpacerFaction
+
+[[faction]]
+id = 6
+key = "Zealots"
+name = "Va'ruun Zealots"
+plugin = "Starfield.esm"
+form = 0x27872A          # VaruunFaction
+
+[[faction]]
+id = 7
+key = "HouseVaruun"
+name = "House Va'ruun"
+plugin = "Starfield.esm"
+form = 0x2758C5          # CrimeFactionVaruun
+system_owner = 0x1E79B6  # LocSystemFactionHouseVaruun
+
+[[faction]]
+id = 8
+key = "TerranArmada"
+name = "Terran Armada"   # only with its DLC
+plugin = "SFBGS050.esm"
+form = 0x00F298          # TerranArmadaFaction
+
+[[faction]]
+id = 9
+key = "Neon"
+name = "Neon and Ryujin security"
+plugin = "Starfield.esm"
+form = 0x26FDEA          # CrimeFactionNeon
+
+[[faction]]
+id = 10
+key = "Paradiso"
+name = "Paradiso"
+plugin = "Starfield.esm"
+form = 0x26310C          # CrimeFactionParadiso
+
+[[faction]]
+id = 11
+key = "RedMile"
+name = "Red Mile"
+plugin = "Starfield.esm"
+form = 0x2B209D          # CrimeFactionRedMile
+
+[[faction]]
+id = 12
+key = "Constellation"
+name = "Constellation"
+plugin = "Starfield.esm"
+form = 0x0191DC          # ConstellationFaction
+
+[[faction]]
+id = 13
+key = "List"
+name = "LIST"
+plugin = "Starfield.esm"
+form = 0x1A2C9B          # CrimeFactionLIST
+
+[[faction]]
+id = 14
+key = "TradeAuthority"
+name = "Trade Authority"
+plugin = "Starfield.esm"
+form = 0x199907          # CitizenShipFactionTradeAuthority
+
+[[faction]]
+id = 15
+key = "Trackers"
+name = "Trackers Alliance"
+plugin = "Starfield.esm"
+form = 0x0AF3CC          # ShipFactionTrackersAlliance
+
+[[faction]]
+id = 16
+key = "Settlers"
+name = "settlers"        # unaligned civilians
+plugin = "Starfield.esm"
+form = 0x2C5F7E          # SettlerFaction
+
+[[faction]]
+id = 17
+key = "Player"
+name = "the player's side"
+plugin = "Starfield.esm"
+form = 0x01C21C          # PlayerFaction

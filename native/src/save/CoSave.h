@@ -1,5 +1,6 @@
 #pragma once
 #include "Records.h"
+#include "WorldRecords.h"
 
 #include <array>
 #include <cstddef>
@@ -30,6 +31,11 @@ namespace ls::save
 	inline constexpr std::size_t   kPendingSize = 40;  // PEND
 	inline constexpr std::size_t   kQueuedSize = 12;   // UNDR
 	inline constexpr std::size_t   kTombSize = 16;     // TOMB
+	inline constexpr std::size_t   kBodySize = 56;     // BODY
+	inline constexpr std::size_t   kPresenceSize = 20; // BDFC
+	inline constexpr std::size_t   kSystemSize = 24;   // SYST
+	inline constexpr std::size_t   kFactionSize = 24;  // FACT
+	inline constexpr std::size_t   kEventSize = 32;    // EVNT
 
 	enum FileFlag : std::uint8_t
 	{
@@ -56,7 +62,8 @@ namespace ls::save
 	public:
 		static constexpr std::uint16_t kFull = 0xFFFF;  // no room (index 0xFFFE and 0xFFFF have a meaning of their own)
 
-		std::uint16_t                   IndexOf(std::string_view name);  // appends a new name
+		std::uint16_t                   IndexOf(std::string_view name);     // appends a new name
+		std::uint16_t                   Find(std::string_view name) const;  // kFull: not there
 		const std::string*              Name(std::uint16_t index) const { return index < names_.size() ? &names_[index] : nullptr; }
 		const std::vector<std::string>& Names() const { return names_; }
 		void                            Set(std::vector<std::string> names) { names_ = std::move(names); }
@@ -95,6 +102,7 @@ namespace ls::save
 		PlugTable            plugins;
 		World                world;
 		sites::SiteData      sites;
+		spine::WorldData     spine;
 		std::vector<Carried> carried;
 	};
 

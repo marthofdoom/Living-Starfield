@@ -66,6 +66,7 @@ namespace ls::sites
 				data.pending.push_back({ s.instance, s.planet, s.layout, s.longitude, s.latitude, book.hour, 0 });
 			}
 			data.tombs.push_back({ s.identity, book.hour, kRemoval_Limit, s.flags });
+			book.state.spine.Log({ book.hour, spine::kEvent_SiteLeft, {}, s.planet, s.identity, s.lastTouchHour });
 			log::Line("LS site %016llX leaves the ledger, last touched at hour %u: the game may delete it now", static_cast<unsigned long long>(s.identity), s.lastTouchHour);
 		}
 		std::sort(leave.begin(), leave.end(), std::greater<>());

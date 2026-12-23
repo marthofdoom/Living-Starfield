@@ -113,6 +113,19 @@ namespace ls::game
 	// Planet state [0x5FD9C30]: the body whose surface is loaded
 	inline constexpr std::size_t kPlanetState_Body = 0x80;  // u32
 
+	// Forms of the world state (Docs/PLAN-STARTER.md 7.2, 7.7). PlanetData: its body id +0x54 is its form id, except in the
+	// engine's run-time copies. Location: a keyword list like that of the keyword component at +0x48, its parent at +0xC0.
+	inline constexpr std::uint8_t kType_Location = 0x75;
+	inline constexpr std::uint8_t kType_Quest = 0x5B;
+	inline constexpr std::size_t  kPlanet_Body = 0x54;            // u32
+	inline constexpr std::size_t  kLocation_KeywordCount = 0x68;  // u32
+	inline constexpr std::size_t  kLocation_Keywords = 0x70;      // one form* each
+	inline constexpr std::size_t  kLocation_Parent = 0xC0;
+	inline constexpr std::size_t  kComponent_KeywordCount = 0x20;  // u32, what 0x48EC60 gives
+	inline constexpr std::size_t  kComponent_Keywords = 0x28;
+	inline constexpr std::size_t  kQuest_Flags = 0x114;            // u32: bit 1 completed, bit 6 failed (then bit 1 is set too)
+	inline constexpr std::size_t  kStores_Orbits = 0x8B0;          // in what 0x23FF640 returns: the first argument of 0x1F1AE90
+
 	// Setting object (SettingT<GameSettingCollection>): vtable +0, value +8 (u32 or f32), default +0x10, name +0x18
 	inline constexpr std::size_t kSetting_Vtable = 0x0;
 	inline constexpr std::size_t kSetting_Value = 0x8;
@@ -135,4 +148,12 @@ namespace ls::game
 	using WalkLocationFn = std::uint32_t (*)(void* location, void* visitor);  // 0xAC18B0, id 62144
 	using ScanStateFn = std::uint8_t (*)(void* reference);                // 0x1306E80, id 83007
 	using CanRemoveFn = bool (*)(void* instance);                         // 0x1328C90, id 83309
+	using WalkFormsFn = std::uint32_t (*)(void* dataHandler, std::uint8_t type, void* visitor);  // 0x593280, id 46349
+	using BodyOfBodyFn = std::uint32_t* (*)(std::uint32_t* out, std::uint32_t body);  // star 0x231F9B0 id 124608, parent 0x2332710 id 124765
+	using SurfaceOfBodyFn = void* (*)(std::uint32_t body);                // 0x786690, id 51710
+	using BodyKeywordsFn = void* (*)(void* planet, void** pair);          // 0x48EC60, id 43026: the component or null, its owner
+	using ReleaseComponentFn = void (*)(void** owner);                    // 0x34ABA0, id 37938
+	using ComponentStoreFn = void* (*)();                                 // 0x23FF640, id 126578
+	using DayLengthFn = void (*)(void* store, void* const* planetAndOut);  // 0x1F1AE90, id 114911
+	using DistanceFn = double (*)(std::uint32_t a, std::uint32_t b, std::uint32_t unit);  // 0x911190, id 56998
 }

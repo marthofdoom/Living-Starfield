@@ -101,4 +101,27 @@ namespace ls
 	extern const Seat              kCountRows[kCountRowCount];
 	extern const Range             kCountRanges[kCountRangeCount];
 	extern const RowSet            kCountSet;
+
+	// The world state (SpineRows.cpp): the bodies and systems, the day length, the quests of the mission bodies. No seat.
+	enum SpineRow : std::uint32_t
+	{
+		kFn_WalkForms = 0,
+		kFn_StarOfBody,
+		kFn_ParentOfBody,
+		kFn_SurfaceOfBody,
+		kFn_BodyKeywords,
+		kFn_ReleaseComponent,
+		kFn_DayLength,
+		kFn_ComponentStore,
+		kFn_Distance,
+		kFn_SpinePlanetForm,
+		kData_Galaxy,
+		kData_SpinePlanetState,
+		kData_SpineCalendar,
+		kSpineRowCount
+	};
+	inline constexpr std::uint32_t kSpineRangeCount = 20;
+	extern const Seat              kSpineRows[kSpineRowCount];
+	extern const Range             kSpineRanges[kSpineRangeCount];
+	extern const RowSet            kSpineSet;
 }

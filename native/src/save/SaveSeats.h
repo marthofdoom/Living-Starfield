@@ -10,7 +10,7 @@
 namespace ls::save
 {
 	// Data load, before the seats are written: looks up the five globals. False: `why`.
-	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, const char*& why);
+	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, spine::Spine* spine, const char*& why);
 	// Data load, the group is installed: deletes unfinished files of the last session and starts the worker.
 	void Open();
 

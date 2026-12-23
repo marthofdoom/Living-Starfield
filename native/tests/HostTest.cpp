@@ -942,6 +942,7 @@ int main(int argc, char** argv)
 	TestLoadWatch();
 	TestSeatGroups();
 	TestSites();
+	TestSpine();
 	TestSave(argv[4], write);
 	std::printf("HostTest: %d failure(s)\n", g_failures);
 	return g_failures != 0;

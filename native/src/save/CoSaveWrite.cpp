@@ -32,7 +32,7 @@ namespace ls::save
 		return hours > 0 && hours < 4294967295.0 ? static_cast<std::uint32_t>(hours) : 0;
 	}
 
-	std::uint16_t PlugTable::IndexOf(std::string_view name)
+	std::uint16_t PlugTable::Find(std::string_view name) const
 	{
 		const auto same = [](std::string_view a, std::string_view b) {  // file names: ASCII case does not count
 			if (a.size() != b.size()) {
@@ -50,6 +50,14 @@ namespace ls::save
 			if (same(names_[i], name)) {
 				return static_cast<std::uint16_t>(i);
 			}
+		}
+		return kFull;
+	}
+
+	std::uint16_t PlugTable::IndexOf(std::string_view name)
+	{
+		if (const std::uint16_t known = Find(name); known != kFull) {
+			return known;
 		}
 		if (names_.size() >= 0xFFFE || name.empty() || name.size() > 0xFFFF) {
 			return kFull;
@@ -190,6 +198,106 @@ namespace ls::save
 			}
 			return static_cast<std::uint32_t>(state.sites.tombs.size());
 		}
+		// BODY: body +0, flags +6, level +8, control +9, level_since +10, holder +14, holder_changes +16, holder_since +18,
+		// contesting u64 +22, resources +30, mining +31, settlers +32, spacers +33, last_engagement +34, first_landing +38,
+		// last_visit +42, visits +46, known_sites +48; the rest 0.
+		std::uint32_t Bodies(const State& state, const Moment&, Bytes& out)
+		{
+			std::size_t at = out.size();
+			out.resize(at + state.spine.bodies.size() * kBodySize);
+			for (const spine::BodyRecord& b : state.spine.bodies) {
+				std::uint8_t* const r = out.data() + at;
+				SetRef(r + 0, b.body);
+				SetLe(r + 6, b.flags);
+				r[8] = b.level;
+				r[9] = b.control;
+				SetLe(r + 10, b.levelSince);
+				SetLe(r + 14, b.holder);
+				SetLe(r + 16, b.holderChanges);
+				SetLe(r + 18, b.holderSince);
+				SetLe(r + 22, b.contesting);
+				r[30] = b.resources;
+				r[31] = b.mining;
+				r[32] = b.settlers;
+				r[33] = b.spacers;
+				SetLe(r + 34, b.lastEngagement);
+				SetLe(r + 38, b.firstLanding);
+				SetLe(r + 42, b.lastVisit);
+				SetLe(r + 46, b.visits);
+				SetLe(r + 48, b.knownSites);
+				at += kBodySize;
+			}
+			return static_cast<std::uint32_t>(state.spine.bodies.size());
+		}
+		// BDFC: body +0, faction +6, strength f32 +8, arriving f32 +12, morale +16, supply +17, flags +18.
+		std::uint32_t Presences(const State& state, const Moment&, Bytes& out)
+		{
+			std::size_t at = out.size();
+			out.resize(at + state.spine.presences.size() * kPresenceSize);
+			for (const spine::PresenceRecord& p : state.spine.presences) {
+				std::uint8_t* const r = out.data() + at;
+				SetRef(r + 0, p.body);
+				SetLe(r + 6, p.faction);
+				SetLe(r + 8, p.strength);
+				SetLe(r + 12, p.arriving);
+				r[16] = p.morale;
+				r[17] = p.supply;
+				SetLe(r + 18, p.flags);
+				at += kPresenceSize;
+			}
+			return static_cast<std::uint32_t>(state.spine.presences.size());
+		}
+		// SYST: system +0, flags +6, last_visit +8, visits +12; the rest 0.
+		std::uint32_t Systems(const State& state, const Moment&, Bytes& out)
+		{
+			std::size_t at = out.size();
+			out.resize(at + state.spine.systems.size() * kSystemSize);
+			for (const spine::SystemRecord& s : state.spine.systems) {
+				std::uint8_t* const r = out.data() + at;
+				SetRef(r + 0, s.system);
+				SetLe(r + 6, s.flags);
+				SetLe(r + 8, s.lastVisit);
+				SetLe(r + 12, s.visits);
+				at += kSystemSize;
+			}
+			return static_cast<std::uint32_t>(state.spine.systems.size());
+		}
+		// FACT: id +0, flags +2, reserve f32 +4, income f32 +8, battered_until +12, home +16, morale +22, 0 +23.
+		std::uint32_t Factions(const State& state, const Moment&, Bytes& out)
+		{
+			std::size_t at = out.size();
+			out.resize(at + state.spine.factions.size() * kFactionSize);
+			for (const spine::FactionRecord& f : state.spine.factions) {
+				std::uint8_t* const r = out.data() + at;
+				SetLe(r + 0, f.id);
+				SetLe(r + 2, f.flags);
+				SetLe(r + 4, f.reserve);
+				SetLe(r + 8, f.income);
+				SetLe(r + 12, f.batteredUntil);
+				SetRef(r + 16, f.home);
+				r[22] = f.morale;
+				at += kFactionSize;
+			}
+			return static_cast<std::uint32_t>(state.spine.factions.size());
+		}
+		// EVNT: hour +0, kind +4, two factions +6 and +8, body +10, site +16, value +24.
+		std::uint32_t Events(const State& state, const Moment&, Bytes& out)
+		{
+			std::size_t at = out.size();
+			out.resize(at + state.spine.events.size() * kEventSize);
+			for (const spine::Event& e : state.spine.events) {
+				std::uint8_t* const r = out.data() + at;
+				SetLe(r + 0, e.hour);
+				SetLe(r + 4, e.kind);
+				SetLe(r + 6, e.factions[0]);
+				SetLe(r + 8, e.factions[1]);
+				SetRef(r + 10, e.body);
+				SetLe(r + 16, e.site);
+				SetLe(r + 24, e.value);
+				at += kEventSize;
+			}
+			return static_cast<std::uint32_t>(state.spine.events.size());
+		}
 		std::uint32_t Opts(const State&, const Moment& moment, Bytes& out)
 		{
 			out.insert(out.end(), moment.options.begin(), moment.options.end());
@@ -210,6 +318,11 @@ namespace ls::save
 			{ "PEND", 1, 0, kPendingSize, Created },
 			{ "UNDR", 1, 0, kQueuedSize, Undrained },
 			{ "TOMB", 1, 0, kTombSize, Tombs },
+			{ "BODY", 1, 0, kBodySize, Bodies },
+			{ "BDFC", 1, 0, kPresenceSize, Presences },
+			{ "SYST", 1, 0, kSystemSize, Systems },
+			{ "FACT", 1, 0, kFactionSize, Factions },
+			{ "EVNT", 1, 0, kEventSize, Events },
 			{ "OPTS", 1, kSection_Derived, 0, Opts },
 		};
 	}

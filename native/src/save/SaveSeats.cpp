@@ -105,7 +105,7 @@ namespace ls::save
 		}
 	}
 
-	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, const char*& why)
+	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, spine::Spine* spine, const char*& why)
 	{
 		Session::Outside outside;
 		outside.files = &g_files;
@@ -115,6 +115,7 @@ namespace ls::save
 		outside.gameVersion = kGameVersionPacked;
 		outside.pluginVersion = kPluginVersion;
 		outside.ledger = ledger;
+		outside.spine = spine;
 		g_session.Start(outside);
 		g_events.Reset();
 		g_dropsLogged = 0;

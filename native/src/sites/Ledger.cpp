@@ -211,6 +211,7 @@ namespace ls::sites
 			if ((known->site.flags & kSite_Weak) && identity && !ByIdentity(book, identity)) {
 				log::Line("LS site %016llX is now known as %016llX", static_cast<unsigned long long>(known->site.identity), static_cast<unsigned long long>(identity));
 				Site& s = known->site;
+				book.state.spine.Log({ book.hour, spine::kEvent_SiteIdentity, {}, planet, s.identity, identity });
 				s.identity = identity;
 				s.planet = planet;
 				s.layout = layout;

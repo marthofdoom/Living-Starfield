@@ -1,0 +1,191 @@
+#include "Spine.h"
+
+#include "Log.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace ls::spine
+{
+	namespace
+	{
+		using game::At;
+
+		const void* Pointer(void* const* at) { return *static_cast<const void* const volatile*>(at); }
+	}
+
+	void Spine::Start(const Engine* engine, const Rules& rules)
+	{
+		works_ = engine != nullptr;
+		engine_ = engine ? *engine : Engine{};
+		rules_ = rules;
+		tables_ = Tables{};
+		due_ = true;
+		galaxy_ = calendar_ = nullptr;
+		Renew();
+	}
+
+	void Spine::Renew()
+	{
+		store_.Unbind();
+		onBody_ = arrived_ = false;
+		body_ = 0;
+		at_ = system_ = Tables::kNone;
+		countedHour_ = 0;
+	}
+
+	// Null while the game resets (4.3): then nothing is asked and nothing runs in this frame.
+	bool Spine::TablesReady(const Book& book)
+	{
+		const void* const galaxy = Pointer(engine_.galaxy);
+		const void* const calendar = Pointer(engine_.calendar);
+		if (!galaxy || !calendar) {
+			return false;
+		}
+		if (due_ || galaxy != galaxy_ || calendar != calendar_) {
+			Renew();
+			const std::uint64_t begun = book.micros();
+			Build(engine_, tables_);
+			log::Line("LS spine tables made in %llu us", static_cast<unsigned long long>(book.micros() - begun));
+			if (tables_.systems.empty()) {
+				log::Line("LS !!!! spine tables empty: no world state in this session, its hours wait; saves and sites are not affected");
+			}
+			due_ = false;
+			galaxy_ = galaxy;
+			calendar_ = calendar;
+		}
+		return !tables_.systems.empty();
+	}
+
+	void Spine::AskMissions(Asked& asked) const
+	{
+		for (std::size_t i = 0; i < tables_.missions.size(); ++i) {
+			bool done = true;
+			for (const std::uint32_t id : tables_.missions[i].quests) {
+				const void* const quest = id ? engine_.forms.lookupForm(id) : nullptr;
+				// Completed and not failed: a failed quest has both bits (0xD09FE0).
+				done &= !id || (quest && At<std::uint8_t>(quest, game::kForm_Type) == game::kType_Quest && (At<std::uint32_t>(quest, game::kQuest_Flags) & 0x42) == 2);
+			}
+			asked.missionsDone |= done ? 1u << i : 0;
+		}
+	}
+
+	void Spine::FindPlayer()
+	{
+		const void* const   planets = Pointer(engine_.planetState);
+		const std::uint32_t body = planets ? At<std::uint32_t>(planets, game::kPlanetState_Body) : 0;
+		onBody_ = body != 0;
+		if (!body || body == body_) {
+			return;
+		}
+		const void* const form = engine_.planetForm(body);
+		body_ = body;
+		at_ = form ? tables_.BodyAt(At<std::uint32_t>(form, game::kForm_Id)) : Tables::kNone;
+		arrived_ = true;
+	}
+
+	// A visit goes on while its last hour is this one or the one before: a load into it is not a new one.
+	void Spine::Visit(std::uint32_t hour)
+	{
+		hour = std::max(hour, 1u);  // 0 means never
+		const bool arrived = std::exchange(arrived_, false);
+		if (at_ == Tables::kNone) {
+			return;
+		}
+		const BodyRecord before = store_.Body(at_);
+		if (!arrived && before.lastVisit == hour) {
+			return;
+		}
+		const auto  goesOn = [&](std::uint32_t last) { return last != 0 && hour <= last + 1; };
+		const auto  add = [](std::uint16_t& count) { count = static_cast<std::uint16_t>(count + (count < 0xFFFF)); };
+		BodyRecord* body = store_.WriteBody(at_);
+		if (!body) {
+			return;
+		}
+		body->flags |= kBody_Visited | kBody_Landed;
+		body->firstLanding = body->firstLanding ? body->firstLanding : hour;
+		body->lastVisit = hour;
+		if (arrived && !goesOn(before.lastVisit)) {
+			add(body->visits);
+		}
+		const std::size_t system = tables_.bodies[at_].system;
+		const std::uint32_t last = store_.System(system).lastVisit;
+		if (SystemRecord* const s = store_.WriteSystem(system)) {
+			s->lastVisit = hour;
+			if (arrived && system != system_ && !goesOn(last)) {
+				add(s->visits);
+			}
+		}
+		system_ = system;
+	}
+
+	// The sites of the ledger per body; gone ones are known all the same. A fixed place is no site of ours.
+	void Spine::CountSites()
+	{
+		std::vector<std::uint16_t> known(tables_.bodies.size(), 0);
+		for (const sites::Entry& e : store_.State().sites.entries) {
+			const std::size_t body = e.site.kind != sites::kKind_Fixed ? store_.BodyOf(e.site.planet) : Tables::kNone;
+			if (body != Tables::kNone && known[body] < 0xFFFF) {
+				++known[body];
+			}
+		}
+		for (std::size_t i = 0; i < known.size(); ++i) {
+			if (store_.Body(i).knownSites != known[i]) {
+				if (BodyRecord* const body = store_.WriteBody(i)) {
+					body->knownSites = known[i];
+				}
+			}
+		}
+	}
+
+	void Spine::StoreBand(std::uint8_t level) const
+	{
+		void* const global = engine_.band ? engine_.forms.lookupForm(engine_.band) : nullptr;
+		if (global && At<std::uint8_t>(global, game::kForm_Type) == game::kType_Global) {
+			void* const value = static_cast<std::uint8_t*>(global) + game::kGlobal_Value;
+			if (game::LoadF(value) != level) {
+				game::StoreF(value, level);
+				log::Line("LS presence band %u (body %08X)", unsigned{ level }, body_);
+			}
+		}
+	}
+
+	void Spine::Frame(Book& book)
+	{
+		if (!works_ || !TablesReady(book)) {
+			return;
+		}
+		FindPlayer();
+		Asked asked;
+		const bool ticks = book.clock && book.state.world.tickHour < book.hour;
+		if (ticks) {
+			AskMissions(asked);
+		}
+		std::uint8_t level = 0;
+		{
+			const std::lock_guard hold(book.lock);
+			if (book.LoadBegun()) {
+				return;
+			}
+			if (!store_.Bound()) {
+				store_.Bind(tables_, book.state);
+			}
+			if (ticks) {
+				RunTicks(store_, rules_, book.hour, asked, book.micros);
+			}
+			if (book.clock && onBody_) {
+				Visit(book.hour);
+			}
+			if (book.clock && countedHour_ != book.hour + 1) {
+				countedHour_ = book.hour + 1;
+				CountSites();
+			}
+			if (body_) {
+				level = at_ != Tables::kNone ? store_.Body(at_).level : std::uint8_t{ kLevel_Sparse };  // not in the tables: nobody's
+			}
+		}
+		if (level) {
+			StoreBand(level);
+		}
+	}
+}

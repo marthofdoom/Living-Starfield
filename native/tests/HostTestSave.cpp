@@ -114,6 +114,12 @@ namespace
 		s.sites.pending = { { { FormRef::kRunTime, 0xFF000002 }, { 0, 0x100008 }, { 1, 0x200002 }, 1.5, -0.75, 4999, 'S' } };
 		s.sites.undrained = { { { 0, 0x5001 }, 2, 4998 } };
 		s.sites.tombs = { { 0xC1C2C3C4C5C6C7C8u, 4000, 17, 0x210 } };
+		s.spine.bodies.push_back({ { 0, 0x05DEB5 }, 7, 4, 41, 42, 7, 43, 44, 0x8000000000000005u, 45, 46, 47, 48, 49, 50, 51, 52, 53 });
+		s.spine.bodies.push_back({ { 1, 0x000999 } });
+		s.spine.presences = { { { 0, 0x05DEB5 }, 63, 1.5f, 0.25f, 54, 55, 56 } };
+		s.spine.systems = { { { 0, 0x0149F0 }, 57, 58, 59 } };
+		s.spine.factions = { { 3, 60, 14.5f, 6.25f, 61, { 0, 0x05DEB6 }, 62 } };
+		s.spine.events = { { 63, 1, { 1, 3 }, { 0, 0x05DEB5 }, 0xD1D2D3D4D5D6D7D8u, 0xE1E2E3E4E5E6E7E8u }, { 64, 2, {}, {}, 1, 2 } };
 		return s;
 	}
 	Moment FullMoment()
@@ -134,6 +140,7 @@ namespace
 	{
 		Loaded l;
 		l.state.sites = s.sites;
+		l.state.spine = s.spine;
 		return Dump(l);
 	}
 	bool Same(const State& a, const State& b)
@@ -199,6 +206,31 @@ static void TestFormat()
 		                    site[54] == 1 && GetLe<std::uint16_t>(site.data() + 56) == 0x211 && GetLe<std::uint32_t>(site.data() + 70) == 13 && GetLe<std::uint16_t>(site.data() + 90) == 3 &&
 		                    status[24] == 27 && GetLe<std::uint32_t>(status.data() + 28) == 31;
 		Check(good && places, "file: round trip of SITE, SITS, PEND, UNDR (the state's and the queue's) and TOMB, every field at its place");
+		// The places of 7.3, as the writer's comments give them.
+		const auto payload = [&](const char* tag) { return Parts(file).Find(tag)->payload; };
+		const Bytes body = payload("BODY"), presence = payload("BDFC"), system = payload("SYST"), faction = payload("FACT"), event = payload("EVNT");
+		Check(body.size() == 112 && body[8] == 4 && GetLe<std::uint32_t>(body.data() + 10) == 42 && GetLe<std::uint16_t>(body.data() + 14) == 7 &&
+		          GetLe<std::uint64_t>(body.data() + 22) == 0x8000000000000005u && body[30] == 45 && GetLe<std::uint32_t>(body.data() + 34) == 49 && GetLe<std::uint16_t>(body.data() + 48) == 53 &&
+		          std::all_of(body.begin() + 50, body.begin() + 56, [](std::uint8_t b) { return b == 0; }) && presence.size() == 20 && GetLe<float>(presence.data() + 8) == 1.5f &&
+		          GetLe<std::uint16_t>(presence.data() + 18) == 56 && system.size() == 24 && GetLe<std::uint32_t>(system.data() + 8) == 58 && faction.size() == 24 &&
+		          GetLe<float>(faction.data() + 4) == 14.5f && faction[22] == 62 && event.size() == 64 && GetLe<std::uint64_t>(event.data() + 16) == 0xD1D2D3D4D5D6D7D8u &&
+		          GetLe<std::uint64_t>(event.data() + 24) == 0xE1E2E3E4E5E6E7E8u,
+			"file: BODY 56, BDFC 20, SYST 24, FACT 24 and EVNT 32 bytes a record, every field at its place");
+		{
+			Parts brief(file);
+			auto& cut = *brief.Find("SYST");
+			SetLe<std::uint16_t>(cut.header.data() + 8, 12);
+			cut.payload.resize(12);
+			Loaded v, w;
+			const bool refused = ReadBytes(brief.Join(), v) == Verdict::Bad;
+			Parts zero(file);
+			zero.Find("BODY")->payload[8] = 0;
+			State many;
+			for (std::uint32_t i = 0; i < spine::kKeepEvents + 5; ++i) many.spine.Log({ i, 1, {}, {}, 0, 0 });
+			Check(refused && ReadBytes(zero.Join(), w) == Verdict::Good && w.state.spine.bodies[0].level == spine::kLevel_Sparse && many.spine.events.size() == spine::kKeepEvents &&
+			          many.spine.events.front().hour == 5 && many.spine.events.back().hour == spine::kKeepEvents + 4,
+				"file: a body never has level 0; too short a record is refused; the event log keeps the newest 1,024");
+		}
 		// SITS in another order and with a stranger; no SITE at all.
 		Parts p(file);
 		auto& st = *p.Find("SITS");
@@ -293,6 +325,10 @@ static void TestFormat()
 			big.sites.entries.assign(entries, s.sites.entries[0]);
 			big.sites.pending.assign(entries, s.sites.pending[0]);
 			big.sites.tombs.assign(entries ? limits::kKeepTombs : 0, s.sites.tombs[0]);
+			big.spine.bodies.assign(entries ? 1726 : 0, s.spine.bodies[0]);  // every body and system of the game, the whole event log
+			big.spine.presences.assign(entries, s.spine.presences[0]);
+			big.spine.systems.assign(entries ? 120 : 0, s.spine.systems[0]);
+			big.spine.events.assign(entries ? spine::kKeepEvents : 0, s.spine.events[0]);
 			const char* const folder = std::getenv("TMPDIR");
 			const std::string path = std::string(folder ? folder : ".") + "/hosttest.lsv";
 			double            best = 1e9;
@@ -306,7 +342,7 @@ static void TestFormat()
 			}
 			std::remove(path.c_str());
 			char what[160];
-			std::snprintf(what, sizeof(what), "file: serialize and write %u sites: %.2f ms for %zu bytes (limit 5 ms, no flush)", entries, best, size);
+			std::snprintf(what, sizeof(what), "file: serialize and write %u sites and as much of the world: %.2f ms for %zu bytes (limit 5 ms, no flush)", entries, best, size);
 			Check(best < 5, what);
 		}
 	}
@@ -346,9 +382,9 @@ static void TestGolden(const std::string& folder, bool write)
 		std::snprintf(what, sizeof(what), "golden file %s.lsv: reads as its .txt says, and the writer still makes the same %zu bytes", f.name, bytes.size());
 		Check(good && WriteFile(f.state, f.moment) == bytes, what);
 	}
-	{
-		// Stage W3's own file, kept as it wrote it.
-		const std::string path = folder + "/w3-full";
+	for (const bool w3 : { true, false }) {
+		// Files of stages W3 and W4, kept as those wrote them.
+		const std::string path = folder + (w3 ? "/w3-full" : "/w4-full");
 		std::ifstream     a(path + ".lsv", std::ios::binary);
 		const Bytes       bytes{ std::istreambuf_iterator<char>(a), {} };
 		Loaded            l;
@@ -358,7 +394,8 @@ static void TestGolden(const std::string& folder, bool write)
 		}
 		std::ifstream     b(path + ".txt", std::ios::binary);
 		const std::string text{ std::istreambuf_iterator<char>(b), {} };
-		Check(read && l.noLedger && l.state.backfillOwed && !text.empty() && Dump(l) == text, "golden file w3-full.lsv, of the stage before the ledger: reads as its .txt says, backfill owed");
+		Check(read && l.noLedger == w3 && l.state.backfillOwed && l.state.sites.entries.size() == (w3 ? 0u : 2u) && l.state.spine.bodies.empty() && !text.empty() && Dump(l) == text,
+			w3 ? "golden file w3-full.lsv, of the stage before the ledger: reads as its .txt says, backfill owed" : "golden file w4-full.lsv, of the stage before the world state: reads as its .txt says");
 	}
 }
 

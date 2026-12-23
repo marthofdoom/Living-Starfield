@@ -878,7 +878,7 @@ static void TestBackfill()
 		r.w.Add(0xFF000010, 7, 3, 3);
 		r.Frame();
 		const bool weak = r.Precise() && Count(r, kSite_Weak) == 3;
-		const std::uint64_t second = r.Of(0xFF000002)->site.identity, third = r.Of(0xFF000003)->site.identity;
+		const std::uint64_t first = r.Of(0xFF000001)->site.identity, second = r.Of(0xFF000002)->site.identity, third = r.Of(0xFF000003)->site.identity;
 		for (std::uint32_t i = 1; i <= 3; ++i) r.w.Remove(0xFF000000 + i);
 		r.Load();
 		r.Frame();
@@ -889,6 +889,10 @@ static void TestBackfill()
 		const Entry* const a = r.Of(0xFF000021);
 		const bool created = a && a->site.identity == GeneratedIdentity("Starfield.esm", 0x100007, "Starfield.esm", kLayout + 1, 0.1, 0.5) && !(a->site.flags & kSite_Weak) &&
 		                     a->site.revivals == 1 && (a->site.flags & kSite_Discovered) && r.state.sites.pending.empty();
+		const auto& events = r.state.spine.events;
+		Check(created && events.size() == 1 && events[0].kind == spine::kEvent_SiteIdentity && events[0].hour == r.hour && events[0].site == first && events[0].value == a->site.identity &&
+		          events[0].body == a->site.planet,
+			"events: a site that gets its real identity is written down with both");
 		r.w.Add(0xFF000022, 7, 0.2, 0.5, 0xFF800022);
 		r.Mark(0xFF800022);
 		r.Frame();
@@ -930,6 +934,9 @@ static void TestLimit()
 	          d.tombs[0].identity == fourth && d.tombs[0].reason == kRemoval_Limit && d.tombs[0].hour == 5000 && r.Goes(0xFF000103) && !r.Goes(0xFF000100) && r.w.asked == 2 &&
 	          (r.Of(0xFF000100)->site.flags & kSite_Pinned) && g_ledger.Protected() == 2000 && !r.w.badLock,
 		"limit: site 2,001 pushes out the oldest that may go; one CanRemove refuses, the player's and a quest's stay; a fixed place does not count");
+	const auto& events = r.state.spine.events;
+	Check(events.size() == 1 && events[0].kind == spine::kEvent_SiteLeft && events[0].hour == 5000 && events[0].site == fourth && events[0].value == 1003 && events[0].body.local == kBodyForms + 8,
+		"events: a site that leaves at the limit is written down with its last touch");
 	// Found again: the same identity, its history starts anew.
 	const bool pend = d.pending.size() == 1 && d.pending[0].instance.local == 0xFF000103 && d.pending[0].layout.local == kLayout + 1 && d.pending[0].longitude == 0.003;
 	r.Mark(0xFF800003);

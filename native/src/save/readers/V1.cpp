@@ -159,6 +159,85 @@ namespace ls::save
 			return true;
 		}
 
+		// Offsets: CoSaveWrite.cpp. A file from before stage W5 has none of these: everything has its start values then.
+		bool Bodies(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 50, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto        r = s.Record<kBodySize>(i);
+				spine::BodyRecord b;
+				b.body = GetRef(r.data());
+				b.flags = GetLe<std::uint16_t>(r.data() + 6);
+				b.level = r[8] ? r[8] : std::uint8_t{ spine::kLevel_Sparse };  // never 0
+				b.control = r[9];
+				b.levelSince = GetLe<std::uint32_t>(r.data() + 10);
+				b.holder = GetLe<std::uint16_t>(r.data() + 14);
+				b.holderChanges = GetLe<std::uint16_t>(r.data() + 16);
+				b.holderSince = GetLe<std::uint32_t>(r.data() + 18);
+				b.contesting = GetLe<std::uint64_t>(r.data() + 22);
+				b.resources = r[30];
+				b.mining = r[31];
+				b.settlers = r[32];
+				b.spacers = r[33];
+				b.lastEngagement = GetLe<std::uint32_t>(r.data() + 34);
+				b.firstLanding = GetLe<std::uint32_t>(r.data() + 38);
+				b.lastVisit = GetLe<std::uint32_t>(r.data() + 42);
+				b.visits = GetLe<std::uint16_t>(r.data() + 46);
+				b.knownSites = GetLe<std::uint16_t>(r.data() + 48);
+				loaded.state.spine.bodies.push_back(b);
+			}
+			return true;
+		}
+		bool Presences(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 20, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kPresenceSize>(i);
+				loaded.state.spine.presences.push_back({ GetRef(r.data()), GetLe<std::uint16_t>(r.data() + 6), GetLe<float>(r.data() + 8), GetLe<float>(r.data() + 12), r[16], r[17],
+					GetLe<std::uint16_t>(r.data() + 18) });
+			}
+			return true;
+		}
+		bool Systems(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 14, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kSystemSize>(i);
+				loaded.state.spine.systems.push_back({ GetRef(r.data()), GetLe<std::uint16_t>(r.data() + 6), GetLe<std::uint32_t>(r.data() + 8), GetLe<std::uint16_t>(r.data() + 12) });
+			}
+			return true;
+		}
+		bool Factions(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 23, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kFactionSize>(i);
+				loaded.state.spine.factions.push_back({ GetLe<std::uint16_t>(r.data()), GetLe<std::uint16_t>(r.data() + 2), GetLe<float>(r.data() + 4), GetLe<float>(r.data() + 8),
+					GetLe<std::uint32_t>(r.data() + 12), GetRef(r.data() + 16), r[22] });
+			}
+			return true;
+		}
+		bool Events(const SectionView& s, Loaded& loaded, const char*& why)
+		{
+			if (!Long(s, 32, why)) {
+				return false;
+			}
+			for (std::uint32_t i = 0; i < s.count; ++i) {
+				const auto r = s.Record<kEventSize>(i);
+				loaded.state.spine.Log({ GetLe<std::uint32_t>(r.data()), GetLe<std::uint16_t>(r.data() + 4), { GetLe<std::uint16_t>(r.data() + 6), GetLe<std::uint16_t>(r.data() + 8) },
+					GetRef(r.data() + 10), GetLe<std::uint64_t>(r.data() + 16), GetLe<std::uint64_t>(r.data() + 24) });
+			}
+			return true;
+		}
+
 		bool Opts(const SectionView& s, Loaded& loaded, const char*&)
 		{
 			loaded.options.assign(reinterpret_cast<const char*>(s.payload), s.length);
@@ -180,6 +259,11 @@ namespace ls::save
 			{ "PEND", 1, false, Created },
 			{ "UNDR", 1, false, Undrained },
 			{ "TOMB", 1, false, Tombs },
+			{ "BODY", 1, false, Bodies },
+			{ "BDFC", 1, false, Presences },
+			{ "SYST", 1, false, Systems },
+			{ "FACT", 1, false, Factions },
+			{ "EVNT", 1, false, Events },
 			{ "OPTS", 1, false, Opts },
 		};
 	}

@@ -30,7 +30,7 @@ namespace ls::save
 		have_ = trusted_ = newer_ = startClock_ = loadedClock_ = false;
 		ids_ = Ids{};
 		state_ = State{};
-		stamp_ = goodSeen_ = 0;
+		stamp_ = goodSeen_ = hour_ = 0;
 		fileDays_.reset();
 		options_.clear();
 		blocked_.clear();
@@ -131,7 +131,7 @@ namespace ls::save
 			m.seq = ids_.seq;
 			m.key = ids_.key;
 			m.amnesty = CurrentMode() == Mode::Amnesty;
-			m.days = clock.have ? clock.days : static_cast<float>(state_.world.tickHour / 24.0);
+			m.days = clock.have ? clock.days : static_cast<float>(hour_ / 24.0);
 			m.gameVersion = out_.gameVersion;
 			m.pluginVersion = out_.pluginVersion;
 			m.utcMs = out_.utcMs();
@@ -188,11 +188,18 @@ namespace ls::save
 				if (out_.ledger) {
 					out_.ledger->Renew();
 				}
+				if (out_.spine) {
+					out_.spine->Renew();
+				}
 			}
 			StepClock(clock);
 		}
+		if (out_.spine) {
+			spine::Spine::Book book{ lock_, state_, hour_, clock.have, stamp_, out_.micros, &started_ };
+			out_.spine->Frame(book);  // takes the state lock for what it changes
+		}
 		if (out_.ledger) {
-			sites::Ledger::Book book{ lock_, state_, trusted_, stamp_, state_.world.tickHour, out_.utcMs(), out_.micros() / 1000, &started_ };
+			sites::Ledger::Book book{ lock_, state_, trusted_, stamp_, hour_, out_.utcMs(), out_.micros() / 1000, &started_ };
 			out_.ledger->Frame(book);  // takes the state lock for each change
 		}
 		const std::lock_guard hold(lock_);
@@ -245,6 +252,7 @@ namespace ls::save
 		state_.world.random[0] = Mix(state_.world.seed);
 		state_.world.random[1] = Mix(state_.world.random[0]);
 		startClock_ = true;
+		hour_ = 0;
 		fileDays_.reset();
 	}
 
@@ -333,6 +341,7 @@ namespace ls::save
 			state_ = std::move(loaded.state);
 			startClock_ = false;
 			fileDays_ = loaded.days;
+			hour_ = loaded.hour;
 			trusted_ = true;
 			log::Line("LS file %s: %zu bytes, format %u, hour %u, written by %08X, carried sections %zu, dropped %u", name.c_str(), bytes.size(), unsigned{ loaded.format },
 				loaded.hour, loaded.pluginVersion, state_.carried.size(), loaded.dropped);
@@ -376,6 +385,7 @@ namespace ls::save
 			}
 			state_ = std::move(loaded.state);
 			startClock_ = false;
+			hour_ = loaded.hour;
 			fileDays_.reset();
 			log::Line("LS !!!! this save has no file: %s%s of the same campaign is the base, not verified", f.trash ? "trash: " : "", f.name.c_str());
 			return;
@@ -400,7 +410,7 @@ namespace ls::save
 			fileDays_.reset();
 		}
 		World&              w = state_.world;
-		const std::uint32_t hour = HourOf(clock.days);
+		const std::uint32_t hour = hour_ = HourOf(clock.days);
 		if (startClock_) {
 			w.startHour = w.tickHour = hour;
 			startClock_ = false;
@@ -408,9 +418,9 @@ namespace ls::save
 			log::Line("%s tick=%u now=%u campaign=%s", loadedClock_ ? "LS the state's clock is ahead of the loaded save:" : "LS !!!! clock went back", w.tickHour, hour,
 				FolderName(state_.campaign).c_str());
 			w.tickHour = hour;
-		} else {
-			w.tickHour = hour;  // no rules to run yet (sim_version 0): the tick driver of 7.4 comes with stage W5
-		}
+		} else if (!out_.spine) {
+			w.tickHour = hour;
+		}  // else the world runs one tick for each hour in between (spine/Tick.h), or they wait until it can
 		loadedClock_ = false;
 	}
 }

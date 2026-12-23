@@ -818,7 +818,12 @@ namespace
 		Check(GoodFile(before, 0, 8) && Logged("LS !!!! the frame job failed (C++ exception)") && every && seat(3, records[0]) == 0 && GoodFile(after, 8, 8),
 			"sites: the frame job fails: every site is kept from then on, and a file saved after it owes the backfill");
 	}
+}
 
+#include "LoadTestWorld.h"
+
+namespace
+{
 	struct SaveScenario
 	{
 		const wchar_t* name;
@@ -834,5 +839,7 @@ namespace
 		{ L"noglobals", ScenarioNoGlobals },
 		{ L"noroute", ScenarioNoRoute },
 		{ L"sites", ScenarioSites },
+		{ L"world", ScenarioWorld },
+		{ L"noworld", ScenarioNoWorld },
 	};
 }

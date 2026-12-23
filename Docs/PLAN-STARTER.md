@@ -751,7 +751,7 @@ Lanes (nearest neighbours) are computed from those distances when the tables are
 
 `WRLD` (one record, 64 bytes): `tick_hour` u32 (last universal hour processed), `start_hour` u32, `sim_version` u16 (0 in this plan), `run_in_done` u8, `seed` u64 (FNV-1a 64 of the 9 campaign bytes: recoverable from the save alone), random generator state 2 x u64, the three pace values in force (f32), reserved. Offsets as built (W3): `tick_hour` +0, `start_hour` +4, `sim_version` +8, `run_in_done` +10, `seed` +16, random generator +24 and +32, pace +40, +44, +48, the rest 0.
 
-`BODY` (56 bytes, **one per planet or moon of every real system, made at campaign start**; marth 2026-12-22: world state is per planet or moon):
+`BODY` (56 bytes, **per planet or moon**; marth 2026-12-22: world state is per planet or moon, and a record is made on demand: when something is written to the body for the first time. Until then the store answers with the start values below):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -767,7 +767,7 @@ Lanes (nearest neighbours) are computed from those distances when the tables are
 | `resources`, `mining`, `settlers`, `spacers` | u8 x 4 | 0 to 255 for 0 to 1 |
 | `last_engagement`, `first_landing`, `last_visit` | u32 x 3 | |
 | `visits`, `known_sites` | u16 x 2 | |
-| reserved | 8 bytes | 0 |
+| reserved | 6 bytes | 0 |
 
 `BDFC` (20 bytes per faction present on a body): body form (6), faction u16, `strength` f32, `arriving` f32, `morale` u8, `supply` u8, flags u16.
 
@@ -779,7 +779,7 @@ Lanes (nearest neighbours) are computed from those distances when the tables are
 
 Start values of a new campaign: every body takes `holder` from its system's owner keyword and `level` = settled where the system has `LocTypeSettledSystem`, else **sparse**; item 8's run-in then spreads presence unevenly over the bodies of a system. Everything else 0; `start_hour` = now; `sim_version` 0. The 60-day run-in of `PRESENCE-TIMESCALE.md` 7.3 belongs to item 8: when a DLL with a simulation first meets `sim_version` 0, it runs the run-in from `seed` and sets the version. So a playthrough started on this plan's build gets its war later without a new game.
 
-What per body costs: 1,726 records, about 97 KB in the file; an hourly tick that touches every body is 1,726 small steps, and a sleep of 800 hours is 1.4 million, spread over frames by the driver of 7.4. Item 8's plan owns the pace numbers, which `PRESENCE-TIMESCALE.md` 4 gives per system today.
+What per body costs at most: 1,726 records, about 97 KB in the file; an hourly tick that touches every body is 1,726 small steps, and a sleep of 800 hours is 1.4 million, spread over frames by the driver of 7.4. Item 8's plan owns the pace numbers, which `PRESENCE-TIMESCALE.md` 4 gives per system today.
 
 ### 7.4 Clock and tick
 
@@ -880,6 +880,17 @@ W4 as built: `core/SiteRows.cpp` (check rows: the engine functions and layouts t
 - **Order in the frame job** (4.3): the clock step runs before the ledger, because only it can tell that the save was played on without the DLL.
 - **A touch the backfill finds** has hour 0 for "discovered" or "examined" but, when it is new to the entry, the current hour as `last_touch_hour`, so it is not the first to leave at the limit.
 - **A site that left at the limit** comes back at its next touch, not at its bare creation.
+
+W5 as built: `core/SpineRows.cpp` (13 check rows, 20 ranges, a set of its own: if one fails there is no world state in that session, its hours wait in the file, and saves and sites go on), `spine/WorldRecords.h` (the records of 7.3), `spine/Factions.h` with `spine/SpineTables.h` (made by `native/data/tables.py` from the two `.toml` files; the build checks that it is current and that id 64 is refused), `spine/Spine.*` (one frame), `spine/SpineSeats.*` (the engine's addresses). Tests: `tests/HostTestSpine.cpp`, `tests/LoadTestWorld.h` (scenarios `world`, `noworld`); `golden/w4-full` is a file of stage W4 and stays. Points the text of section 7 leaves open or has otherwise:
+
+- **When the tables are made again**: after a reset the frame job has seen, or when the calendar pointer has another value. The galaxy pointer cannot tell: READ, 0x95190A always stores the address of the same static object (0x62194F0).
+- **Flag 2 "visited" and flag 4 "landed"** are both set by a landing. Visits from orbit come with 0x17E2710 in W8. A visit goes on while its last hour is the current one or the one before, so a load during a visit is not a new one.
+- **`known_sites`** is counted from the ledger once per universal hour, fixed places left out.
+- **The band global** is a constant that no save holds. After a load it keeps its value until a surface is loaded: the last body of the loaded save is not known before that.
+- **A mission body opens** in the next tick after its quests are completed, not in the frame of completion; ticks caught up together all see the quests as they are now, so the event carries the first of those hours.
+- **`BDFC` and `FACT`** are read, kept and written; nothing fills them before item 8.
+- **The game faction of each row** in `factions.toml` was chosen by name and use; no rule reads it yet. Item 8's plan has to confirm them before it does.
+- **Events so far**: a body opened, a made-up site identity replaced (6.1), a site that left at the limit (6.5).
 
 Precise mode is tied to the load count it was decided for: from the start of a load until the frame job has resolved the ledger again, every guard says no.
 

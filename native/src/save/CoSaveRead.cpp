@@ -117,6 +117,36 @@ namespace ls::save
 		}
 	}
 
+	namespace
+	{
+		template <class Add>
+		void DumpWorld(const spine::WorldData& d, Add&& add)
+		{
+			const auto id = [](std::uint64_t v) { return static_cast<unsigned long long>(v); };
+			for (const spine::BodyRecord& b : d.bodies) {
+				add("BODY %04X:%06X flags=%u level=%u control=%u since=%u holder=%u changes=%u since=%u contesting=%016llX", unsigned{ b.body.plugin }, b.body.local, unsigned{ b.flags },
+					unsigned{ b.level }, unsigned{ b.control }, b.levelSince, unsigned{ b.holder }, unsigned{ b.holderChanges }, b.holderSince, id(b.contesting));
+				add("    resources=%u mining=%u settlers=%u spacers=%u engagement=%u landing=%u visit=%u visits=%u sites=%u", unsigned{ b.resources }, unsigned{ b.mining },
+					unsigned{ b.settlers }, unsigned{ b.spacers }, b.lastEngagement, b.firstLanding, b.lastVisit, unsigned{ b.visits }, unsigned{ b.knownSites });
+			}
+			for (const spine::PresenceRecord& p : d.presences) {
+				add("BDFC %04X:%06X faction=%u strength=%g arriving=%g morale=%u supply=%u flags=%u", unsigned{ p.body.plugin }, p.body.local, unsigned{ p.faction },
+					static_cast<double>(p.strength), static_cast<double>(p.arriving), unsigned{ p.morale }, unsigned{ p.supply }, unsigned{ p.flags });
+			}
+			for (const spine::SystemRecord& s : d.systems) {
+				add("SYST %04X:%06X flags=%u visit=%u visits=%u", unsigned{ s.system.plugin }, s.system.local, unsigned{ s.flags }, s.lastVisit, unsigned{ s.visits });
+			}
+			for (const spine::FactionRecord& f : d.factions) {
+				add("FACT %u flags=%u reserve=%g income=%g battered=%u home=%04X:%06X morale=%u", unsigned{ f.id }, unsigned{ f.flags }, static_cast<double>(f.reserve),
+					static_cast<double>(f.income), f.batteredUntil, unsigned{ f.home.plugin }, f.home.local, unsigned{ f.morale });
+			}
+			for (const spine::Event& e : d.events) {
+				add("EVNT hour=%u kind=%u factions=%u/%u body=%04X:%06X site=%016llX value=%016llX", e.hour, unsigned{ e.kind }, unsigned{ e.factions[0] }, unsigned{ e.factions[1] },
+					unsigned{ e.body.plugin }, e.body.local, id(e.site), id(e.value));
+			}
+		}
+	}
+
 	std::string Dump(const Loaded& l)
 	{
 		std::string out;
@@ -148,6 +178,7 @@ namespace ls::save
 		} else {
 			DumpSites(l.state.sites, add);
 		}
+		DumpWorld(l.state.spine, add);
 		out += "OPTS " + l.options + '\n';
 		add("dropped=%u", l.dropped);
 		for (const Carried& c : l.state.carried) {

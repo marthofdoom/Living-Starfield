@@ -110,9 +110,10 @@ namespace hosttest
 		MemoryFiles files;
 		Session     s;
 		sites::Ledger* ledger = nullptr;
+		spine::Spine*  world = nullptr;
 		float       days = 100;
 
-		explicit Campaigns(sites::Ledger* sites = nullptr) : ledger(sites) { Boot(); }
+		explicit Campaigns(sites::Ledger* sites = nullptr, spine::Spine* spine = nullptr) : ledger(sites), world(spine) { Boot(); }
 		void Boot()  // the game starts
 		{
 			notice::Reset();
@@ -134,6 +135,7 @@ namespace hosttest
 			o.gameVersion = 1;
 			o.pluginVersion = 2;
 			o.ledger = ledger;
+			o.spine = world;
 			s.Start(o);
 			Refresh();
 		}

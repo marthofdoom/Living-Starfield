@@ -1,0 +1,36 @@
+# The five bodies that carry LocTypeNoHumanPresence themselves: no human sites until every quest named here is completed
+# (Docs/PLAN-STARTER.md 7.7). tables.py compiles this file into src/spine/SpineTables.h. Forms by plugin file and the id
+# inside it; a row with a missing form is inactive, its body is open.
+
+[[body]]
+name = "Vectera"
+plugin = "Starfield.esm"
+form = 0x03F59E
+quests = [{ plugin = "Starfield.esm", form = 0x01638D }]  # MQ104B
+
+[[body]]
+name = "Earth"
+plugin = "Starfield.esm"
+form = 0x05DEB5
+quests = [{ plugin = "Starfield.esm", form = 0x2A8001 }]  # MQ301
+
+[[body]]
+name = "Tau Ceti II"
+plugin = "Starfield.esm"
+form = 0x05E0A0
+quests = [{ plugin = "Starfield.esm", form = 0x2B1808 }]  # UC02
+
+[[body]]
+name = "Suvorov"
+plugin = "Starfield.esm"
+form = 0x05E235
+quests = [{ plugin = "Starfield.esm", form = 0x24EEF8 }]  # CF03
+
+[[body]]
+name = "Freya III"
+plugin = "Starfield.esm"
+form = 0x05E2DD
+quests = [                                                # MQ207B, MQ207C
+    { plugin = "Starfield.esm", form = 0x256B02 },
+    { plugin = "Starfield.esm", form = 0x257DE1 },
+]

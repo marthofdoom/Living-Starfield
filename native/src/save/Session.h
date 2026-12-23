@@ -3,6 +3,7 @@
 #include "CoSave.h"
 #include "Files.h"
 #include "Ledger.h"
+#include "Spine.h"
 
 #include <atomic>
 #include <cstdint>
@@ -60,6 +61,7 @@ namespace ls::save
 			std::uint64_t (*micros)() = nullptr;
 			std::uint32_t gameVersion = 0, pluginVersion = 0;
 			sites::Ledger* ledger = nullptr;  // null: no site ledger in this session, sites of a file are only carried along
+			spine::Spine*  spine = nullptr;   // null: no world state, the hours go by without ticks
 		};
 
 		// Before the seats are written: no campaign, no load, amnesty.
@@ -74,8 +76,8 @@ namespace ls::save
 		SaveReport PreSave(const Clock& clock);
 
 		// The frame job, after its own test of LoadOpen. Steps 2 to 5 of 4.3: reconcile when something changed, the clock, the
-		// ledger. The clock comes before the ledger: only it can tell that the save was played on without the DLL, and no
-		// site may be given up before that is known.
+		// world's ticks, the ledger. The clock comes before the ledger: only it can tell that the save was played on without
+		// the DLL, and no site may be given up before that is known.
 		void Frame(const Clock& clock);
 		void SetOptions(std::string text);  // for section OPTS
 		// The frame job will not run again in this session: amnesty for good, and the files saved from now on owe the backfill.
@@ -118,6 +120,7 @@ namespace ls::save
 		State                 state_;
 		std::uint32_t         stamp_ = 0;        // ended_ when the state was made
 		std::uint32_t         goodSeen_ = 0;
+		std::uint32_t         hour_ = 0;         // of the clock, as last seen; the state's tickHour follows it
 		std::optional<float>  fileDays_;         // the loaded file's clock, until it was compared with the game's
 		bool                  startClock_ = false;  // the state was made without a file: its hours start at the next clock
 		bool                  loadedClock_ = false; // the first clock after a load

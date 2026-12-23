@@ -23,6 +23,7 @@ add_library(LivingStarfield SHARED
 	src/core/PatchMemory.cpp
 	src/core/Seats.cpp
 	src/core/SiteRows.cpp
+	src/core/SpineRows.cpp
 	src/core/Thunks.cpp
 	src/save/CampaignId.cpp
 	src/save/CoSaveRead.cpp
@@ -42,10 +43,15 @@ add_library(LivingStarfield SHARED
 	src/sites/Reconcile.cpp
 	src/sites/SiteSeats.cpp
 	src/sites/Touch.cpp
+	src/spine/Spine.cpp
+	src/spine/SpineSeats.cpp
+	src/spine/Store.cpp
+	src/spine/Systems.cpp
+	src/spine/Tick.cpp
 	src/settings/Apply.cpp
 	src/settings/Options.cpp
 )
-target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/save src/settings src/sites)
+target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/save src/settings src/sites src/spine)
 target_include_directories(LivingStarfield SYSTEM PRIVATE third_party/sfse)
 target_compile_definitions(LivingStarfield PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 target_compile_options(LivingStarfield PRIVATE ${LS_WARNINGS})
