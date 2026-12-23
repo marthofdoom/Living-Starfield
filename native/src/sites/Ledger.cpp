@@ -110,6 +110,23 @@ namespace ls::sites
 		std::erase_if(book.state.sites.pending, [&](const Pending& p) { return p.instance == instance; });
 	}
 
+	// PEND names what leaves while the game has it (Limit.cpp), and follows it to its new id behind a load. A copy made again
+	// since then has the identity of a tombstone. A weak site the game has deleted and made again is not known here.
+	bool Ledger::HasLeft(Book& book, std::uint32_t instance)
+	{
+		const FormRef   ref = RefOf(book, instance);
+		const SiteData& data = book.state.sites;
+		const auto      pending = std::find_if(data.pending.begin(), data.pending.end(), [&](const Pending& p) { return p.instance == ref; });
+		if (pending == data.pending.end() || ByInstance(book, ref)) {
+			return false;
+		}
+		if (pending->route == kRoute_Left) {
+			return true;
+		}
+		const std::uint64_t identity = IdentityOf(book, pending->planet, pending->layout, pending->longitude, pending->latitude);
+		return identity && std::any_of(data.tombs.begin(), data.tombs.end(), [&](const Tomb& t) { return t.identity == identity; });
+	}
+
 	bool Ledger::IsPlaced(Book& book, std::uint32_t instance)
 	{
 		const FormRef               ref = RefOf(book, instance);
@@ -222,6 +239,17 @@ namespace ls::sites
 				s.latitude = latitude;
 				s.flags &= static_cast<std::uint16_t>(~(kSite_Weak | kSite_NoPosition));
 				std::erase_if(data.tombs, [&](const Tomb& t) { return t.identity == identity; });
+			} else if (placed && ((known->site.flags & kSite_NoPosition) || (planet.Any() && !known->site.planet.Any()))) {
+				// Entered while the site manager or the planet's form was not there. Without a layout it stays weak, but its
+				// place is what a later run finds it by (Reconcile.cpp).
+				Site& s = known->site;
+				s.planet = planet.Any() ? planet : s.planet;
+				s.layout = layout.Any() ? layout : s.layout;
+				s.longitude = longitude;
+				s.latitude = latitude;
+				s.flags &= static_cast<std::uint16_t>(~kSite_NoPosition);
+				countDue_ = true;
+				log::Line("LS site %016llX has a place now: planet=%04X:%06X lon=%.6f lat=%.6f", static_cast<unsigned long long>(s.identity), unsigned{ planet.plugin }, planet.local, longitude, latitude);
 			}
 			DropPending(book, ref);
 			return known;

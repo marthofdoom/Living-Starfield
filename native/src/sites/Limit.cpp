@@ -60,10 +60,11 @@ namespace ls::sites
 		}
 		for (const std::size_t i : leave) {
 			const Site& s = data.entries[i].site;
-			// While the game still has it, a touch can bring it back (6.5): only PEND can tell its identity then.
-			if (ids[i] && !(s.flags & (kSite_Weak | kSite_NoPosition))) {
+			// While the game still has it, a touch can bring it back (6.5): only PEND can tell its identity then. And the engine's
+			// mark must not: PEND shows a backfill that it has left (HasLeft), also for a weak one.
+			if (ids[i] && !(s.flags & kSite_NoPosition)) {
 				DropPending(book, s.instance);
-				data.pending.push_back({ s.instance, s.planet, s.layout, s.longitude, s.latitude, book.hour, 0 });
+				data.pending.push_back({ s.instance, s.planet, s.layout, s.longitude, s.latitude, book.hour, kRoute_Left });
 			}
 			data.tombs.push_back({ s.identity, book.hour, kRemoval_Limit, s.flags });
 			book.state.spine.Log({ book.hour, spine::kEvent_SiteLeft, {}, s.planet, s.identity, s.lastTouchHour });

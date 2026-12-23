@@ -25,6 +25,7 @@
 #include <iterator>
 #include <map>
 #include <stdexcept>
+#include <type_traits>
 
 using namespace ls;
 using namespace ls::save;
@@ -143,15 +144,19 @@ namespace
 		l.state.spine = s.spine;
 		return Dump(l);
 	}
+	// What a file of the two holds: UNDR has the state's events and then those of the queue.
+	State InFile(State s, const Moment& m)
+	{
+		s.sites.undrained.insert(s.sites.undrained.end(), m.queued.begin(), m.queued.end());
+		return s;
+	}
 	bool Same(const State& a, const State& b)
 	{
 		bool ok = a.campaign == b.campaign && a.dllAbsent == b.dllAbsent && a.backfillOwed == b.backfillOwed && a.plugins.Names() == b.plugins.Names() &&
 		          a.world.tickHour == b.world.tickHour && a.world.startHour == b.world.startHour && a.world.simVersion == b.world.simVersion &&
 		          a.world.runInDone == b.world.runInDone && a.world.seed == b.world.seed && std::equal(a.world.random, a.world.random + 2, b.world.random) &&
 		          std::equal(a.world.pace, a.world.pace + 3, b.world.pace) && a.carried.size() == b.carried.size();
-		State whole = b;
-		whole.sites.undrained = a.sites.undrained;  // a file's list also has what was in the queue
-		ok = ok && SitesOf(a) == SitesOf(whole);
+		ok = ok && SitesOf(a) == SitesOf(b);
 		for (std::size_t i = 0; ok && i < a.carried.size(); ++i) {
 			ok = a.carried[i].header == b.carried[i].header && a.carried[i].payload == b.carried[i].payload;
 		}
@@ -188,7 +193,7 @@ static void TestFormat()
 	Loaded       l;
 	{
 		const bool good = ReadBytes(file, l) == Verdict::Good;
-		Check(good && Same(l.state, s) && l.seq == 42 && l.key == 0x123456 && l.writtenFromSeq == 41 && l.writtenFromKey == 0xABCDEF && l.state.fromSeq == 42 &&
+		Check(good && Same(l.state, InFile(s, m)) && l.seq == 42 && l.key == 0x123456 && l.writtenFromSeq == 41 && l.writtenFromKey == 0xABCDEF && l.state.fromSeq == 42 &&
 		          l.state.fromKey == 0x123456 && l.flags == (kFile_Amnesty | kFile_DllAbsent | kFile_Backfill) && l.hour == 5001 && l.days == 208.375f &&
 		          l.gameVersion == m.gameVersion && l.pluginVersion == m.pluginVersion && l.utcMs == m.utcMs && l.options == m.options && l.dropped == 0 && l.format == 1,
 			"file: round trip of header, PLUG, WRLD and OPTS");
@@ -313,7 +318,7 @@ static void TestFormat()
 		SetLe<std::uint16_t>(b.header.data() + 8, 40);
 		b.payload.resize(40);
 		Loaded     x, y;
-		const bool ok = ReadBytes(longer.Join(), x) == Verdict::Good && Same(x.state, s) && ReadBytes(shorter.Join(), y) == Verdict::Good &&
+		const bool ok = ReadBytes(longer.Join(), x) == Verdict::Good && Same(x.state, InFile(s, m)) && ReadBytes(shorter.Join(), y) == Verdict::Good &&
 		                y.state.world.random[1] == s.world.random[1] && y.state.world.pace[0] == 0;
 		Check(ok, "file: a longer record is read as far as it is known, a shorter one is filled with 0");
 	}
@@ -322,7 +327,7 @@ static void TestFormat()
 		SetLe<std::uint16_t>(newer.header.data() + 4, 7);
 		SetLe<std::uint16_t>(newer.header.data() + 6, 2);
 		SetLe<std::uint16_t>(other.header.data() + 4, 7);
-		Check(ReadBytes(newer.Join(), l) == Verdict::Newer && ReadBytes(other.Join(), l) == Verdict::Good && Same(l.state, s) && l.format == 7,
+		Check(ReadBytes(newer.Join(), l) == Verdict::Newer && ReadBytes(other.Join(), l) == Verdict::Good && Same(l.state, InFile(s, m)) && l.format == 7,
 			"file: a format whose oldest reader is newer than ours is refused; a newer format that ours may read is read");
 	}
 	{
@@ -376,6 +381,69 @@ static void TestFormat()
 	}
 }
 
+// No field is added to a frozen record, not even into its spare bytes. The records in memory are filled with FF as raw bytes,
+// so a new member is not 0 either, and in the file every byte must be FF but the spare ones.
+static void TestSpareBytes()
+{
+	const auto full = [](auto& record) {
+		static_assert(std::is_trivially_copyable_v<std::remove_reference_t<decltype(record)>>);
+		std::memset(static_cast<void*>(&record), 0xFF, sizeof(record));
+	};
+	State  s;
+	Moment m;
+	full(s.world);
+	full(s.sites.entries.emplace_back());
+	full(s.sites.pending.emplace_back());
+	full(s.sites.undrained.emplace_back());
+	full(s.sites.tombs.emplace_back());
+	full(s.spine.bodies.emplace_back());
+	full(s.spine.presences.emplace_back());
+	full(s.spine.systems.emplace_back());
+	full(s.spine.factions.emplace_back());
+	full(s.spine.events.emplace_back());
+	m.seq = m.key = m.gameVersion = m.pluginVersion = 0xFFFFFFFF;
+	m.utcMs = ~0ull;
+	m.days = 208.375f;
+	struct Range
+	{
+		std::size_t from, to;
+	};
+	const struct
+	{
+		const char*        tag;
+		std::size_t        size;
+		std::vector<Range> spare;
+	} records[] = { { "WRLD", 64, { { 11, 16 }, { 52, 64 } } }, { "SITE", 96, { { 92, 96 } } }, { "SITS", 32, {} }, { "PEND", 40, { { 39, 40 } } }, { "UNDR", 12, { { 7, 8 } } },
+		{ "TOMB", 16, { { 13, 14 } } }, { "BODY", 56, { { 50, 56 } } }, { "BDFC", 20, {} }, { "SYST", 24, { { 14, 24 } } }, { "FACT", 24, { { 23, 24 } } }, { "EVNT", 32, {} } };
+	const Bytes file = WriteFile(s, m);
+	Parts       parts(file);
+	bool        ok = GetLe<std::uint16_t>(file.data() + 22) == 0 && GetLe<std::uint32_t>(file.data() + 64) == 0;
+	for (const Parts::Section& section : parts.sections) ok &= GetLe<std::uint16_t>(section.header.data() + 10) == 0;
+	Parts used = parts;  // the same with something in the spare bytes, as if a later DLL had put it there
+	for (const auto& r : records) {
+		Parts::Section* const section = parts.Find(r.tag);
+		if (!section || section->payload.size() != r.size || GetLe<std::uint16_t>(section->header.data() + 8) != r.size) {
+			ok = false;
+			continue;
+		}
+		for (std::size_t i = 0; i < r.size; ++i) {
+			const bool spare = std::any_of(r.spare.begin(), r.spare.end(), [&](const Range& at) { return i >= at.from && i < at.to; });
+			if (section->payload[i] != (spare ? 0 : 0xFF)) {
+				std::printf("     %s +%zu is %02X\n", r.tag, i, unsigned{ section->payload[i] });
+				ok = false;
+			}
+			if (spare) used.Find(r.tag)->payload[i] = 0x55;
+		}
+	}
+	Check(ok, "file: with FF in every byte of the records in memory, the spare bytes of format 1 are 0 and every other one is FF: no field was added");
+	Loaded     l;
+	const bool read = ReadBytes(used.Join(), l) == Verdict::Good;
+	Parts      again(WriteFile(l.state, m));
+	ok = read && again.sections.size() == parts.sections.size();
+	for (std::size_t i = 0; ok && i < parts.sections.size(); ++i) ok = again.sections[i].header == parts.sections[i].header && again.sections[i].payload == parts.sections[i].payload;
+	Check(ok, "file: what stands in the spare bytes of a file is not read: they are 0 again in the next one");
+}
+
 // The files of format 1 are frozen (Docs/PLAN-STARTER.md 3.4). `write` only makes one that is not there: a new format's.
 static void TestGolden(const std::string& folder, bool write)
 {
@@ -406,7 +474,7 @@ static void TestGolden(const std::string& folder, bool write)
 		const Bytes       bytes{ std::istreambuf_iterator<char>(a), {} };
 		const std::string text{ std::istreambuf_iterator<char>(b), {} };
 		Loaded            l;
-		const bool        good = ReadBytes(bytes, l) == Verdict::Good && !text.empty() && Dump(l) == text && Same(l.state, f.state);
+		const bool        good = ReadBytes(bytes, l) == Verdict::Good && !text.empty() && Dump(l) == text && Same(l.state, InFile(f.state, f.moment));
 		char              what[160];
 		std::snprintf(what, sizeof(what), "golden file %s.lsv: reads as its .txt says, and the writer still makes the same %zu bytes", f.name, bytes.size());
 		Check(good && WriteFile(f.state, f.moment) == bytes, what);
@@ -440,7 +508,7 @@ static void TestGolden(const std::string& folder, bool write)
 // An update of the plugin: a save made with the file of an older stage is loaded, played and saved with this one.
 static void TestUpgrade(const std::string& folder)
 {
-	const State now = FullState();
+	const State now = InFile(FullState(), FullMoment());  // nobody handles the events of UNDR in this session: they stay
 	State       w5 = now, w4 = now;
 	w5.spine.bodies[0].flags = 6;  // BODY version 1: flag 1 on Earth was "closed", so it is not an opened one
 	w4.spine = {};
@@ -952,6 +1020,7 @@ static void TestRetention()
 void TestSave(const std::string& golden, bool write)
 {
 	TestFormat();
+	TestSpareBytes();
 	TestGolden(golden, write);
 	TestUpgrade(golden);
 	TestFormDisk();

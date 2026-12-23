@@ -17,11 +17,12 @@ namespace ls::sites
 {
 	namespace
 	{
-		bool CanMove(const Site& s) { return !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed && s.planet.Any(); }
+		bool CanMove(const Site& s) { return !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed; }
 		bool IsRunTime(std::uint32_t id) { return (id >> 24) == 0xFF; }
 	}
 
-	// The instances the last walk found at this place whose form is there.
+	// The instances the last walk found at this place whose form is there. No planet: the engine had no form for it when the
+	// site was entered, and the position decides alone (two numbers of 64 bits).
 	std::vector<std::uint32_t> Ledger::HeldAt(Book& book, const FormRef& planet, double longitude, double latitude)
 	{
 		if (places_.empty()) {
@@ -40,7 +41,7 @@ namespace ls::sites
 		auto       at = std::lower_bound(places_.begin(), places_.end(), place, [](const Record& r, const auto& p) { return std::tie(r.longitude, r.latitude) < p; });
 		for (; at != places_.end() && at->longitude == longitude && at->latitude == latitude; ++at) {
 			const void* const form = engine_->forms.lookupForm(at->instance);
-			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && PlanetOf(book, at->body) == planet) {
+			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && (!planet.Any() || PlanetOf(book, at->body) == planet)) {
 				out.push_back(at->instance);
 			}
 		}
@@ -151,7 +152,7 @@ namespace ls::sites
 		SiteData&                  data = book.state.sites;
 		std::vector<std::size_t>   missing;
 		std::vector<std::uint32_t> ids(data.entries.size(), 0);
-		std::size_t                live = 0, found = 0, moved = 0, back = 0;
+		std::size_t                live = 0, found = 0, moved = 0, back = 0, blind = 0, placeless = 0;
 		bool                       gone = false, ask = !data.pending.empty();
 		{
 			const std::lock_guard hold(book.lock);  // a save may add to PLUG
@@ -164,8 +165,10 @@ namespace ls::sites
 				}
 				++live;
 				ids[i] = InstanceId(book, s);
+				blind += s.kind != kKind_Fixed && (s.flags & kSite_NoPosition);
 				if (ids[i]) {
 					++found;
+					placeless += s.kind != kKind_Fixed && !CanMove(s);
 					ask = ask || s.kind != kKind_Fixed;
 				} else if (pass != Pass::Light || !(s.flags & kSite_Unverified)) {
 					missing.push_back(i);
@@ -175,9 +178,9 @@ namespace ls::sites
 		// What was called gone too early is found again by the walk of the next load.
 		gone = gone && pass != Pass::Light;
 		ask = ask && pass != Pass::Light;  // between two loads an id stays, and Create.cpp sees one that is given away
-		if ((!missing.empty() || gone || ask) && !walked_) {
+		if ((!missing.empty() || gone || ask || placeless) && !walked_) {
 			walked_ = Walk(*engine_, records_);
-			if (!walked_) {
+			if (!walked_ && (!missing.empty() || gone || ask)) {
 				return;  // no site manager now: the load's pass stays due, the light one comes again
 			}
 		}
@@ -227,13 +230,20 @@ namespace ls::sites
 			FindMoved(book, missing, gone, moved, back);
 		}
 
-		if (pass == Pass::Load) {
-			// Nothing here finds a site again whose id is new and whose place nobody knows. The engine's own marks of what the
-			// player discovered or examined do: the backfill enters it anew, in this frame, before any guard is precise.
-			const auto blind = std::count_if(missing.begin(), missing.end(), [&](std::size_t i) { return data.entries[i].site.kind != kKind_Fixed && !CanMove(data.entries[i].site); });
-			if (blind > 0) {
-				book.state.backfillOwed = true;
-				log::Line("LS %zu missing sites have no known place: the backfill looks for them", static_cast<std::size_t>(blind));
+		if (pass == Pass::Load && blind) {
+			// Nothing here finds a site again whose id is new and whose place nobody knows, and an id that some record names can be
+			// a stranger's. The engine's own marks of what the player discovered or examined lead to it: the backfill enters it
+			// anew, in this frame, before any guard is precise.
+			book.state.backfillOwed = true;
+			log::Line("LS %zu sites have no known place: the backfill looks for them", blind);
+		}
+		if (pass != Pass::Load && walked_) {
+			// In the run in which it was entered the id leads to its place. Behind a load the backfill comes first: it enters the
+			// real site if the id is a stranger's now.
+			for (std::size_t i = 0; i < ids.size(); ++i) {
+				if (ids[i] && data.entries[i].site.kind != kKind_Fixed && (!CanMove(data.entries[i].site) || !data.entries[i].site.planet.Any())) {
+					Enter(book, ids[i]);  // the entry of that id: it gets what the record says
+				}
 			}
 		}
 		if (!missing.empty()) {

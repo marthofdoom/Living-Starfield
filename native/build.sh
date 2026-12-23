@@ -54,6 +54,17 @@ if grep -rniE 'commonlib|/home/|/mnt/|marth@|C:\\\\Users' "$HERE/src" "$HERE/tes
 	echo "FAIL a CommonLib reference or a personal path in the sources"; exit 1
 fi
 echo "ok   no CommonLib reference and no local path in the sources"
+# Format 1 of the per-save file is frozen (Docs/PLAN-STARTER.md 3.4). Its reader as a whole, and of the writer the functions of its
+# sections and their rows in the table, which end with OPTS: what a new section needs goes below them.
+frozen() {  # $1 = name, $2 = its hash; the text on stdin
+	local got
+	got=$(tr -d '\r' | sha256sum | cut -d' ' -f1)
+	[ "$got" = "$2" ] || { echo "FAIL $1 has changed ($got): format 1 is frozen, new state gets a section of its own (Docs/PLAN-STARTER.md 3.4)"; exit 1; }
+}
+frozen "save/readers/V1.cpp" 4a7638ea594ef92f146721245400a531bf7c13620339c3883844e481b818ae74 < "$HERE/src/save/readers/V1.cpp"
+frozen "the writer of format 1's sections (save/CoSaveWrite.cpp)" 4af4ebc7fbd791e25b253feefbe48c00496c017b26ec66f4e0d4488000d3d17b \
+	< <(sed -n -e '/^\t\t\/\/ Each appends its payload/,/^\t\tstd::uint32_t Opts(/p' -e '/^\t\tconstexpr Section kSections/,/{ "OPTS"/p' "$HERE/src/save/CoSaveWrite.cpp")
+echo "ok   the frozen reader and writer of format 1 are as they were at the freeze"
 # The density test is reached from the release sources only through `#ifdef LS_DEV_DENSITYTEST` blocks (no #else, no
 # #ifndef, no `#if defined`), and nothing outside those blocks names the dev code.
 if grep -rn 'LS_DEV_DENSITYTEST' "$HERE/src" --exclude-dir=dev | grep -vE ':[0-9]+:#ifdef LS_DEV_DENSITYTEST$'; then

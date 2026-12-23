@@ -353,6 +353,23 @@ namespace
 			++stamp;
 			g_ledger.Renew();
 		}
+		void Restart(std::uint32_t shift)  // loaded in a new run of the game: every site and its marker have other ids, the marks stay
+		{
+			const std::map<std::uint32_t, Built>   old = w.sites;
+			std::map<std::uint32_t, std::uint32_t> flags;
+			for (const auto& [id, s] : old) {
+				if (s.marker) flags[id] = game::At<std::uint32_t>(game::At<const void*>(w.forms[s.marker].get(), game::kRef_Extra), game::kMarker_Flags);
+			}
+			w.sites.clear();
+			for (auto f = w.forms.begin(); f != w.forms.end();) f = (f->first >> 24) == 0xFF ? w.forms.erase(f) : std::next(f);
+			for (const auto& [id, s] : old) {
+				Built& now = w.Add(id + shift, s.body, s.longitude, s.latitude, s.marker ? s.marker + shift : 0, flags[id]);
+				now.scanned = s.scanned;
+				now.requested = s.requested;
+				now.scanByte = s.scanByte;
+			}
+			Load();
+		}
 		void Create(std::uint32_t instance, std::uint32_t layout = kLayout + 1)
 		{
 			const Built& s = w.sites[instance];
@@ -939,13 +956,97 @@ static void TestReconcileStrangers()
 		r.Load();
 		r.Frame();
 		const Entry* const e = r.Of(0xFF000400);
-		ok &= r.Precise() && Logged("LS 2 missing sites have no known place") && Logged("LS backfill records=7 ") && e && (e->site.flags & kSite_Discovered) && !(e->site.flags & kSite_NoPosition) &&
+		ok &= r.Precise() && Logged("LS 2 sites have no known place") && Logged("LS backfill records=7 ") && e && (e->site.flags & kSite_Discovered) && !(e->site.flags & kSite_NoPosition) &&
 		      e->site.longitude == 5 && !r.Goes(0xFF000400) && !r.Of(0xFF000401) && r.Goes(0xFF000401) && Count(r, kSite_Gone) == 2 && r.state.sites.entries.size() == 8;
 		g_log.clear();
 		r.Load();
 		r.Frame();
 		Check(ok && r.Precise() && !Logged("LS backfill") && !r.Goes(0xFF000400) && r.state.sites.entries.size() == 8 && !r.w.badLock,
 			"reconcile: missing entries without a position call the backfill in the same frame: what the engine has marked is kept under its new id; the next load calls none");
+	}
+}
+
+// Sites entered while something of their place could not be told.
+static void TestPlaces()
+{
+	{
+		// The engine gives no form for the planet: the position alone finds the site again, at every restart.
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 25, 5, 5, 0xFF800300, 0x20);
+		r.Mark(0xFF800300);
+		r.Frame();
+		const Entry* const  e = r.Of(0xFF000300);
+		const std::uint64_t identity = e ? e->site.identity : 0;
+		bool                ok = e && !e->site.planet.Any() && !(e->site.flags & kSite_NoPosition);
+		for (std::uint32_t k = 1; k <= 4; ++k) {
+			g_log.clear();
+			r.Restart(0x1000);
+			r.Frame();
+			const Entry* const now = r.Of(0xFF000300 + k * 0x1000);
+			ok &= r.Precise() && r.state.sites.entries.size() == 6 && Count(r, kSite_Gone) == 0 && !Logged("LS backfill") && now && now->site.identity == identity && !r.Goes(0xFF000300 + k * 0x1000);
+		}
+		Check(ok, "places: a site whose planet has no form is found by its position over four restarts: no backfill, no gone entry");
+		// Its planet has one later.
+		r.w.Make(kBodyForms + 25, game::kType_Planet);
+		r.Restart(0x1000);
+		r.Frame();
+		const Entry* const named = r.Of(0xFF000300 + 5 * 0x1000);
+		Check(named && named->site.identity == identity && named->site.planet.local == kBodyForms + 25 && !Logged("LS backfill"), "places: ... and it gets its planet when that has a form");
+	}
+	for (const bool visited : { true, false }) {
+		// Touched while the site manager was not there. The engine has no mark of a visit: only the place leads to it.
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 7, 5, 5, 0xFF800300, visited ? 0 : 0x20);
+		r.w.up = false;
+		if (visited) {
+			r.w.Stand(0xFF000300);
+		} else {
+			r.Mark(0xFF800300);
+		}
+		r.Frame(1000);
+		const bool blind = r.Of(0xFF000300) && (r.Of(0xFF000300)->site.flags & kSite_NoPosition);
+		const std::uint64_t identity = r.Of(0xFF000300)->site.identity;
+		r.Frame(60000);  // still not there: nothing else of the minute's pass waits for it
+		r.w.up = true;
+		r.w.Stand(0);
+		r.Frame(60000);
+		const Entry* const e = r.Of(0xFF000300);
+		const bool         placed = e && e->site.identity == identity && (e->site.flags & (kSite_NoPosition | kSite_Weak)) == kSite_Weak && e->site.planet.local == kBodyForms + 7 && e->site.longitude == 5 &&
+		                    e->site.latitude == 5;
+		const std::uint32_t walks = r.w.walks;
+		r.Frame(60000);
+		const bool quiet = r.w.walks == walks;
+		g_log.clear();
+		r.Restart(0x1000);
+		r.Frame();
+		const Entry* const now = r.Of(0xFF001300);
+		Check(blind && placed && quiet && r.Precise() && !Logged("LS backfill") && now && now->site.identity == identity && (now->site.flags & (visited ? kSite_Visited : kSite_Discovered)) &&
+		          !r.Goes(0xFF001300) && r.state.sites.entries.size() == 6 && Count(r, kSite_Gone) == 0 && !r.w.badLock,
+			visited ? "places: a visited site entered without its place gets it in the minute's pass, with one walk; a restart keeps the site, without a backfill" :
+			          "places: the same for a discovered one: no backfill, one entry, its history");
+	}
+	{
+		// Saved before that, and in the new run its id is a site's nobody knows: that one is kept, and the real one too.
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 7, 5, 5, 0xFF800300, 0x20);
+		r.w.up = false;
+		r.Mark(0xFF800300);
+		r.Frame();
+		r.w.up = true;
+		r.w.Remove(0xFF000300);
+		r.w.Add(0xFF000300, 8, 6, 6, 0xFF800300);
+		r.w.Add(0xFF000400, 7, 5, 5, 0xFF800400, 0x20);
+		r.Load();
+		r.Frame();
+		const bool both = r.Precise() && Logged("LS 1 sites have no known place") && r.Of(0xFF000400) && !r.Goes(0xFF000400) && !r.Goes(0xFF000300);
+		g_log.clear();
+		r.Restart(0x1000);
+		r.Frame();
+		Check(both && r.Precise() && !Logged("LS backfill") && !r.Goes(0xFF001400) && r.state.sites.entries.size() == 7 && Count(r, kSite_Gone) == 0,
+			"places: an entry loaded without its place calls the backfill even when its id is some site's now: the real one is kept; the next restart calls none");
 	}
 }
 
@@ -1215,6 +1316,94 @@ static void TestLimit()
 	Check(game::Load32(s.w.setting + game::kSetting_Value) == 250 && Logged("LS !!!! uPlanetContentMaxSavedOverlays is 250"), "limit: a count limit that is not vanilla's is left alone");
 }
 
+// A full ledger and a backfill: what has left at the limit stays out, though the engine still holds it and its mark.
+static void TestLeftSites()
+{
+	constexpr std::uint32_t kAll = 2300, kFirst = 0xFF010000, kMarks = 0xFF900000;
+	for (const bool made : { true, false }) {  // false: made without us, their layout is not known
+		Run r;
+		for (std::uint32_t i = 0; i < kAll; ++i) {
+			r.w.Add(kFirst + i, 7 + i % 2, 0.001 * i, -0.0005 * i, kMarks + i, 0x20);
+			if (made) r.Create(kFirst + i);
+			r.Mark(kMarks + i);
+			if (i % 100 == 99) {
+				r.hour += 10;
+				r.Frame();
+			}
+		}
+		const auto kept = [&](std::uint32_t shift) {
+			std::uint32_t n = 0;
+			for (std::uint32_t i = 300; i < kAll; ++i) n += r.Of(kFirst + shift + i) != nullptr;
+			return n;
+		};
+		const auto back = [&](std::uint32_t shift) {
+			std::uint32_t n = 0;
+			for (std::uint32_t i = 0; i < 300; ++i) n += r.Of(kFirst + shift + i) != nullptr;
+			return n;
+		};
+		bool ok = r.state.sites.entries.size() == 2000 && kept(0) == 2000 && r.state.sites.tombs.size() == 300;
+		// One entry that no place leads to, saved at once; then a new run of the game. It and its successor need two places.
+		r.hour += 10;
+		r.w.Add(0xFF0F0000, 7, 5, 5, 0xFF9F0000, 0x20);
+		r.w.up = false;
+		r.Mark(0xFF9F0000);
+		r.Frame();
+		r.w.up = true;
+		r.hour += 10;
+		r.Restart(0x4000);
+		r.Frame();
+		r.Frame();
+		ok &= r.Precise() && Logged("LS backfill records=2301 discovered=2301") && kept(0x4000) == 1998 && back(0x4000) == 0 && r.Of(0xFF0F4000) && r.state.sites.entries.size() == 2000 &&
+		      r.state.sites.tombs.size() == 302 && r.Goes(kFirst + 0x4000) && !r.Goes(kFirst + 0x4000 + 302) && Logged("301 sites that had left the ledger at its limit stay out");
+		// A session without the DLL, or a lost file: the backfill is owed for another reason. Twice.
+		for (std::uint32_t k = 2; k <= 3; ++k) {
+			r.hour += 10;
+			r.state.backfillOwed = true;
+			r.Restart(0x4000);
+			r.Frame();
+			r.Frame();
+			ok &= r.Precise() && kept(k * 0x4000) == 1998 && back(k * 0x4000) == 0 && r.state.sites.tombs.size() == 302;
+		}
+		if (made) {
+			// The game deletes one that has left and makes it again: its tombstone has the identity of the copy.
+			r.w.Remove(kFirst + 3 * 0x4000 + 9);
+			r.Frame(60000);
+			r.w.Add(0xFF0E0000, 7 + 9 % 2, 0.001 * 9, -0.0005 * 9, 0xFF9E0000, 0x20);
+			r.Create(0xFF0E0000);
+			r.Frame();
+			r.state.backfillOwed = true;
+			r.Load();
+			r.Frame();
+			ok &= r.Precise() && !r.Of(0xFF0E0000) && r.state.sites.tombs.size() == 302;
+		}
+		// The creation of one of them, seen again, changes nothing; a touch brings it back.
+		const std::uint32_t one = kFirst + 3 * 0x4000 + 7;
+		r.Create(one);
+		r.Frame();
+		r.state.backfillOwed = true;
+		r.Load();
+		r.Frame();
+		ok &= !r.Of(one) && r.Precise();
+		r.Mark(kMarks + 3 * 0x4000 + 7);
+		r.hour += 10;
+		r.Frame();
+		Check(ok && r.Of(one) && !(r.Of(one)->site.flags & kSite_Weak) && r.state.sites.entries.size() == 2000 && !r.Goes(one) && !r.w.badLock,
+			made ? "limit: a full ledger, 300 left at the limit: backfills over three restarts bring none of them back and push out no kept site for them; a touch does bring one back" :
+			       "limit: the same for sites made without us, whose identity is a made-up one");
+	}
+	{
+		// A site nobody has known yet enters by the backfill, also when the ledger is full.
+		Run r;
+		r.Fill(2000);
+		r.hour += 10;
+		r.w.Add(0xFF00F000, 7, 3, 3, 0xFF80F000, 0x20);
+		r.state.backfillOwed = true;
+		r.Load();
+		r.Frame();
+		Check(r.Of(0xFF00F000) && r.state.sites.entries.size() == 2000 && r.state.sites.tombs.size() == 1, "limit: a discovered site without a history still enters a full ledger by the backfill");
+	}
+}
+
 static void TestTombs()
 {
 	Run r;
@@ -1330,9 +1519,11 @@ void TestSites()
 	TestRemovalAndRevival();
 	TestReconcile();
 	TestReconcileStrangers();
+	TestPlaces();
 	TestReplay();
 	TestBackfill();
 	TestLimit();
+	TestLeftSites();
 	TestTombs();
 	TestWithSession();
 	// The marker's flag stores the backfill rests on (12.1 item 2); witnesses only, the DLL does not ask for them.
