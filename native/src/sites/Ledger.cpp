@@ -167,8 +167,9 @@ namespace ls::sites
 
 	// The entry of a placed site: the one there is, a gone one that has come back, or a new one. What is known of the place
 	// comes from its creation (PEND) and from the engine's own record of it, which the caller has walked for in this frame.
-	Entry* Ledger::Enter(Book& book, std::uint32_t instance)
+	Entry* Ledger::Enter(Book& book, std::uint32_t instance, std::size_t* named)
 	{
+		const auto     say = [named] { return !named || ++*named <= kNamed; };
 		SiteData&      data = book.state.sites;
 		const FormRef  ref = RefOf(book, instance);
 		const auto     pending = std::find_if(data.pending.begin(), data.pending.end(), [&](const Pending& p) { return p.instance == ref; });
@@ -204,7 +205,9 @@ namespace ls::sites
 			known = known || !placed ? known : GoneAt(book, planet, layout, longitude, latitude);
 			if (known) {
 				Attach(*known, ref, instance, true);
-				log::Line("LS site %016llX is back as %08X, revivals=%u", static_cast<unsigned long long>(known->site.identity), instance, unsigned{ known->site.revivals });
+				if (say()) {
+					log::Line("LS site %016llX is back as %08X, revivals=%u", static_cast<unsigned long long>(known->site.identity), instance, unsigned{ known->site.revivals });
+				}
 			}
 		}
 		if (known) {
@@ -240,8 +243,10 @@ namespace ls::sites
 		limitDue_ = true;
 		Attach(data.entries.back(), ref, instance, false);
 		DropPending(book, ref);
-		log::Line("LS site %016llX entered: instance=%08X kind=%u planet=%04X:%06X layout=%04X:%06X lon=%.6f lat=%.6f%s", static_cast<unsigned long long>(s.identity), instance,
-			unsigned{ s.kind }, unsigned{ planet.plugin }, planet.local, unsigned{ layout.plugin }, layout.local, longitude, latitude, identity ? "" : " weak");
+		if (say()) {
+			log::Line("LS site %016llX entered: instance=%08X kind=%u planet=%04X:%06X layout=%04X:%06X lon=%.6f lat=%.6f%s", static_cast<unsigned long long>(s.identity), instance,
+				unsigned{ s.kind }, unsigned{ planet.plugin }, planet.local, unsigned{ layout.plugin }, layout.local, longitude, latitude, identity ? "" : " weak");
+		}
 		return &data.entries.back();
 	}
 
@@ -289,6 +294,7 @@ namespace ls::sites
 		}
 		walked_ = false;
 		if (due_) {
+			DropOldQueue(book);
 			Resolve(book, Pass::Load);
 			if (due_) {
 				return;  // the site manager is not there yet: everything waits, in amnesty

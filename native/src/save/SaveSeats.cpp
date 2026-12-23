@@ -42,6 +42,9 @@ namespace ls::save
 		std::uint8_t         g_fileIndex = 0;
 		const void* const*   g_calendar = nullptr;
 		bool                 g_cellsLogged = false;
+#ifdef LS_DEV_DENSITYTEST
+		LastSave g_lastSave;
+#endif
 
 		// The worker: a retention pass after each save. Never ends; the DLL is pinned.
 		HANDLE                   g_wake = nullptr;
@@ -215,6 +218,11 @@ namespace ls::save
 	void          SetOptions(std::string text) { g_session.SetOptions(std::move(text)); }
 	void          GiveUp() { g_session.GiveUp(); }
 	void          LogCampaign() { save::LogCampaign(g_session.cells); }
+#ifdef LS_DEV_DENSITYTEST
+	const LastSave& DevLastSave() { return g_lastSave; }
+	Session&        DevSession() { return g_session; }
+	Files&          DevFiles() { return g_files; }
+#endif
 
 	void LogEvents(std::uint32_t mainThreadId)
 	{
@@ -231,6 +239,9 @@ namespace ls::save
 				log::Line("LS retention moved=%u deleted=%u failed=%u", e.retained.moved, e.retained.deleted, e.retained.failed);
 				break;
 			case Event::Kind::Save:
+#ifdef LS_DEV_DENSITYTEST
+				g_lastSave = { g_lastSave.count + 1, e.what == What::Written, e.tid, e.seq, e.key, e.bytes, e.flushUs };
+#endif
 				switch (e.what) {
 				case What::Written:
 					log::Line("LS save %s bytes=%u serialize.us=%llu write.us=%llu flush.us=%llu tid=%u main=%u", FileName(e.seq, e.key).c_str(), e.bytes,

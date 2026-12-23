@@ -1,5 +1,5 @@
 #pragma once
-// Dev build only: shared between DevSeats.cpp, DensityTest.cpp, AutoRun.cpp, Landing.cpp and SiteCheck.cpp.
+// Dev build only: shared between DevSeats.cpp, DensityTest.cpp, AutoRun.cpp, Landing.cpp, SiteCheck.cpp and W6Run.cpp.
 #include "Ring.h"
 
 #include <atomic>
@@ -120,6 +120,9 @@ namespace ls::dev
 		bool (*is3DLoaded)(void* vm, std::uint32_t stack, void** ref) = nullptr;
 		void* const* tes = nullptr;
 	};
+	// Stores the scan of a reference: (ref, scanned, reason, with an event). Null: its row was not verified.
+	inline void (*g_setScanned)(void* reference, bool scanned, std::uint8_t reason, bool event) = nullptr;
+
 	extern SiteRoute g_siteRoute;  // filled in Plan(), emptied in Disarm()
 
 	struct Site
@@ -187,4 +190,14 @@ namespace ls::dev
 	bool AutoEnabled();
 	bool AutoAwaitingLoad();  // the next Loaded is one we asked for
 	bool AutoStanding();      // the player has arrived at the current spot and has not left
+	// The same route for W6Run.cpp: queues a console line (false: no route); lines queued and not run yet; idle enough for a landing.
+	bool          ConsoleLine(const char* line, bool quiet = false);
+	std::uint64_t ConsolePending();
+	bool          LandCanStart(const LandView& v);
+
+	// W6Run.cpp: the game session of stage W6, all in the frame job
+	void W6ReadIni(const char* text, std::size_t size);  // after AutoReadIni
+	bool W6Enabled();
+	void W6BeforeFrame();  // before the session's own frame
+	void W6Tick(std::uint64_t ms, std::uint32_t mainTid);
 }

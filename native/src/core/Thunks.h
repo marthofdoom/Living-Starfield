@@ -46,4 +46,12 @@ namespace ls::seats
 	void SetObserve(bool on);
 	bool Observing();
 	void LogObserved(std::uint32_t mainThreadId);
+
+#ifdef LS_DEV_DENSITYTEST
+	// Watch mode: P1 to P7 work as in the release and leave the same events as in observe mode, with the guards' answer as the
+	// result. The reader gets every event of both modes in LogObserved, before its line.
+	void SetWatch(bool on);
+	using SeenFn = void (*)(SeatIndex seat, std::uint32_t site, bool removed);
+	void SetSeen(SeenFn reader);
+#endif
 }

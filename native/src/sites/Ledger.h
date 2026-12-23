@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The site ledger and the site protection (Docs/PLAN-STARTER.md 5 and 6): which sites the player has discovered, examined
@@ -113,6 +114,8 @@ namespace ls::sites
 		std::size_t Protected() const { return protected_.Count(); }
 
 	private:
+		static constexpr std::size_t kNamed = 5;  // log lines of one kind for a pass: they are written one by one, under the state lock
+
 		struct Gone
 		{
 			std::uint32_t instance = 0;
@@ -151,7 +154,7 @@ namespace ls::sites
 		Entry*        ByInstance(Book& book, const FormRef& instance);
 		Entry*        ByIdentity(Book& book, std::uint64_t identity);
 		std::uint64_t IdentityOf(Book& book, const FormRef& planet, const FormRef& layout, double longitude, double latitude) const;  // 0 = not known
-		Entry*        Enter(Book& book, std::uint32_t instance);
+		Entry*        Enter(Book& book, std::uint32_t instance, std::size_t* named = nullptr);  // named: counts the new and the returned ones, and past kNamed they have no line
 		void          Mark(Book& book, Entry& entry, Touch touch, std::uint32_t hour, bool hourKnown);
 		void          Attach(Entry& entry, const FormRef& instance, std::uint32_t id, bool revived);
 		Entry*        GoneAt(Book& book, const FormRef& planet, const FormRef& layout, double longitude, double latitude);
@@ -161,10 +164,13 @@ namespace ls::sites
 		bool          IsPlaced(Book& book, std::uint32_t instance);  // a site of the site manager, not a worldspace a plugin put there
 
 		// Discovery.cpp, Touch.cpp
+		void*  ReferenceOf(std::uint32_t id) const;  // null: no such form, or one that is not a reference
+		void   DropOldQueue(Book& book);
 		Place  PlaceOf(void* reference) const;
 		Marker MarkerOf(std::uint32_t id, void* reference) const;
-		void   TouchMarker(Book& book, std::uint32_t reference, Touch touch, std::uint32_t hour);
-		bool   NeedsWalk(Book& book, std::uint32_t reference);
+		using Owners = std::vector<std::pair<std::uint32_t, std::uint32_t>>;  // marker reference, instance of its site
+		Owners MarkerOwners();
+		void   TouchMarker(Book& book, std::uint32_t reference, Touch touch, std::uint32_t hour, const Owners& owners);
 		void   DrainMarkers(Book& book);
 		void   PollVisit(Book& book);
 
@@ -177,8 +183,13 @@ namespace ls::sites
 			Walked,  // behind a backfill that ran to its end
 		};
 		void Resolve(Book& book, Pass pass);
+		std::vector<std::uint32_t> HeldAt(Book& book, const FormRef& planet, double longitude, double latitude);
+		bool        IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude);
+		bool        IsOtherWithoutPlace(Book& book, std::uint32_t id);
+		std::size_t MovePending(Book& book);
 		void FindMoved(Book& book, std::vector<std::size_t>& missing, bool gone, std::size_t& moved, std::size_t& back);
 		void Backfill(Book& book);
+		std::vector<std::uint32_t> MarkersOf(const void* world) const;  // the marker references a site's location names
 		void Limit(Book& book);
 		void Rebuild(Book& book);
 		void CountLimit(Book& book);
@@ -209,6 +220,8 @@ namespace ls::sites
 		std::uint32_t              visited_ = 0, visitedHour_ = 0;  // the site the player is in (form id), its last touch
 		std::vector<Record>        records_;                 // the last walk, of this frame when walked_
 		bool                       walked_ = false;
+		std::vector<Record>        places_;                  // of Resolve: records_ in the order of their positions
+		bool                       idsWork_ = false;         // of Resolve: the walk held an instance, and each one's id resolves
 		std::vector<std::uint32_t> extra_;  // instances kept without an entry: their marker did not resolve in the backfill
 		std::uint64_t              dropsLogged_ = 0;
 		std::uint32_t              stale_ = 0, lost_ = 0;  // since the last log line: entries of an older load, entries without a use

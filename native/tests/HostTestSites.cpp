@@ -37,7 +37,7 @@ namespace
 		std::uint32_t instance = 0, body = 0;
 		double        longitude = 0, latitude = 0;
 		std::uint32_t marker = 0;  // reference id, 0 = no marker in it
-		bool          scanned = false, requested = false, scanByte = true;  // scanned: its marker; scanByte: +0x30 of the record, set by CreateSite
+		bool          scanned = false, requested = false, scanByte = true;  // scanned: its marker; scanByte: +0x30 of the record, for some sites set by CreateSite
 		std::uint32_t cell = 0;
 	};
 	struct Table  // one of the engine's hash tables, entries of 0x20
@@ -106,7 +106,7 @@ namespace
 		}
 		Form* Marker(std::uint32_t id, const Form* cell, std::uint32_t flags = 0, std::uint16_t type = 40, std::uint16_t category = 3)
 		{
-			Form* const ref = Make(id, 0x40);
+			Form* const ref = Make(id, 0x4A);  // REFR
 			Form* const extra = Part();
 			SetLe(extra->b + game::kMarker_Flags, flags);
 			SetLe(extra->b + game::kMarker_Type, type);
@@ -588,6 +588,30 @@ static void TestTouches()
 		"ledger: a site made without us is weak, with the engine's planet and position; its creation, seen later, names it");
 }
 
+static void TestFarMarkers()
+{
+	// A far marker whose worldspace the engine does not know as placed yet: the site's own record tells (LOG W6).
+	Run        f;
+	f.w.Add(0xFF000006, 7, 1.1, 1.2, 0xFF800006);
+	f.w.Add(0xFF000007, 9, 1.3, 1.4, 0xFF800007);  // on another planet
+	f.w.Add(0xFF000008, 7, 1.5, 1.6, 0xFF800008);
+	f.Create(0xFF000006);
+	f.w.Marker(0xFF800006, f.w.Cell(0, 0x400));
+	f.w.Marker(0xFF800007, f.w.Cell(0, 0x400));
+	Galaxy::Point(f.w.Marker(0xFF800008, nullptr), game::kRef_Cell, nullptr);  // in no cell at all
+	f.w.Marker(0x00005004, f.w.Cell(0, 0x400));
+	for (const std::uint32_t id : { 0xFF800006u, 0xFF800007u, 0xFF800008u, 0x5004u }) f.Mark(id, kTouch_Examined);
+	f.Frame();
+	const Entry* const far = f.Of(0xFF000006);
+	Check(f.state.sites.entries.size() == 2 && far && far->site.flags == (kSite_Examined | kSite_Travel | kSite_Protected) && far->site.layout.local == kLayout + 1 &&
+	          far->site.marker.local == 0xFF800006 && f.Of(0xFF000008) && !f.Goes(0xFF000006) && !f.Goes(0xFF000008) && f.Goes(0xFF000007) && f.w.walks == 1 && !f.w.badLock &&
+	          Logged("site=FF000006 type=40 category=3 by=record"),
+		"ledger: a far marker that does not tell its site is found through the sites of this planet, with one walk: an examined site is kept");
+	f.Mark(0xFF800006);
+	f.Frame();
+	Check(f.state.sites.entries.size() == 2 && f.Of(0xFF000006)->site.flags == (kSite_Examined | kSite_Discovered | kSite_Travel | kSite_Protected), "ledger: discovered from far away, it is the same site, not a fixed place");
+}
+
 static void TestRemovalAndRevival()
 {
 	Run r;
@@ -664,16 +688,18 @@ static void TestReconcile()
 		Run r;
 		r.Fill(200);
 		r.Mark(0xFF800003, kTouch_Examined);  // the save finds it in the queue
+		r.w.sites[0xFF000103].scanned = true;  // stored before the event is sent
 		const std::size_t before = r.state.sites.entries.size();
 		r.hour = 110;
 		r.Load();
 		const bool waiting = !g_ledger.Settled() && r.state.sites.undrained.size() == 1 && !r.Goes(0xFF000100);
 		r.hour = 150;
 		r.Frame();
-		const bool twice = r.Of(0xFF000103)->site.examinedHour == 150 && r.Of(0xFF000103)->site.lastTouchHour == 150;  // still in the queue of this session: dropped by its stamp
+		const bool twice = r.Of(0xFF000103)->site.examinedHour != 0;  // still in the queue of this session: dropped by its stamp
 		Check(before == 200 && waiting && g_ledger.Settled() && Count(r, kSite_Gone) == 0 && Count(r, kSite_Protected) == 200 && g_ledger.Protected() == 200 && !twice &&
-		          r.Of(0xFF000103)->site.examinedHour == 110 && r.state.sites.undrained.empty() && r.Of(0xFF000100)->site.lastSeenHour == 150,
-			"reconcile: 200 sites through a file: all resolve, precise; a marker event the save found in the queue is replayed with its hour");
+		          (r.Of(0xFF000103)->site.flags & kSite_Examined) && r.Of(0xFF000103)->site.lastTouchHour == 150 && r.state.sites.undrained.empty() && r.Of(0xFF000100)->site.lastSeenHour == 150 &&
+		          r.Precise() && Logged("LS 1 marker events of this save had not been handled") && Logged("discovered=0 examined=1"),
+			"reconcile: 200 sites through a file: all resolve; for a marker event the save found in the queue the backfill runs and finds the touch, precise in the same frame");
 		// Three of 200 are not there.
 		for (const std::uint32_t i : { 5u, 6u, 7u }) r.w.Remove(0xFF000100 + i);
 		r.Load();
@@ -691,7 +717,7 @@ static void TestReconcile()
 		r.Frame();
 		// Played on without the DLL or not: the backfill's walk decides, in the same frame.
 		const bool first = r.Precise() && Count(r, kSite_Gone) == 53 && Count(r, kSite_Unverified) == 0 && Logged("LS !!!! 50 of 197 kept sites are not in this world") &&
-		                   Logged("LS backfill records=147") && !r.Goes(0xFF000101) && r.state.sites.tombs.empty() && r.state.sites.entries.size() == 200 &&
+		                   Logged("LS backfill records=147") && Logged("LS ... and 47 more: 50 sites are missing") && !r.Goes(0xFF000101) && r.state.sites.tombs.empty() && r.state.sites.entries.size() == 200 &&
 		                   std::count_if(r.state.sites.entries.begin(), r.state.sites.entries.end(), [](const Entry& e) {
 			                   return (e.site.flags & kSite_Gone) && e.site.removedBy == kRemoval_Missing && e.site.planet.Any() && e.site.layout.Any() && !(e.site.flags & kSite_NoPosition);
 		                   }) == 53;
@@ -717,6 +743,58 @@ static void TestReconcile()
 		r.Load();
 		r.Frame();
 		Check(!r.Of(0xFF0E0001) && Count(r, kSite_Gone) == 52 && r.state.sites.pending.size() == 1, "reconcile: another layout on the spot of a gone site does not bring it back");
+	}
+	{
+		// Loaded in a new run of the game: every site has another form id, and the old ones are other sites' now (LOG W6).
+		Run r;
+		r.Fill(20);
+		for (std::uint32_t i = 20; i < 30; ++i) {
+			r.w.Add(0xFF000100 + i, 7 + i % 2, 0.001 * i, -0.0005 * i, 0xFF800000 + i);  // created, not touched
+			r.Create(0xFF000100 + i, kLayout + 1 + i);
+		}
+		r.w.Add(0xFF000200, 7, 9, 9, 0xFF800200);  // nobody's
+		r.Frame();
+		const std::map<std::uint32_t, Built> old = r.w.sites;
+		const std::uint32_t                  walksBefore = r.w.walks;
+		const auto renumber = [&](auto&& to) {
+			r.w.sites.clear();
+			for (auto f = r.w.forms.begin(); f != r.w.forms.end();) f = (f->first >> 24) == 0xFF ? r.w.forms.erase(f) : std::next(f);
+			for (const auto& [id, s] : old) r.w.Add(to(id), s.body, s.longitude, s.latitude, to(id) + 0x800000);
+		};
+		const auto shifted = [](std::uint32_t id) { return id == 0xFF000200 ? 0xFF000100u : id + 1; };  // each has the old id of the next one
+		renumber(shifted);
+		r.Load();
+		r.Frame();
+		bool ok = r.Precise() && Count(r, kSite_Gone) == 0 && Count(r, kSite_Protected) == 20 && g_ledger.Protected() == 20 && r.state.sites.pending.size() == 10 && r.w.walks == walksBefore + 1 &&
+		          Logged("LS the game has given sites other form ids: 20 ids of kept ones were not theirs any more, 10 created ones found again") && Logged("resolved=0 attached=20 back=0 missing=0 created=10 (dropped 0)");
+		ok &= std::count_if(g_log.begin(), g_log.end(), [](const std::string& l) { return l.find("is held by the game now") != std::string::npos; }) == 5 &&
+		      Logged("LS ... and 15 more: 20 sites found again by their place, 0 of them were gone");
+		for (std::uint32_t i = 0; i < 20; ++i) {
+			const Entry* const e = r.Of(shifted(0xFF000100 + i));
+			ok &= e && e->site.longitude == 0.001 * i && !e->site.marker.Any() && !(e->site.flags & kSite_Weak) && !r.Goes(shifted(0xFF000100 + i));
+		}
+		ok &= r.Goes(0xFF000100) && r.Goes(shifted(0xFF000100 + 25));
+		for (const Pending& p : r.state.sites.pending) {
+			const std::uint32_t i = p.instance.local - 0xFF000101;
+			ok &= i >= 20 && i < 30 && p.longitude == 0.001 * i && p.layout.local == kLayout + 1 + i;
+		}
+		r.Mark(0xFF000100 + 25 + 1 + 0x800000, kTouch_Examined);
+		r.Frame();
+		const Entry* const late = r.Of(0xFF000100 + 25 + 1);
+		Check(ok && late && !(late->site.flags & kSite_Weak) && late->site.layout.local == kLayout + 26,
+			"reconcile: a new run of the game, each old id is another site's: every kept site is found by its place, none keeps a stranger, and a created one still knows its layout");
+		// The same ids in a load of the same run: nothing moves.
+		g_log.clear();
+		r.Load();
+		r.Frame();
+		Check(Logged("resolved=21 attached=0") && Logged("created=9 (dropped 0)") && !Logged("other form ids") && r.Precise(), "reconcile: a load in the same run finds every site by its id");
+		// Once more, and one of them is not in the world: the id the file has for it is another kept site's.
+		renumber([](std::uint32_t id) { return id == 0xFF000105 ? 0xFF000900u : id; });
+		r.w.Remove(0xFF000900);
+		r.Load();
+		r.Frame();
+		Check(r.Precise() && Count(r, kSite_Gone) == 1 && r.Of(0xFF000106)->site.longitude == 0.001 * 6 && r.Goes(0xFF000200) && Count(r, kSite_Protected) == 20,
+			"reconcile: a kept site that is not in the world is gone, and its old id is not taken for it");
 	}
 	{
 		// The same loss in the middle of a session: the minute's pass finds it.
@@ -790,6 +868,169 @@ static void TestReconcile()
 	}
 }
 
+// An id behind a load that is a worldspace no record of the site manager names, and entries whose place is not known.
+static void TestReconcileStrangers()
+{
+	const auto stranger = [](Run& r, std::uint32_t id) {
+		r.w.Remove(id);
+		r.w.Make(id, game::kType_Worldspace);
+	};
+	{
+		Run r;
+		r.Fill(20);
+		r.w.Add(0xFF000200, 7, 3, 3);
+		r.w.Add(0xFF000201, 7, 4, 4);
+		r.Create(0xFF000200);
+		r.Create(0xFF000201);
+		r.Frame();
+		stranger(r, 0xFF000105);
+		stranger(r, 0xFF000200);
+		r.Load();
+		r.Frame();
+		Check(r.Precise() && Count(r, kSite_Gone) == 1 && !r.Of(0xFF000105) && r.Goes(0xFF000105) && g_ledger.Protected() == 19 && r.state.sites.pending.size() == 1 &&
+		          r.state.sites.pending[0].instance.local == 0xFF000201 && Logged("resolved=19 attached=0 back=0 missing=1 created=1 (dropped 1)"),
+			"reconcile: an old id that is a worldspace in no record now, and nothing at the place: the kept site is gone, a created one leaves PEND, the stranger is not kept");
+	}
+	// Touched while the site manager was not there, and made without us: no position.
+	const auto placeless = [](Run& r, std::uint32_t id) {
+		r.w.up = false;
+		r.Mark(id + 0x800000);
+		r.Frame();
+		r.w.up = true;
+		const Entry* const e = r.Of(id);
+		return e && (e->site.flags & kSite_NoPosition) && !r.Goes(id);
+	};
+	{
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 7, 5, 5, 0xFF800300);
+		r.w.Add(0xFF000301, 7, 6, 6, 0xFF800301);
+		bool ok = placeless(r, 0xFF000300) && placeless(r, 0xFF000301);
+		r.Load();
+		r.Frame();
+		ok &= r.Precise() && Count(r, kSite_Gone) == 0 && r.Of(0xFF000300) && !r.Goes(0xFF000300) && !r.Goes(0xFF000301);
+		stranger(r, 0xFF000300);
+		r.Load();
+		r.Frame();
+		Check(ok && r.Precise() && Count(r, kSite_Gone) == 1 && !r.Of(0xFF000300) && r.Goes(0xFF000300) && !r.Goes(0xFF000301),
+			"reconcile: an entry without a position is kept by its id while the engine has a record of that; in no record, it is gone");
+		// In a new run its id is the one of a kept site with a place.
+		r.w.Remove(0xFF000301);
+		const Built was = r.w.sites[0xFF000102];
+		r.w.Remove(0xFF000102);
+		r.w.Add(0xFF000301, was.body, was.longitude, was.latitude, 0xFF800301);
+		r.Load();
+		r.Frame();
+		const Entry* const e = r.Of(0xFF000301);
+		Check(r.Precise() && Count(r, kSite_Gone) == 2 && e && e->site.longitude == was.longitude && !(e->site.flags & (kSite_NoPosition | kSite_Gone)) && !r.Goes(0xFF000301),
+			"reconcile: an entry without a position gives its id up to the kept site of that place");
+	}
+	{
+		// In a new run a site without a position has another id, and nothing of ours leads to it. The engine's own mark does.
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 7, 5, 5, 0xFF800300, 0x20);
+		r.w.Add(0xFF000301, 7, 6, 6, 0xFF800301);
+		bool ok = placeless(r, 0xFF000300) && placeless(r, 0xFF000301);
+		r.w.Remove(0xFF000300);
+		r.w.Remove(0xFF000301);
+		r.w.Add(0xFF000400, 7, 5, 5, 0xFF800400, 0x20);
+		r.w.Add(0xFF000401, 7, 7, 7, 0xFF800401);  // another one, never discovered
+		r.Load();
+		r.Frame();
+		const Entry* const e = r.Of(0xFF000400);
+		ok &= r.Precise() && Logged("LS 2 missing sites have no known place") && Logged("LS backfill records=7 ") && e && (e->site.flags & kSite_Discovered) && !(e->site.flags & kSite_NoPosition) &&
+		      e->site.longitude == 5 && !r.Goes(0xFF000400) && !r.Of(0xFF000401) && r.Goes(0xFF000401) && Count(r, kSite_Gone) == 2 && r.state.sites.entries.size() == 8;
+		g_log.clear();
+		r.Load();
+		r.Frame();
+		Check(ok && r.Precise() && !Logged("LS backfill") && !r.Goes(0xFF000400) && r.state.sites.entries.size() == 8 && !r.w.badLock,
+			"reconcile: missing entries without a position call the backfill in the same frame: what the engine has marked is kept under its new id; the next load calls none");
+	}
+}
+
+// Marker events a save found in the queue, replayed by a load (UNDR).
+static void TestReplay()
+{
+	// Forms that are no references, with rubbish where a reference has its cell and its extra data.
+	const auto other = [](Run& r, std::uint32_t id, std::uint8_t type) {
+		Form* const f = r.w.Make(id, type);
+		SetLe<std::uint64_t>(f->b + game::kRef_Cell, 0x10);
+		SetLe<std::uint64_t>(f->b + game::kRef_Extra, 0x10);
+	};
+	constexpr std::uint8_t kTypes[] = { game::kType_Worldspace, 0x49, game::kType_Location };  // 0x49: CELL
+	{
+		// In a new run of the game the ids of three markers are a worldspace, a cell and a location; a fourth is another site's marker.
+		Run r;
+		r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001);
+		r.w.Add(0xFF000002, 7, 0.3, 0.4, 0xFF800002);
+		r.w.Add(0xFF000003, 9, 0.5, 0.6, 0xFF800003);
+		r.w.Add(0xFF000004, 7, 0.7, 0.8, 0xFF800004);
+		r.w.Add(0xFF000005, 7, 0.9, 1.0, 0xFF800005);
+		for (std::uint32_t i = 1; i <= 5; ++i) r.Create(0xFF000000 + i, kLayout + i);
+		r.Frame();
+		for (std::uint32_t i = 1; i <= 4; ++i) r.Mark(0xFF800000 + i);
+		const std::map<std::uint32_t, Built> old = r.w.sites;
+		save::Moment m;
+		g_ledger.CopyQueue(r.stamp, r.hour, r.state.plugins, m.queued);
+		r.Load();
+		const bool saved = m.queued.size() == 4 && r.state.sites.undrained.size() == 4;
+		for (const auto& [id, s] : old) {
+			r.w.Remove(id);
+			r.w.forms.erase(s.marker);
+		}
+		for (const auto& [id, s] : old) r.w.Add(id + 0x100, s.body, s.longitude, s.latitude, id == 0xFF000005 ? 0xFF800004 : s.marker + 0x100, id == 0xFF000005 ? 0 : 0x23);  // the engine's save has the flags
+		for (std::uint32_t i = 0; i < 3; ++i) other(r, 0xFF800001 + i, kTypes[i]);
+		r.hour = 120;
+		r.Frame();
+		bool ok = saved && r.Precise() && r.state.sites.undrained.empty() && r.state.sites.entries.size() == 4 && !r.Of(0xFF000105) && r.Goes(0xFF000105) && !r.w.badLock;
+		for (std::uint32_t i = 1; i <= 4; ++i) {
+			const Entry* const e = r.Of(0xFF000100 + i);
+			ok &= e && (e->site.flags & kSite_Discovered) && e->site.discoveredHour == 0 && e->site.layout.local == kLayout + i && !r.Goes(0xFF000100 + i);
+		}
+		Check(ok && Logged("LS 4 marker events of this save had not been handled") && Logged("LS backfill records=5 discovered=4"),
+			"replay: events with run-time ids are not replayed: the ids are other forms' in a new run; the backfill finds the four sites, a stranger that has one of the ids is not touched");
+	}
+	{
+		// The backfill cannot end in this load: the flag goes on into the next file.
+		Run r;
+		r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001);
+		r.Create(0xFF000001);
+		r.Frame();
+		r.Mark(0xFF800001);
+		r.w.SetFlags(0xFF800001, 0x23);
+		r.Load();
+		r.w.markerTypeUp = false;
+		r.Frame();
+		const bool owed = r.state.backfillOwed && r.state.sites.undrained.empty() && !r.Precise() && !r.Goes(0xFF000001);
+		r.Load();
+		const bool file = r.state.backfillOwed;
+		r.w.markerTypeUp = true;
+		r.Frame();
+		Check(owed && file && r.Precise() && r.Of(0xFF000001), "replay: until that backfill has run every site is kept, and a file saved before it owes it");
+	}
+	{
+		// A plugin's own ids: the plugin has changed, three of them are other forms now. The fourth is still a marker.
+		Run r;
+		const std::uint16_t plugin = r.state.plugins.IndexOf("Starfield.esm");
+		for (std::uint32_t i = 0; i < 3; ++i) {
+			other(r, 0x00006000 + i, kTypes[i]);
+			r.state.sites.undrained.push_back({ { plugin, 0x6000 + i }, kTouch_Discovered, 90 });
+		}
+		r.w.Marker(0x00005000, r.w.Cell(900));
+		r.state.sites.undrained.push_back({ { plugin, 0x5000 }, kTouch_Discovered, 90 });
+		r.Frame();
+		Check(r.state.sites.undrained.empty() && r.state.sites.entries.size() == 1 && r.state.sites.entries[0].site.identity == FixedIdentity("Starfield.esm", 0x5000) &&
+		          r.state.sites.entries[0].site.discoveredHour == 90 && !Logged("LS backfill") && Logged("without a use 3") && r.Precise(),
+			"replay: an event with a plugin's id is replayed with its hour; an id that is a worldspace, a cell or a location is dropped unread");
+		// The same ids as events of this session.
+		for (std::uint32_t i = 0; i < 3; ++i) r.Mark(0x00006000 + i);
+		g_log.clear();
+		r.Frame();
+		Check(r.state.sites.entries.size() == 1 && Logged("without a use 3"), "replay: the same for an event of this session");
+	}
+}
+
 static void TestBackfill()
 {
 	const auto owe = [](Run& r) {
@@ -801,7 +1042,7 @@ static void TestBackfill()
 		owe(r);
 		r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001, 0x23);          // discovered
 		r.w.Add(0xFF000002, 9, 0.3, 0.4, 0xFF800002, 1).scanned = true;  // examined
-		r.w.Add(0xFF000003, 9, 0.5, 0.6, 0xFF800003, 1);             // neither, though its record's byte +0x30 is 1 like every site's
+		r.w.Add(0xFF000003, 9, 0.5, 0.6, 0xFF800003, 1);             // neither, though its record's byte +0x30 is 1
 		r.w.Add(0xFF000004, 9, 0.7, 0.8).scanByte = false;           // no marker
 		r.w.Add(0xFF000005, 9, 0.9, 0.9);
 		SetLe<std::uint64_t>(r.w.forms[0xFF000005]->b + game::kWorld_Location, 0);  // no location
@@ -840,6 +1081,21 @@ static void TestBackfill()
 		r.Frame();
 		Check(owed && !r.state.backfillOwed && r.trusted && r.Of(0xFF000002) && g_ledger.Settled(),
 			"backfill: a marker that does not resolve keeps the flag over three files and its site; the next load's walk that finds it clears both");
+	}
+	{
+		Run r;
+		owe(r);
+		for (std::uint32_t i = 0; i < 12; ++i) r.w.Add(0xFF000001 + i, 7, 0.1 * i, 0.2, 0xFF800001 + i, 0x20);
+		r.Frame();
+		const auto lines = [](const char* text) { return std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; }); };
+		const bool twelve = r.Precise() && r.state.sites.entries.size() == 12 && lines(" entered: instance=") == 5 && lines("LS ... and 7 more: 12 sites entered or came back") == 1;
+		g_log.clear();
+		owe(r);
+		r.Load();
+		owe(r);
+		r.Frame();
+		Check(twelve && r.Precise() && Logged("LS backfill records=12 ") && lines(" entered") == 0 && r.state.sites.entries.size() == 12,
+			"backfill: twelve sites entered are five lines and a total; a second backfill that enters none says nothing of them");
 	}
 	{
 		// The older base after a lost file: what it knows and the world does not is no loss of ids.
@@ -1070,8 +1326,11 @@ void TestSites()
 	TestProtectedSetStopped();
 	TestIdentity();
 	TestTouches();
+	TestFarMarkers();
 	TestRemovalAndRevival();
 	TestReconcile();
+	TestReconcileStrangers();
+	TestReplay();
 	TestBackfill();
 	TestLimit();
 	TestTombs();
@@ -1080,4 +1339,15 @@ void TestSites()
 	const auto is = [](std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); };
 	Check(is(0x208046B, { 0x83, 0x48, 0x18, 0x20 }) && is(0x206AAE8, { 0x8B, 0x40, 0x18, 0xD1, 0xE8, 0x24, 0x01 }) && is(0x2076408, { 0x0F, 0xB6, 0x40, 0x18, 0x24, 0x01 }),
 		"exe: SetMarkerDiscovered stores bit 5 of the flags at +0x18; travel is bit 1, visible bit 0");
+	// The marker is marked before its event is sent: or ecx, 0x23 and the store, then the call; the scan's store 0x13070C0, then the call.
+	Check(is(0x1A600F1, { 0x83, 0xC9, 0x23, 0x41, 0x89, 0x4E, 0x18 }) && is(0x1A601DE, { 0xE8, 0x1D, 0x91, 0x86, 0x00 }) && is(0x15998A2, { 0xE8, 0x19, 0xD8, 0xD6, 0xFF }) &&
+	          is(0x1599D88, { 0xE8, 0x73, 0xF5, 0xD2, 0x00 }),
+		"exe: the discovery loop and the scan action store the touch before they send the event");
+	// The table of record names: the types from REFR to PHZD; the engine's own look-up of a marker asks for REFR.
+	Check(is(0x58CEB00 + 0x49 * 16 + 8, { 'C', 'E', 'L', 'L', 0x49 }) && is(0x58CEB00 + game::kType_FirstReference * 16 + 8, { 'R', 'E', 'F', 'R', 0x4A }) &&
+	          is(0x58CEB00 + game::kType_LastReference * 16 + 8, { 'P', 'H', 'Z', 'D', 0x55 }) && is(0x58CEB00 + game::kType_Worldspace * 16 + 8, { 'W', 'R', 'L', 'D', 0x56 }) &&
+	          is(0x17DEBEC, { 0x80, 0x78, 0x2E, 0x4A }),
+		"exe: the form types 0x4A to 0x55 are the references, a cell is 0x49 and a worldspace 0x56");
+	// CreateSite: byte +0x30 is 1 when [rbp + 0x7F] is 1 and the request's type is not 1.
+	Check(is(0x18ABB8B, { 0x83, 0x7D, 0x7F, 0x01, 0x75, 0x09, 0x83, 0xF9, 0x01, 0x74, 0x04, 0xB0, 0x01, 0xEB, 0x02, 0x32, 0xC0, 0x88, 0x47, 0x30 }), "exe: CreateSite sets the scan byte under a condition");
 }

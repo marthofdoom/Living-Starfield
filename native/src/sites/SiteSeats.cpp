@@ -19,6 +19,10 @@ namespace ls::sites
 		bool           g_works = false;
 		std::uintptr_t g_base = 0;
 		std::uint8_t*  g_settings[kCountRowCount] = {};  // null: not verified
+#ifdef LS_DEV_DENSITYTEST
+		Engine g_devEngine;
+		bool   g_devSinks = false;
+#endif
 
 		template <class T>
 		T At(SiteRow row)
@@ -96,6 +100,9 @@ namespace ls::sites
 		e.player = At<void* const*>(kData_SitePlayer);
 		e.markerType = At<void* const*>(kData_MarkerType);
 		e.maxSavedOverlays = g_settings[kData_MaxSavedOverlays];
+#ifdef LS_DEV_DENSITYTEST
+		g_devEngine = e;
+#endif
 		g_ledger.Start(&e);
 		return &g_ledger;
 	}
@@ -121,10 +128,28 @@ namespace ls::sites
 		const auto add = At<AddSinkFn>(kFn_AddSink);
 		add(At<SourceFn>(kFn_DiscoveredSource)(), &g_discovered);
 		add(At<SourceFn>(kFn_ScannedSource)(), &g_examined);
+#ifdef LS_DEV_DENSITYTEST
+		g_devSinks = true;
+#endif
 		log::Line("LS site ledger ready: guards %s, creation events and two marker events", guarded ? "installed" : "missing");
 	}
 
 	Ledger::Word OnRemove(Ledger::OriginalFn original, Ledger::Word record, Removal route) { return g_ledger.GuardRemove(original, record, route, Now()); }
 	Ledger::Word OnTest(Ledger::OriginalFn original, Ledger::Word instance) { return g_ledger.GuardTest(original, instance, Now()); }
 	Ledger::Word OnQuestRemove(Ledger::OriginalFn original, Ledger::Word record) { return g_ledger.WatchRemove(original, record, kRemoval_Quest, Now()); }
+
+#ifdef LS_DEV_DENSITYTEST
+	Ledger&       DevLedger() { return g_ledger; }
+	const Engine* DevEngine() { return g_works ? &g_devEngine : nullptr; }
+	bool          DevAddSinks(void* discovered, void* scanned)
+	{
+		if (!g_works || !g_devSinks) {
+			return false;
+		}
+		const auto add = At<AddSinkFn>(kFn_AddSink);
+		add(At<SourceFn>(kFn_DiscoveredSource)(), discovered);
+		add(At<SourceFn>(kFn_ScannedSource)(), scanned);
+		return true;
+	}
+#endif
 }

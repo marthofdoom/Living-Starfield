@@ -19,4 +19,12 @@ namespace ls::sites
 	Ledger::Word OnRemove(Ledger::OriginalFn original, Ledger::Word record, Removal route);       // P1 to P4
 	Ledger::Word OnTest(Ledger::OriginalFn original, Ledger::Word instance);                      // P5, P6
 	Ledger::Word OnQuestRemove(Ledger::OriginalFn original, Ledger::Word record);                 // P7
+
+#ifdef LS_DEV_DENSITYTEST
+	// For the game session of the dev build (Docs/PLAN-STARTER.md 12.2). The frame job, after Start.
+	Ledger&       DevLedger();
+	const Engine* DevEngine();  // null: the ledger has no engine in this session
+	// Adds a sink of the caller's to each of the two marker events, beside the ledger's own. False: Open has added none.
+	bool DevAddSinks(void* discovered, void* scanned);
+#endif
 }

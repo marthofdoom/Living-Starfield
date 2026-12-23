@@ -16,8 +16,9 @@
 // record size u16, 0 u16, count u32, length u32), `length` bytes of payload, CRC32 of the section's header and payload.
 // Little endian throughout.
 //
-// A later stage adds a section in three places: a field of State below, a row in the writer's table (CoSaveWrite.cpp) and
-// a row in the reader's table (readers/V1.cpp, until the freeze of stage W6).
+// Format 1 is frozen (stage W6, Docs/PLAN-STARTER.md 3.4): no field is added to a section that is there. New state gets a
+// new section: a field of State below, a row in the writer's table (CoSaveWrite.cpp) with kSection_Carry, and a reader of
+// its own that takes the section out of State::carried, where readers/V1.cpp leaves what it does not know.
 namespace ls::save
 {
 	inline constexpr char          kMagic[4] = { 'L', 'S', 'S', 'V' };

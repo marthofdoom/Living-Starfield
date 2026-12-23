@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 // The walk over the engine's site records and the backfill (Docs/PLAN-STARTER.md 6.4): sites the player touched without us,
 // before the plugin, in a session without the DLL, or while our file was lost.
@@ -91,6 +92,16 @@ namespace ls::sites
 		}
 	}
 
+	std::vector<std::uint32_t> Ledger::MarkersOf(const void* world) const
+	{
+		void* const   location = At<void*>(world, game::kWorld_Location);
+		MarkerEntries markers(*engine_->markerType);
+		if (location && *engine_->markerType) {
+			engine_->walkLocation(location, &markers);
+		}
+		return std::move(markers.references);
+	}
+
 	void Ledger::Backfill(Book& book)
 	{
 		const void* const markerType = *engine_->markerType;
@@ -118,19 +129,15 @@ namespace ls::sites
 			Found f;
 			f.instance = r.instance;
 			scanBytes += r.scanByte;
-			void* const   location = At<void*>(world, game::kWorld_Location);
-			MarkerEntries markers(markerType);
-			if (location) {
-				engine_->walkLocation(location, &markers);
-			}
-			bool open = false;
-			for (const std::uint32_t id : markers.references) {
-				void* const reference = engine_->forms.lookupForm(id);
+			const std::vector<std::uint32_t> markers = MarkersOf(world);
+			bool                             open = false;
+			for (const std::uint32_t id : markers) {
+				void* const reference = ReferenceOf(id);
 				void* const extra = reference ? At<void*>(reference, game::kRef_Extra) : nullptr;
 				const void* data = extra ? engine_->markerData(extra) : nullptr;
 				open = open || !reference;
-				// Not the record's byte +0x30: the engine sets that for every site it makes (0x18ABB8B). For the log only, so that
-				// a session shows both.
+				// Not the record's byte +0x30: the engine sets that for some sites when it makes them (0x18ABB8B; LOG W6: 0 for
+				// others). For the log only, so that a session shows both.
 				f.examined = f.examined || (data && engine_->scanState(reference) == game::kScanState_Scanned);
 				if (data && (!f.marker.have || (At<std::uint32_t>(data, game::kMarker_Flags) & game::kMarkerFlag_Discovered))) {
 					f.marker = MarkerOf(id, reference);
@@ -139,7 +146,7 @@ namespace ls::sites
 			}
 			// No location, or no marker among its references: normal, and such a site can never have been discovered. Only a
 			// marker that is named and does not resolve leaves a question open.
-			noMarker += markers.references.empty();
+			noMarker += markers.empty();
 			if (open && !f.discovered) {
 				++unresolved;
 				extra_.push_back(r.instance);
@@ -157,8 +164,9 @@ namespace ls::sites
 			if (book.LoadBegun()) {
 				return;
 			}
+			std::size_t named = 0;
 			for (const Found& f : touched) {
-				Entry* const e = Enter(book, f.instance);
+				Entry* const e = Enter(book, f.instance, &named);
 				if (f.marker.have) {
 					e->site.marker = RefOf(book, f.marker.reference);
 					e->site.markerType = f.marker.type;
@@ -170,6 +178,9 @@ namespace ls::sites
 				if (f.examined) {
 					Mark(book, *e, kTouch_Examined, book.hour, false);
 				}
+			}
+			if (named > kNamed) {
+				log::Line("LS ... and %zu more: %zu sites entered or came back", named - kNamed, named);
 			}
 			if (done) {
 				book.state.backfillOwed = false;

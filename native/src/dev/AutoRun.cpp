@@ -734,6 +734,10 @@ namespace ls::dev
 
 	bool AutoStanding() { return g_state >= State::Settle && g_state <= State::VisitStay; }
 
+	bool          ConsoleLine(const char* line, bool quiet) { return Console(line, quiet); }
+	std::uint64_t ConsolePending() { return Pending(); }
+	bool          LandCanStart(const LandView& v) { return LandIdle(v); }
+
 	bool AutoEnabled() { return g_cfg.enabled; }
 	bool AutoAwaitingLoad() { return g_awaiting; }
 

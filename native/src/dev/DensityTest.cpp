@@ -214,6 +214,7 @@ namespace ls::dev
 		}
 		log::Line("DT ini %ls: %zu steps", path.c_str(), g_steps.size());
 		AutoReadIni(text.data(), text.size());
+		W6ReadIni(text.data(), text.size());
 	}
 
 	const apply::DensityOverride* Override() { return g_haveIni && g_step > 0 ? &g_steps[g_step - 1].t : nullptr; }
@@ -222,6 +223,7 @@ namespace ls::dev
 
 	void OnLoadSeen(swl::LoadSeen seen, std::uint64_t ms)
 	{
+		W6BeforeFrame();
 		if (seen != swl::LoadSeen::Loaded && seen != swl::LoadSeen::GapLoad) {
 			return;
 		}
@@ -251,13 +253,13 @@ namespace ls::dev
 		g_pendingBlocks = g_blockCalls.load(std::memory_order_relaxed);
 	}
 
-	void OnFrame(std::uint64_t, std::uint64_t ms, std::uint32_t)
+	void OnFrame(std::uint64_t, std::uint64_t ms, std::uint32_t mainTid)
 	{
 		Drain(ms);
 		FrameWindow(ms);
 		// Not within 10 s of a loading screen; in the automated run only from the arrival at a spot to its end.
 		TravelTick(ms);
-		SiteTick(ms, ms >= g_foundUntilMs && (!AutoEnabled() || AutoStanding()));
+		SiteTick(ms, ms >= g_foundUntilMs && !W6Enabled() && (!AutoEnabled() || AutoStanding()));
 		if (g_pending && ms - g_pendingMs >= kDecideMs) {
 			g_pending = false;
 			if (g_blockCalls.load(std::memory_order_relaxed) != g_pendingBlocks) {
@@ -271,6 +273,7 @@ namespace ls::dev
 		if (AutoEnabled()) {
 			AutoTick(ms, g_ready, g_step, static_cast<std::uint32_t>(g_steps.size()));
 		}
+		W6Tick(ms, mainTid);
 	}
 
 	void AfterPoll(bool onTarget, std::uint64_t)

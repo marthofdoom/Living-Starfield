@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <iterator>
 
-// The sections of format 1. Never edited after the freeze (stage W6): a new format gets a reader of its own beside this
-// one (Docs/PLAN-STARTER.md 3.4).
+// The sections of format 1. FROZEN since stage W6 (23 December 2026): this file is not edited any more, because saves of
+// real playthroughs are read by it. A new format gets a reader of its own beside this one; a new section of format 1 is not
+// added to the table below, it arrives in State::carried and is read from there. The rules: Docs/PLAN-STARTER.md 3.4. The
+// files it must read for good: tests/golden/v1-*.lsv, and those of stages W3 to W5 beside them.
 namespace ls::save
 {
 	namespace

@@ -36,6 +36,10 @@ namespace ls::seats
 		std::atomic<CreateFn>   g_created[kConsumerCount];
 		Ring<SeatEvent, 4096>   g_events;
 		std::uint64_t           g_dropsLogged = 0;
+#ifdef LS_DEV_DENSITYTEST
+		std::atomic<bool> g_watch{ false };
+		SeenFn            g_seen = nullptr;  // the frame job only
+#endif
 
 		constexpr bool TakesForm(std::uint32_t seat) { return seat == kP5 || seat == kP6; }  // CanRemove
 		constexpr bool TakesRecord(std::uint32_t seat) { return seat >= kP1 && seat <= kP7 && !TakesForm(seat); }  // RemoveOne
@@ -133,6 +137,15 @@ namespace ls::seats
 				return PassThunk<Seat>(argument);
 			}
 			const auto original = reinterpret_cast<Word (*)(Word)>(g_original[Seat]);
+#ifdef LS_DEV_DENSITYTEST
+			if (g_watch.load(std::memory_order_relaxed)) {
+				SeatEvent e = Seen(Seat, argument);
+				e.result = TakesForm(Seat) ? sites::OnTest(original, argument) :
+				                             (Seat == kP7 ? sites::OnQuestRemove(original, argument) : sites::OnRemove(original, argument, RouteOf(Seat)));
+				g_events.Push(e);
+				return e.result;
+			}
+#endif
 			if constexpr (TakesForm(Seat)) {
 				return sites::OnTest(original, argument);
 			} else if constexpr (Seat == kP7) {
@@ -286,11 +299,20 @@ namespace ls::seats
 	void SetLive(GroupIndex group, bool live) { g_live[group].store(live, std::memory_order_release); }
 	void SetObserve(bool on) { g_observe.store(on, std::memory_order_relaxed); }
 	bool Observing() { return g_observe.load(std::memory_order_relaxed); }
+#ifdef LS_DEV_DENSITYTEST
+	void SetWatch(bool on) { g_watch.store(on, std::memory_order_relaxed); }
+	void SetSeen(SeenFn reader) { g_seen = reader; }
+#endif
 
 	void LogObserved(std::uint32_t mainThreadId)
 	{
 		SeatEvent e;
 		while (g_events.Pop(e)) {
+#ifdef LS_DEV_DENSITYTEST
+			if (g_seen && e.seat >= kP1 && e.seat <= kP7) {
+				g_seen(static_cast<SeatIndex>(e.seat), e.site, (e.result & 0xFF) != 0);
+			}
+#endif
 			char site[80] = "";
 			if (TakesRecord(e.seat)) {
 				std::snprintf(site, sizeof(site), " site=%08X lon=%.6f lat=%.6f", e.site, e.position[0], e.position[1]);

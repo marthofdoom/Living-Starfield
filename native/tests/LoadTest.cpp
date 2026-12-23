@@ -12,7 +12,8 @@
 // LANDING.md 4.8): a small model of the game (console queue, saves and loads, the player, the planet state, Land) behind
 // the real DLL, on a faked GetTickCount64, so a run of many minutes takes seconds.
 //
-// The per-save file through the seats SV1, LD2 and LD1, for both DLLs: LoadTestSave.h.
+// The per-save file through the seats SV1, LD2 and LD1, for both DLLs: LoadTestSave.h. The game session of stage W6 against a
+// model of the game, dev DLL only: LoadTestW6.h.
 //
 // The DLL keeps its state for the life of a process, so the program starts itself once per scenario:
 //   LoadTest <dll> <exe>             all: "main", the save scenarios, then for a dev DLL every landing scenario
@@ -35,8 +36,11 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -106,7 +110,7 @@ namespace
 	constexpr std::uint32_t kGroupLast[5] = { 0x18417EF, 0x77DA65, 0x18B9E88, 0x18BA947, 0x1A28E49 };  // the last seat written: a failure there undoes the others
 	constexpr std::uint32_t kGroupSeats[5] = { 0x0007, 0x01F8, 0x0200, 0x1C00, 0x7E000 };                    // bits of kRelease
 	constexpr std::uint32_t kAllRelease = 0x7FFFF, kAllDevOwn = 0x380000;                      // bits of ChangedSeats
-	constexpr std::uint32_t kSaveGame1 = 0x18425D0, kReadSave = 0x1815620, kAfterLoad = 0x1844B30, kRemoveOne = 0x18B40B0, kCanRemove = 0x1328C90, kScanState = 0x1306E80;
+	constexpr std::uint32_t kSaveGame1 = 0x18425D0, kReadSave = 0x1815620, kAfterLoad = 0x1844B30, kRemoveOne = 0x18B40B0, kCanRemove = 0x1328C90, kScanState = 0x1306E80, kSetScanned = 0x13070C0;
 	constexpr std::uint32_t kBlockCreation = 0x18ABD60, kCreateSite = 0x18AB8D0, kRequestCount = 0x18AD7A0, kDrain = 0x1EA3130;
 	constexpr std::uint32_t kLand = 0x17DEC70, kPlanetOf = 0x7791D0;  // dev: checked 8 bytes; the stubs start at +10, before any push
 	constexpr std::uint32_t kPlanetState = 0x5FD9C30, kPlayer = 0x5F43230, kNullCell = 0x61FAEB0, kPlanetContent = 0x61E1D80;
@@ -306,7 +310,8 @@ namespace
 
 	void Redirects(std::uint8_t* image, bool on, std::vector<Redirect>& list)
 	{
-		for (Redirect& r : list) {
+		for (std::size_t i = 0; i < list.size(); ++i) {
+			Redirect& r = list[on ? i : list.size() - 1 - i];  // backwards: two may lie over the same bytes
 			r.size = r.undo.size() + 12;
 			if (on) {
 				std::memcpy(r.saved, image + r.at, r.size);

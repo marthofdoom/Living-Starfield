@@ -32,4 +32,18 @@ namespace ls::save
 	void          SetOptions(std::string text);
 	void          GiveUp();                      // the frame job has failed and will not run again
 	void          LogCampaign();
+
+#ifdef LS_DEV_DENSITYTEST
+	// For the game session of the dev build (Docs/PLAN-STARTER.md 12.2). The frame job only.
+	struct LastSave
+	{
+		std::uint32_t count = 0;  // saves seen at SV1 so far, whatever became of them
+		bool          written = false;
+		std::uint32_t tid = 0, seq = 0, key = 0, bytes = 0;
+		std::uint64_t flushUs = 0;
+	};
+	const LastSave& DevLastSave();
+	Session&        DevSession();
+	Files&          DevFiles();
+#endif
 }

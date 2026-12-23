@@ -71,6 +71,7 @@ if(LS_DEV_DENSITYTEST)
 		src/dev/Landing.cpp
 		src/dev/SiteCheck.cpp
 		src/dev/TravelCheck.cpp
+		src/dev/W6Run.cpp
 	)
 	target_include_directories(LivingStarfield PRIVATE src/dev)
 	target_compile_definitions(LivingStarfield PRIVATE LS_DEV_DENSITYTEST=1 PSAPI_VERSION=2)
