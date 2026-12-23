@@ -1003,6 +1003,164 @@ static void TestNoRecord()
 	Check(r.state.sites.entries.size() == 7 && Logged("LS 1 gone sites without a known place are not kept"), "reconcile: ... and one a file already has is dropped at its load; a gone one with a place stays");
 }
 
+// The marker of a site that is built again (6.6).
+static void TestReflag()
+{
+	static std::vector<std::string> calls;  // of the engine's three functions, in order
+	static bool                     shape = true;
+	const auto                      arm = [](Run& r) {
+		calls.clear();
+		shape = true;
+		static const auto store = [](void* vm, std::uint32_t stack, void* reference, bool on, std::uint32_t bit, const char* name) {
+			Galaxy&    w = *g_world;
+			const bool free = w.stateLock->try_lock();
+			w.badLock |= !free;
+			if (free) w.stateLock->unlock();
+			shape &= !vm && stack == 0 && on && game::At<std::uint8_t>(reference, game::kForm_Type) == 0x4A;
+			calls.push_back(name);
+			auto* const data = game::At<std::uint8_t*>(reference, game::kRef_Extra);
+			SetLe(data + game::kMarker_Flags, game::At<std::uint32_t>(data, game::kMarker_Flags) | bit);
+		};
+		r.engine.showMarker = [](void* vm, std::uint32_t stack, void* ref, bool on) { store(vm, stack, ref, on, 0x10, "star map"); };
+		r.engine.allowTravel = [](void* vm, std::uint32_t stack, void* ref, bool on) { store(vm, stack, ref, on, 2, "travel"); };
+		r.engine.discoverMarker = [](void* vm, std::uint32_t stack, void* ref) { store(vm, stack, ref, true, 0x20, "discovered"); };
+		g_ledger.Start(&r.engine);
+	};
+	const auto flags = [](Run& r, std::uint32_t marker) { return game::At<std::uint32_t>(game::At<const void*>(r.w.forms[marker].get(), game::kRef_Extra), game::kMarker_Flags); };
+	const auto rebuild = [](Run& r, std::uint32_t from, std::uint32_t to, std::uint32_t marker, std::uint32_t with) {  // the engine deletes the site and makes it again
+		const Built old = r.w.sites[from];
+		r.w.Remove(from);
+		r.Load();
+		r.Frame();
+		Built& now = r.w.Add(to, old.body, old.longitude, old.latitude, marker, with);
+		(void)now;
+		r.Create(to);
+	};
+	{
+		Run r;
+		arm(r);
+		r.Fill(4);
+		const Entry* const  before = r.Of(0xFF000101);
+		const std::uint64_t identity = before->site.identity;
+		rebuild(r, 0xFF000101, 0xFF000501, 0xFF900001, 0x200);
+		const bool gone = Count(r, kSite_Gone) == 1 && calls.empty();
+		r.Frame();
+		const Entry* const e = r.Of(0xFF000501);
+		Check(gone && e && e->site.identity == identity && e->site.revivals == 1 && flags(r, 0xFF900001) == 0x233 && calls == (std::vector<std::string>{ "star map", "discovered", "travel" }) && shape &&
+		          !r.w.badLock && e->site.marker == save::FormRef{ save::FormRef::kRunTime, 0xFF900001 } && e->site.markerType == 40 && Logged("is built again: its marker FF900001 is discovered, flags 200 -> 233"),
+			"markers: a discovered site that is built again: bits 0, 1, 4 and 5 through the engine's functions, the event last, the new marker in the entry, no lock held");
+		const std::uint32_t touched = e->site.lastTouchHour, found = e->site.discoveredHour;
+		calls.clear();
+		for (int i = 0; i < 5; ++i) r.Frame(2000);
+		Check(calls.empty() && e->site.lastTouchHour == touched && e->site.discoveredHour == found, "markers: ... once, and it is no new discovery");
+	}
+	{
+		// A marker that comes later, one the game has discovered itself, one that is not enabled, and one of another kind first.
+		Run r;
+		arm(r);
+		r.Fill(4);
+		rebuild(r, 0xFF000101, 0xFF000501, 0xFF900001, 0);
+		auto marker = std::move(r.w.forms[0xFF900001]);
+		r.w.forms.erase(0xFF900001);
+		r.Frame();
+		r.Frame(500);
+		const bool waits = calls.empty();
+		r.w.forms[0xFF900001] = std::move(marker);
+		r.Frame(400);
+		const bool notYet = calls.empty();
+		r.Frame(1000);
+		Check(waits && notYet && calls.size() == 3 && flags(r, 0xFF900001) == 0x33, "markers: one that does not resolve yet is asked for again every second");
+		calls.clear();
+		rebuild(r, 0xFF000102, 0xFF000502, 0xFF900002, 0x23);
+		r.Frame();
+		Check(calls.empty() && flags(r, 0xFF900002) == 0x23 && r.Of(0xFF000502)->site.marker.local == 0xFF900002, "markers: one the game has discovered itself is left alone, and is the entry's from then on");
+		rebuild(r, 0xFF000103, 0xFF000503, 0xFF900003, 0);
+		SetLe(r.w.forms[0xFF900003]->b + game::kForm_Flags, 0x800u);
+		r.Frame();
+		Check(calls.empty() && flags(r, 0xFF900003) == 0, "markers: a disabled one is not touched");
+		SetLe(r.w.forms[0xFF900003]->b + game::kForm_Flags, 0u);
+		r.w.Marker(0xFF900004, r.w.Cell(77), 0, 12);
+		auto& entries = r.w.locations[0xFF000503];
+		auto  first = entries.back();
+		SetLe(first.data() + game::kEntry_Reference, 0xFF900004u);
+		entries.insert(entries.begin(), first);
+		r.Frame(2000);
+		Check(calls.size() == 3 && flags(r, 0xFF900003) == 0x33 && flags(r, 0xFF900004) == 0, "markers: of two the one of the entry's type");
+		// Two again, and the player has found the second one himself.
+		calls.clear();
+		rebuild(r, 0xFF000100, 0xFF000504, 0xFF900005, 0);
+		r.w.Marker(0xFF900006, r.w.Cell(78), 0x23);
+		auto& two = r.w.locations[0xFF000504];
+		auto  second = two.back();
+		SetLe(second.data() + game::kEntry_Reference, 0xFF900006u);
+		two.push_back(second);
+		r.Frame();
+		Check(calls.empty() && flags(r, 0xFF900005) == 0 && r.Of(0xFF000504)->site.marker.local == 0xFF900006, "markers: one of two is discovered already: neither is touched");
+	}
+	{
+		// Not discovered: a scan or a visit says nothing to the marker. And a site that is not there for a while longer.
+		Run r;
+		arm(r);
+		r.w.Add(0xFF000700, 7, 1, 1, 0xFF800700);
+		r.w.Add(0xFF000701, 7, 2, 1, 0xFF800701);
+		r.w.Add(0xFF000702, 7, 3, 1);
+		for (const std::uint32_t id : { 0xFF000700u, 0xFF000701u, 0xFF000702u }) r.Create(id);
+		r.Mark(0xFF800700, kTouch_Examined);
+		r.Mark(0xFF800701);
+		r.w.Stand(0xFF000702);
+		r.Frame(2000);
+		r.w.Stand(0);
+		rebuild(r, 0xFF000700, 0xFF000710, 0xFF900010, 0);
+		r.Frame();
+		Check(r.Of(0xFF000710) && r.state.sites.entries.size() == 3 && calls.empty() && flags(r, 0xFF900010) == 0, "markers: a site that was only examined keeps its unknown marker");
+		// The save is made between the return and the marker: the load asks again.
+		rebuild(r, 0xFF000701, 0xFF000711, 0xFF900011, 0);
+		auto marker = std::move(r.w.forms[0xFF900011]);
+		r.w.forms.erase(0xFF900011);
+		r.Frame();
+		r.Load();
+		r.w.forms[0xFF900011] = std::move(marker);
+		r.Frame();
+		Check(calls.size() == 3 && flags(r, 0xFF900011) == 0x33 && !r.w.badLock, "markers: a load between the site's return and its marker's does not lose it");
+	}
+	{
+		// Many at once, and one that never has a marker.
+		Run r;
+		arm(r);
+		r.Fill(300);
+		for (std::uint32_t i = 0; i < 300; ++i) r.w.Remove(0xFF000100 + i);
+		r.w.Add(0xFF009999, 7, 1, 1);  // the walk proves that ids work
+		r.trusted = false;
+		r.state.backfillOwed = true;
+		r.Load();
+		r.Frame();
+		const std::uint32_t gone = Count(r, kSite_Gone);
+		for (std::uint32_t i = 0; i < 300; ++i) {
+			r.w.Add(0xFF010000 + i, 7 + i % 2, 0.001 * i, -0.0005 * i, i ? 0xFF910000 + i : 0);
+			r.Create(0xFF010000 + i);
+		}
+		std::size_t most = 0, frames = 0;
+		for (std::size_t had = 0; frames < 20; ++frames, had = calls.size()) {
+			r.Frame();
+			most = std::max(most, calls.size() - had);
+		}
+		bool all = true;
+		for (std::uint32_t i = 1; i < 300; ++i) all &= flags(r, 0xFF910000 + i) == 0x33;
+		const bool quiet = !Logged("have no marker that resolves");
+		for (int i = 0; i < 610; ++i) r.Frame(1000);
+		Check(gone == 300 && all && calls.size() == 299 * 3 && most <= 64 * 3 && quiet && Logged("LS 1 sites that were built again have no marker that resolves"),
+			"markers: 300 sites come back at once: at most 64 a frame; the one without a marker is given up after ten minutes");
+	}
+	{
+		// Without the three functions nothing is stored.
+		Run r;
+		r.Fill(4);
+		rebuild(r, 0xFF000101, 0xFF000501, 0xFF900001, 0);
+		r.Frame();
+		Check(r.Of(0xFF000501) && flags(r, 0xFF900001) == 0, "markers: without the verified functions the marker stays as the engine made it");
+	}
+}
+
 // Sites entered while something of their place could not be told.
 static void TestPlaces()
 {
@@ -1668,6 +1826,7 @@ void TestSites()
 	TestReconcile();
 	TestReconcileStrangers();
 	TestNoRecord();
+	TestReflag();
 	TestPlaces();
 	TestSamePosition();
 	TestReplay();

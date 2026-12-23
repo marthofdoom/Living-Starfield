@@ -848,6 +848,7 @@ namespace
 
 #include "LoadTestWorld.h"
 #include "LoadTestAbsent.h"
+#include "LoadTestMap.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "LoadTestW6.h"
 #endif
@@ -875,6 +876,10 @@ namespace
 		{ L"trips", ScenarioTrips },
 		{ L"notrips", ScenarioNoTrips },
 		{ L"notripseats", ScenarioNoTripSeats },
+		{ L"rebuilt", ScenarioRebuilt },
+#ifdef LS_DEV_DENSITYTEST
+		{ L"maptrip", ScenarioMapTrip },
+#endif
 #ifdef LS_DEV_DENSITYTEST
 		{ L"w6", ScenarioW6 },
 		{ L"w6noland", ScenarioW6NoLand },

@@ -19,4 +19,5 @@ void TestSeatGroups();                                     // HostTestSeats.cpp
 void TestSave(const std::string& goldenFolder, bool write);  // HostTestSave.cpp
 void TestSites();                                          // HostTestSites.cpp
 void TestSpine();                                          // HostTestSpine.cpp
+void TestMap();                                            // HostTestMap.cpp
 void TestTravel(const char* tripsPath);                    // HostTestTravel.cpp

@@ -48,6 +48,7 @@ namespace ls::sites
 		limitDue_ = countDue_ = true;
 		visited_ = visitedHour_ = 0;
 		extra_.clear();
+		reflag_.clear();
 	}
 
 	// ---------------------------------------------------------------- forms
@@ -155,6 +156,7 @@ namespace ls::sites
 		s.removedBy = kRemoval_None;
 		s.revivals = static_cast<std::uint16_t>(s.revivals + (revived && s.revivals < 0xFFFF ? 1 : 0));
 		Protect(entry, id);
+		AskReflag(s);
 	}
 
 	// A gone entry whose place is this one: the same planet and position. A layout tells two places apart only when both are
@@ -348,6 +350,9 @@ namespace ls::sites
 			if (book.state.backfillOwed && !tried_) {
 				Backfill(book);  // that pass found too many missing
 			}
+		}
+		if (!reflag_.empty()) {
+			Reflag(book);
 		}
 		if (limitDue_) {
 			Limit(book);

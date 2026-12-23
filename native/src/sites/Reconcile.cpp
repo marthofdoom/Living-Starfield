@@ -252,6 +252,9 @@ namespace ls::sites
 				if (e.site.kind != kKind_Fixed) {
 					Protect(e, ids[i]);
 				}
+				if (pass == Pass::Load && e.site.revivals) {
+					AskReflag(e.site);  // the save may have been made between its return and its marker's
+				}
 			}
 		}
 		if (!missing.empty() || gone) {

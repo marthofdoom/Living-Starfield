@@ -12,13 +12,13 @@
 
 namespace ls::dev
 {
-	// Load: the dev build's own seats T1, T4b and T5, the console route and the landing call, id -> RVA -> bytes -> call target.
+	// Load: the dev build's own seats T1 and T4b, the console route and what the landing call needs, id -> RVA -> bytes -> call target.
 	// One line each.
 	bool Verify(const AddressLibrary& library, const ImageView& image, bool quiet);
 	// Load: branch pool entries and the planned writes. False: nothing will be patched.
 	bool Plan(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uintptr_t base);
-	// Data load, after Verify ran again and the release seats are installed: all three seats or none, and none without the
-	// S-create group (T2 to T4), whose events the test counts. Returns how many are installed; when it installs none it
+	// Data load, after Verify ran again and the release seats are installed: both seats or none, and none without the
+	// groups S-create (T2 to T4), whose events the test counts, and S-land (T5), behind which it lands. Returns how many are installed; when it installs none it
 	// calls Disarm.
 	std::uint32_t Install();
 	// Data load, when Verify failed again or a seat could not be written: forgets the planned seats and the console

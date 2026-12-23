@@ -2,7 +2,7 @@
 #include "Checks.h"
 #include "GroupRows.h"
 
-// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 10.1 and 16.3), as table rows. No OS calls: the
+// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 6.6, 10.1 and 16.3), as table rows. No OS calls: the
 // plugin verifies them on the mapped game, HostTest on the file on disk. Every seat is a 5-byte E8 rel32 whose rel32 is
 // redirected to a thunk (Thunks.cpp).
 namespace ls::seats
@@ -28,6 +28,7 @@ namespace ls::seats
 		kTT4,      // the same, not aboard
 		kTT5,      // the star map's direct landing
 		kTT6,      // a trip to a place: the request, of the player's or of a script
+		kT5,       // the pass's one call of the console queue drain: the landing call runs right after it
 		kSeatCount
 	};
 
@@ -38,6 +39,7 @@ namespace ls::seats
 		kGroup_SitesQuest,  // P7, optional: only with S-sites
 		kGroup_Create,
 		kGroup_Travel,
+		kGroup_Land,
 		kGroupCount
 	};
 
@@ -71,6 +73,7 @@ namespace ls::seats
 		{ "TT4 travel request call (body trip, second)", Kind::CallSite, 94930, 0x16D48B0, 0x6AF, { 0xE8, 0xCC, 0x28, 0x39, 0x00 }, 5, 102937, 0x1A67830 },
 		{ "TT5 Land call (star map course)", Kind::CallSite, 94697, 0x16BBDE0, 0x7C6, { 0xE8, 0xC5, 0x26, 0x12, 0x00 }, 5, 97897, 0x17DEC70 },
 		{ "TT6 travel request call (place trip)", Kind::CallSite, 102646, 0x1A28CD0, 0x179, { 0xE8, 0xE2, 0xE9, 0x03, 0x00 }, 5, 102937, 0x1A67830 },
+		{ "T5 console queue drain call (pass)", Kind::CallSite, 99398, 0x1885CB0, 0x677, { 0xE8, 0x04, 0xCE, 0x61, 0x00 }, 5, 113579, 0x1EA3130 },
 	};
 
 	inline constexpr Group kGroups[kGroupCount] = {
@@ -79,6 +82,7 @@ namespace ls::seats
 		{ "S-sites P7", kP7, 1, kGroup_Sites, nullptr },
 		{ "S-create", kT2, 3, kGroup_Create, nullptr },
 		{ "S-travel", kTT1, 6, kGroup_Travel, &kRouteSet },
+		{ "S-land", kT5, 1, kGroup_Land, &kLandSet },
 	};
 
 	constexpr GroupIndex GroupOf(SeatIndex seat)

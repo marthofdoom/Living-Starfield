@@ -16,6 +16,7 @@ namespace ls::sites
 		using AddSinkFn = void (*)(void* source, void* sink);
 
 		Ledger         g_ledger;
+		MapSource      g_map;
 		bool           g_works = false;
 		std::uintptr_t g_base = 0;
 		std::uint8_t*  g_settings[kCountRowCount] = {};  // null: not verified
@@ -69,7 +70,7 @@ namespace ls::sites
 		Ledger::Now Now() { return { save::Amnesty(), save::LoadsStarted() }; }
 	}
 
-	Ledger* Start(std::uintptr_t base, void* dataHandler, bool works, bool count)
+	Ledger* Start(std::uintptr_t base, void* dataHandler, bool works, bool count, bool markers)
 	{
 		g_base = base;
 		g_works = works && dataHandler;
@@ -78,6 +79,7 @@ namespace ls::sites
 		}
 		if (!g_works) {
 			g_ledger.Start(nullptr);
+			g_map.Start(nullptr);
 			return &g_ledger;
 		}
 		Engine e;
@@ -95,6 +97,12 @@ namespace ls::sites
 		e.lock = At<game::ManagerLockFn>(kFn_ManagerLock);
 		e.unlock = At<game::ManagerLockFn>(kFn_ManagerUnlock);
 		e.canRemove = At<game::CanRemoveFn>(kFn_CanRemove);
+		if (markers) {
+			const auto native = [&](MarkerRow row) { return base + kMarkerRows[row].At(); };
+			e.showMarker = reinterpret_cast<game::MarkerFlagFn>(native(kFn_ShowMarker));
+			e.allowTravel = reinterpret_cast<game::MarkerFlagFn>(native(kFn_AllowTravel));
+			e.discoverMarker = reinterpret_cast<game::DiscoverFn>(native(kFn_DiscoverMarker));
+		}
 		e.manager = At<void* const*>(kData_SiteManager);
 		e.planetState = At<void* const*>(kData_PlanetState);
 		e.player = At<void* const*>(kData_SitePlayer);
@@ -104,8 +112,11 @@ namespace ls::sites
 		g_devEngine = e;
 #endif
 		g_ledger.Start(&e);
+		g_map.Start(&e.forms);
 		return &g_ledger;
 	}
+
+	MapSource& Map() { return g_map; }
 
 	void Open(bool guarded, bool saving)
 	{

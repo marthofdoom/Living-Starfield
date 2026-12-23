@@ -7,6 +7,7 @@
 
 #include "Apply.h"
 #include "Checks.h"
+#include "ConsolePeek.h"
 #include "DevTable.h"
 #include "FrameGate.h"
 #include "GroupRows.h"
@@ -91,7 +92,7 @@ static int PointersTo(std::uint32_t target)
 
 static bool BytesAt(std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); }
 
-// The 19 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 16.3).
+// The 20 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 6.6, 16.3).
 static void TestSeats(const AddressLibrary& library, const std::vector<std::uint8_t>& lib)
 {
 	using namespace seats;
@@ -103,10 +104,10 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	// The table is the plan's, and the groups cover it once, in order.
 	{
 		const std::uint32_t at[kSeatCount] = { 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
-			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5, 0x16D4C7A, 0x16D4F5F, 0x16BC5A6, 0x1A28E49 };
+			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5, 0x16D4C7A, 0x16D4F5F, 0x16BC5A6, 0x1A28E49, 0x1886327 };
 		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 ",
-			"TT3 ", "TT4 ", "TT5 ", "TT6 " };
-		bool                ok = kSeatCount == 19;
+			"TT3 ", "TT4 ", "TT5 ", "TT6 ", "T5 " };
+		bool                ok = kSeatCount == 20;
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			ok &= kSeats[i].At() == at[i] && std::strncmp(kSeats[i].name, tag[i], std::strlen(tag[i])) == 0 && kSeats[i].kind == Kind::CallSite &&
 			      kSeats[i].byteCount == 5 && kSeats[i].bytes[0] == 0xE8 && kSeats[i].targetId != 0;
@@ -117,8 +118,8 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			next += kGroups[g].count;
 		}
 		ok &= next == kSeatCount && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
-		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 6;
-		Check(ok, "release seats: the 19 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6");
+		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 6 && kGroups[kGroup_Land].count == 1;
+		Check(ok, "release seats: the 20 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6, S-land 1");
 	}
 	// Each callee is reached only through the seats (and the calls named here): direct callers counted, no pointer to any.
 	{
@@ -319,14 +320,15 @@ static void TestExe(const char* exePath, const char* libPath)
 	Check(callers(0x17DEC70) == (std::vector<std::uint32_t>{ 0xC68FD9, 0xC7BEE1, 0x155ED0A, 0x155EE45, 0x1689434, 0x16BC5A6, 0x17C6BCA }),
 		"Land 0x17DEC70 has the seven callers of the plan: cow, the lop body, ship HUD land, lopm, the star map (two), the same-body reload");
 	const auto row = [](std::uint32_t i) { return dev::kRows[i].At(); };
+	const auto land = [](LandRow i) { return kLandRows[i].At(); };
 	// The data rows are the globals the checked code uses: rip-relative operands inside the ranges and calls below.
-	Check(Rel32Target(0x17DEE54, 7) == row(dev::kData_PlanetState) && Rel32Target(0x17DEE63, 6) == row(dev::kData_NullCellHandle) &&
-	          Rel32Target(0x17DF155, 7) == row(dev::kData_Player) && Rel32Target(0x17C68BD, 7) == row(dev::kData_PlanetState),
+	Check(Rel32Target(0x17DEE54, 7) == land(kData_LandPlanetState) && Rel32Target(0x17DEE63, 6) == land(kData_NullCellHandle) &&
+	          Rel32Target(0x17DF155, 7) == land(kData_LandPlayer) && Rel32Target(0x17C68BD, 7) == land(kData_LandPlanetState),
 		"Land reads the planet state, the null cell handle and the player from the rows' addresses");
 	Check(Rel32Target(0x1827FF8, 7) == row(dev::kData_PlanetContent) && Rel32Target(0x1827FFF, 5) == 0x18B2CB0 && Rel32Target(0x18B2D2D, 5) == 0x18B1B40,
 		"the planet content wait (+0x348, +0x34C) runs on the object at the planet content row's address");
-	Check(Rel32Target(0xC68FD9, 5) == row(dev::kFn_Land) && Rel32Target(0x17DEE5B, 5) == 0x78B030 && Rel32Target(0x78B080, 5) == 0x22CC3D0 &&
-	          Rel32Target(0x17DF168, 5) == 0x1A67830 && Rel32Target(0x1886320, 7) == row(dev::kData_ConsoleObject),
+	Check(Rel32Target(0xC68FD9, 5) == land(kFn_Land) && Rel32Target(0x17DEE5B, 5) == 0x78B030 && Rel32Target(0x78B080, 5) == 0x22CC3D0 &&
+	          Rel32Target(0x17DF168, 5) == 0x1A67830 && Rel32Target(0x1886320, 7) == land(kData_ConsoleObject),
 		"cow -> Land -> the planet setter -> the write lock; Land -> the travel request; the drain runs on the console object");
 	// The bootstrap save's file: <My Games folder><sLocalSavePath><name>.sfs, for the save (0x183C830) and for the console's
 	// load (0xC8A5D0) alike.
@@ -344,7 +346,7 @@ static void TestExe(const char* exePath, const char* libPath)
 		          std::strcmp(reinterpret_cast<const char*>(g_image.data() + 0x4B91498), "Lat%s%i%06iLon%s%i%06i") == 0,
 			"CreateSite's 16 bytes name the instance: \"Lat%s%i%06iLon%s%i%06i\" of the double at +8, then of the one at +0");
 	}
-	Check(Rel32Target(0x141CE3E, 7) == row(dev::kData_PlanetState) && Rel32Target(0x141CE66, 5) == row(dev::kFn_PlaceOnPlanet) &&
+	Check(Rel32Target(0x141CE3E, 7) == land(kData_LandPlanetState) && Rel32Target(0x141CE66, 5) == row(dev::kFn_PlaceOnPlanet) &&
 	          Rel32Target(0x78D3E8, 5) == 0x96EB90 && Rel32Target(0x78D3F8, 5) == 0x96EB90 && Rel32Target(0x78D489, 5) == 0x99FF50,
 		"0x78D370(planet state, out, {lon, lat}): both points through the same grid function; the height from the terrain 0x99FF50");
 	Check(Rel32Target(0x1EA338B, 7) == row(dev::kData_TES) && Rel32Target(0x1EA3392, 5) == row(dev::kFn_ForEachCell) &&
@@ -356,13 +358,37 @@ static void TestExe(const char* exePath, const char* libPath)
 			"Is3DLoaded is the Papyrus function of that name");
 	}
 	{
-		const Seat& t5 = dev::kRows[dev::kSeat_T5];
-		bool        inside = false;
-		for (const Range& range : dev::kDevRanges) {
-			inside |= range.At() <= t5.At() && t5.At() + 5 <= range.At() + range.size;
-		}
-		Check(t5.At() == 0x1886327 && t5.targetRva == 0x1EA3130 && inside && ((t5.At() + 1) & ~63u) == 0x1886300 && ((t5.At() + 4) & ~63u) == 0x1886300,
-			"T5 is at 0x1886327, inside the pass's checked drain range; its rel32 lies in the cache line 0x1886300");
+		const Seat&  t5 = seats::kSeats[seats::kT5];
+		const Range& before = kLandRanges[0];
+		Check(t5.At() == 0x1886327 && t5.targetRva == 0x1EA3130 && before.At() + before.size == t5.At() && BytesAt(0x188632C, { 0xE8, 0xBF, 0xC3, 0xF2, 0xFF }) &&
+		          ((t5.At() + 1) & ~63u) == 0x1886300 && ((t5.At() + 4) & ~63u) == 0x1886300,
+			"T5 is at 0x1886327, right behind the pass's checked drain range, and its result is not used; its rel32 lies in the cache line 0x1886300");
+	}
+	// The ship: the star map asks these three before it lands, and undocks only a docked ship.
+	Check(Rel32Target(0x17E2847, 5) == land(kFn_ShipOf) && Rel32Target(0x17E2859, 5) == land(kFn_InSpace) && Rel32Target(0x17E2865, 5) == land(kFn_ShipJumps) &&
+	          Rel32Target(0x16BC1C3, 5) == land(kFn_ShipDocked) && Rel32Target(0x16BC1CF, 5) == 0x2138E90 && Rel32Target(0x17DED85, 5) == land(kFn_ShipOf),
+		"the ship: the star map's own test before its landing calls the functions of the rows; so does Land for the ship the player is in");
+	// The markers: the functions of the rows are the Papyrus natives of those names, and each takes its marker's data from 0x50A840.
+	{
+		const auto native = [&](std::uint32_t function, const char* name) {
+			// lea r9, <function> (4C 8D 0D), and within the next bytes lea rdx, "<name>" (48 8D 15).
+			for (std::uint32_t at = 0x1F00000; at < 0x2100000; ++at) {
+				if (g_image[at] == 0x4C && g_image[at + 1] == 0x8D && g_image[at + 2] == 0x0D && Rel32Target(at, 7) == function) {
+					for (std::uint32_t k = at + 7; k < at + 32; ++k) {
+						if (g_image[k] == 0x48 && g_image[k + 1] == 0x8D && g_image[k + 2] == 0x15 && std::strcmp(reinterpret_cast<const char*>(g_image.data() + Rel32Target(k, 7)), name) == 0) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		};
+		Check(native(kMarkerRows[kFn_ShowMarker].At(), "SetMarkerVisibleOnStarMap") && native(kMarkerRows[kFn_AllowTravel].At(), "EnableFastTravel") &&
+		          native(kMarkerRows[kFn_DiscoverMarker].At(), "SetMarkerDiscovered") && !native(kMarkerRows[kFn_DiscoverMarker].At(), "EnableFastTravel"),
+			"the marker functions are the Papyrus natives SetMarkerVisibleOnStarMap, EnableFastTravel and SetMarkerDiscovered");
+		Check(Rel32Target(0x208045E, 5) == kSiteRows[kFn_MarkerData].At() && Rel32Target(0x2080598, 5) == kSiteRows[kFn_MarkerData].At() &&
+		          Rel32Target(0x206C43C, 5) == kSiteRows[kFn_MarkerData].At() && Rel32Target(0x206C4CF, 5) == 0x1A1C890 && Rel32Target(0x18BBC9B, 5) == kSiteRows[kFn_MarkerData].At(),
+			"each stores into the marker data the ledger reads; only EnableFastTravel sends the maps' event");
 	}
 	// Every new row and range is refused when one of its bytes differs or its id resolves elsewhere.
 	{
@@ -370,9 +396,7 @@ static void TestExe(const char* exePath, const char* libPath)
 		const ImageView           changed{ copy.data(), imageSize };
 		bool                      all = true;
 		int                       n = 0;
-		for (const std::uint32_t i : { static_cast<std::uint32_t>(dev::kSeat_T5), static_cast<std::uint32_t>(dev::kFn_Land), static_cast<std::uint32_t>(dev::kFn_PlanetOfBody),
-			     static_cast<std::uint32_t>(dev::kFn_PlaceOnPlanet), static_cast<std::uint32_t>(dev::kFn_ForEachCell), static_cast<std::uint32_t>(dev::kFn_ForEachRef),
-			     static_cast<std::uint32_t>(dev::kFn_OverlayAt), static_cast<std::uint32_t>(dev::kFn_Is3DLoaded) }) {
+		for (std::uint32_t i = 0; i < dev::kRowCount; ++i) {
 			for (std::uint32_t b = 0; b < dev::kRows[i].byteCount; ++b, ++n) {
 				copy[row(i) + b] ^= 0x10;
 				all &= !VerifySeat(dev::kRows[i], library, changed, line, sizeof(line));
@@ -386,8 +410,8 @@ static void TestExe(const char* exePath, const char* libPath)
 				copy[range.At() + b] ^= 0x10;
 			}
 		}
-		std::snprintf(line, sizeof(line), "landing rows and dev ranges: each of their %d bytes, changed alone, is refused", n);
-		Check(all && n > 1200, line);
+		std::snprintf(line, sizeof(line), "dev rows and ranges: each of their %d bytes, changed alone, is refused", n);
+		Check(all && n > 800, line);
 		all = true;
 		std::vector<std::uint8_t> ids = lib;
 		const auto                moved = [&](std::uint32_t id, const auto& verify) {
@@ -402,11 +426,10 @@ static void TestExe(const char* exePath, const char* libPath)
 		for (std::uint32_t i = 0; i < dev::kRowCount; ++i) {
 			moved(dev::kRows[i].id, [&](const AddressLibrary& l) { return VerifySeat(dev::kRows[i], l, view, line, sizeof(line)); });
 		}
-		moved(dev::kRows[dev::kSeat_T5].targetId, [&](const AddressLibrary& l) { return VerifySeat(dev::kRows[dev::kSeat_T5], l, view, line, sizeof(line)); });
 		for (const Range& range : dev::kDevRanges) {
 			moved(range.id, [&](const AddressLibrary& l) { return VerifyRange(range, l, view, line, sizeof(line)); });
 		}
-		Check(all, "every dev row and range is refused when its address library id resolves elsewhere (T5's target id too)");
+		Check(all, "every dev row and range is refused when its address library id resolves elsewhere");
 	}
 	// CreateSite saves rdx and r9 as integers at entry and reads no float register before them.
 	const std::uint8_t createSiteEntry[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10 };
@@ -969,6 +992,42 @@ static void TestLoadWatch()
 		"load watch: only a load that has run counts (Loaded, GapLoad)");
 }
 
+// The dev build's console commands: what waits in the game's queue, over its blocks of 32.
+static void TestConsolePeek()
+{
+	static std::vector<std::string> got;
+	const auto                      put = [](void* at, std::size_t offset, std::uint64_t v) { std::memcpy(static_cast<std::uint8_t*>(at) + offset, &v, 8); };
+	std::vector<std::vector<std::uint8_t>> blocks(3, std::vector<std::uint8_t>(0x2608));
+	std::vector<std::string>               texts;
+	for (int i = 0; i < 80; ++i) texts.push_back("line " + std::to_string(i));
+	for (std::uint64_t i = 0; i < 80; ++i) put(blocks[i / 32].data(), (i % 32) * dev::queue::kSlot + dev::queue::kSlotText, reinterpret_cast<std::uint64_t>(texts[i].c_str()));
+	for (int i = 0; i < 2; ++i) put(blocks[i].data(), dev::queue::kNextBlock, reinterpret_cast<std::uint64_t>(blocks[i + 1].data()));
+	std::uint8_t  q[0x50] = {};
+	std::uint64_t seen = 0;
+	const auto    peek = [&](std::uint64_t next, std::uint64_t published, std::uint64_t block, std::uint64_t end) {
+		put(q, dev::queue::kNext, next);
+		put(q, dev::queue::kPublished, published);
+		put(q, dev::queue::kReadBlock, reinterpret_cast<std::uint64_t>(blocks[block].data()));
+		put(q, dev::queue::kBlockEnd, end);
+		got.clear();
+		dev::PeekConsole(q, seen, [](const char* s) { got.push_back(s); });
+		return got.size();
+	};
+	bool ok = peek(0, 0, 0, 32) == 0 && peek(0, 3, 0, 32) == 3 && got[2] == "line 2" && peek(0, 3, 0, 32) == 0;  // the drain left them
+	ok &= peek(3, 0x8000000000000005, 0, 32) == 2 && got[0] == "line 3";
+	ok &= peek(0x8000000000000000, 9, 0, 32) == 0;                                                              // the next block is being taken
+	ok &= peek(30, 70, 0, 32) == 40 && got[0] == "line 30" && got[2] == "line 32" && got[39] == "line 69";        // over two block ends
+	ok &= peek(64, 70, 1, 64) == 0 && peek(64, 71, 1, 64) == 1 && got[0] == "line 70";                          // the drain has not gone on yet
+	Check(ok, "console: each waiting statement is given once, over block ends, and none while the queue changes hands");
+	using dev::Order;
+	std::uint64_t id = 0;
+	const auto    is = [&](const char* text, Order order) { return dev::ReadOrder(text, id) == order; };
+	Check(is("ls travel 9E3779B97F4A7C15", Order::Travel) && id == 0x9E3779B97F4A7C15 && is("  LS  Travel   1f \r\n", Order::Travel) && id == 0x1F && is("ls map", Order::Map) && is("ls travel", Order::Status) &&
+	          is("ls travel 12345678901234567", Order::Wrong) && is("ls travel 0x12", Order::Wrong) && is("ls", Order::None) && is("lsd 1", Order::None) && is("cow Akila 1 1", Order::None) &&
+	          is("ls mapp", Order::Wrong) && is("", Order::None),
+		"console: ls map, ls travel <number> and ls travel are read; the game's own statements are not ours");
+}
+
 int main(int argc, char** argv)
 {
 	const bool write = argc == 7 && std::strcmp(argv[6], "write") == 0;  // once per file format, by hand: the golden files
@@ -983,9 +1042,11 @@ int main(int argc, char** argv)
 	TestFight();
 	TestFrameGate();
 	TestLoadWatch();
+	TestConsolePeek();
 	TestSeatGroups();
 	TestSites();
 	TestSpine();
+	TestMap();
 	TestTravel(argv[5]);
 	TestSave(argv[4], write);
 	std::printf("HostTest: %d failure(s)\n", g_failures);

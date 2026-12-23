@@ -198,6 +198,9 @@ namespace ls::save
 				if (out_.spine) {
 					out_.spine->Renew();
 				}
+				if (out_.map) {
+					out_.map->Forget();
+				}
 			}
 			StepClock(clock);
 		}
@@ -208,6 +211,12 @@ namespace ls::save
 		if (out_.ledger) {
 			sites::Ledger::Book book{ lock_, state_, trusted_, stamp_, hour_, out_.utcMs(), out_.micros() / 1000, &started_ };
 			out_.ledger->Frame(book);  // takes the state lock for each change
+		}
+		if (out_.trips) {
+			out_.trips->Frame(state_, stamp_, out_.micros() / 1000);
+		}
+		if (out_.map) {
+			out_.map->Frame(state_, out_.spine ? &out_.spine->Records() : nullptr, hour_, stamp_);
 		}
 		const std::lock_guard hold(lock_);
 		Settle(reconciled, clock);

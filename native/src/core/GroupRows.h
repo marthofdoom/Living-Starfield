@@ -102,6 +102,20 @@ namespace ls
 	extern const Range             kCountRanges[kCountRangeCount];
 	extern const RowSet            kCountSet;
 
+	// The marker of a site that is built again (SiteRows.cpp): three functions behind Papyrus natives. A miss leaves such markers
+	// unknown and nothing else changes.
+	enum MarkerRow : std::uint32_t
+	{
+		kFn_ShowMarker = 0,
+		kFn_AllowTravel,
+		kFn_DiscoverMarker,
+		kMarkerRowCount
+	};
+	inline constexpr std::uint32_t kMarkerRangeCount = 5;
+	extern const Seat              kMarkerRows[kMarkerRowCount];
+	extern const Range             kMarkerRanges[kMarkerRangeCount];
+	extern const RowSet            kMarkerSet;
+
 	// The world state (SpineRows.cpp): the bodies and systems, the day length, the quests of the mission bodies. No seat.
 	enum SpineRow : std::uint32_t
 	{
@@ -153,4 +167,24 @@ namespace ls
 	extern const Seat              kTravelRows[kTravelRowCount];
 	extern const Range             kTravelRanges[kTravelRangeCount];
 	extern const RowSet            kTravelSet;
+
+	// Group S-land (LandRows.cpp): the landing call, the state it needs, and the pass's console drain it runs behind (seat T5).
+	enum LandRow : std::uint32_t
+	{
+		kFn_Land = 0,
+		kFn_PlanetOfBody,
+		kFn_ShipOf,
+		kFn_InSpace,
+		kFn_ShipJumps,
+		kFn_ShipDocked,
+		kData_LandPlanetState,
+		kData_LandPlayer,
+		kData_NullCellHandle,
+		kData_ConsoleObject,
+		kLandRowCount
+	};
+	inline constexpr std::uint32_t kLandRangeCount = 16;
+	extern const Seat              kLandRows[kLandRowCount];
+	extern const Range             kLandRanges[kLandRangeCount];
+	extern const RowSet            kLandSet;
 }

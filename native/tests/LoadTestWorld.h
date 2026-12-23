@@ -168,7 +168,7 @@ namespace
 	constexpr std::uint32_t  kFlightSpeed = 0x5E9C5B8, kSpaceScale = 0x5EA6500, kRouteCount = 0x5F3A050, kRouteEntries = 0x5F3A058;
 	alignas(16) std::uint8_t g_timeScale[0x60];
 
-	bool StartTravel()
+	void TravelModel()
 	{
 		g_lateRedirects.push_back({ kAdvance, {}, reinterpret_cast<const void*>(+[](std::uintptr_t calendar, float seconds) {
 			                           FakeAdvance(calendar, seconds);
@@ -192,6 +192,10 @@ namespace
 		Put<float>(Image(), kSpaceScale, 5);
 		Put<float>(g_timeScale, 0x48, 5);
 		Put<void*>(g_calendar, 0x38, g_timeScale);
+	}
+	bool StartTravel()
+	{
+		TravelModel();
 		return StartWorld();
 	}
 	// At a body for more than a second: two polls and more. The hours it cost.
