@@ -96,7 +96,7 @@ Acceptance:
 - Every traversal plug and wall door of a Tier 1 site resolves to a two-sided portal or carries a reason (window, sealed, exterior, dressing): 95% or more resolved, the rest listed.
 - Methods (a) and (b) assign 90% or more of the indoor navmesh area of each Tier 1 site to the same space; disagreements are drawn.
 - 98% or more of indoor navmesh area lies in a classed space; every placed actor, container and door lies in or on one.
-- **Truth drawn independently of the extractor.** Six sites, one per type (R3). For each, a second agent that has not seen the extractor's output writes the room graph from a plain plot of the raw pieces (G1.0 meshes, top-down per storey, no spaces, no portals, no colours), and marth does the same from memory for two sites he knows well. Against that truth: room count within 10%, joins with precision and recall of 0.9 or more, room-versus-corridor agreement 0.9 or more. The extractor's own previewer mode is for looking at results and is never the source of truth.
+- **Truth drawn independently of the extractor.** Six sites, one per type (R3). For each, a second agent that has not seen the extractor's output writes the room graph from a plain plot of the raw pieces (G1.0 meshes, top-down per storey, no spaces, no portals, no colours), and marth does the same from memory for two sites they know well. Against that truth: room count within 10%, joins with precision and recall of 0.9 or more, room-versus-corridor agreement 0.9 or more. The extractor's own previewer mode is for looking at results and is never the source of truth.
 - Running it twice gives identical bytes; every file passes the schema.
 - Sites that fail any line are flagged, kept out of the targets, and get V9's coarse-signature margin (4.9).
 
@@ -330,7 +330,7 @@ New inputs: the site type's **program**, the size, the holder, the lot with its 
 
 ## R10. Decisions for marth
 
-**Decided 2026-12-22:** marth accepted D1 to D14 as recommended, with D5 changed (the loop-back follows how vanilla does it) and D9 changed (the demo uses the real room shapes, no real assets). The table records them. Effort is for the chosen option against the alternative. **Open: G1-D15.**
+**Decided 2026-12-22:** marth accepted D1 to D14 as recommended, with D5 changed (the loop-back follows how vanilla does it) and D9 changed (the demo uses the real room shapes, no real assets). The table records them. Effort is for the chosen option against the alternative. G1-D15 decided too (no interim cap).
 
 | # | Decision | Options (effort; what it buys) | Decided |
 |---|---|---|---|
@@ -348,7 +348,7 @@ New inputs: the site type's **program**, the size, the holder, the lot with its 
 | G1-D12 | The old in-game probe stage "G1" | **Renamed PB, unchanged, still needing marth's go to launch (none).** | Renamed |
 | G1-D13 | Boss placement | Top storey (none). **By flow depth on any storey, distribution matched to vanilla (low).** | By flow |
 | G1-D14 | Blind plan test as the "matches vanilla" gate | **Yes: 40 and 40 plans, pass at 48 or fewer right of 80, an Opus agent first, then marth (low; about 30 minutes of his time per round).** Numbers only (none). | Yes |
-| **G1-D15 (open)** | Corridor share cap for ordered plans (G1.3) | A raw vanilla percentile (none; the prototype's would pass G0's rejected layouts). **An approved cap, the lower of it and vanilla's 90th percentile: 12% proposed now, restated when G1.2 has real numbers, with caps for chain length and corridor-to-corridor joins proposed there (none).** | Recommendation: 12% until the report |
+| G1-D15 | Corridor share cap for ordered plans (G1.3) | No interim cap: marth, 2026-12-22, "no need for short term fixes when the real work does it later". The cap is set once, from the G1.2 measurement report (the lower of vanilla's 90th percentile and a cap marth approves then), with caps for chain length and corridor-to-corridor joins proposed in the same report. | Decided |
 
 ---
 
