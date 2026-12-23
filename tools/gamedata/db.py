@@ -20,6 +20,7 @@ from .strings import Strings
 # Official plugins. The game fixes the order of the first seven (the order it, and MO2, load them in); the others
 # go where the player's plugins.txt puts them, so their order here is only a fallback. The BlueprintShips-*.esm
 # files are left out: the game loads them apart from the load order.
+FIXED = 7
 OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS006.esm',
             'SFBGS003.esm', 'SFBGS004.esm', 'SFBGS00D.esm', 'ShatteredSpace.esm', 'SFBGS047.esm', 'SFBGS050.esm']
 INDEX_VERSION = 2
@@ -85,12 +86,13 @@ def read_profile(profile, data):
         folders = [d for d in folders if os.path.isdir(d)]
 
     official = [n for n in OFFICIAL if find_file([data], n)]
+    fixed = [n for n in OFFICIAL[:FIXED] if n in official]
     stars = [x[1:] for x in listed or [] if x.startswith('*')]
     active = {n.lower() for n in stars + official}
     if order is None:           # plugins.txt alone does not list what the game always loads
-        order = official[:7] + [x.lstrip('*') for x in listed] + official[7:]
+        order = [x.lstrip('*') for x in listed] + [n for n in official if n not in fixed]
     plugins, seen = [], set()
-    for name in order + stars:
+    for name in fixed + order + stars:       # the game loads these first, whatever the files say
         low = name.lower()
         if low not in seen and not low.startswith('blueprintships-') and (listed is None or low in active):
             plugins.append(name)

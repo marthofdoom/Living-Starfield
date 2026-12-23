@@ -100,6 +100,14 @@ class Synthetic(unittest.TestCase):
             self.assertEqual([p.name for p in gd.plugins], ['Starfield.esm', 'mod.esm', 'ShatteredSpace.esm'])
             self.assertEqual(gd.get('01000800')['edid'], 'mod.esm')
 
+    def test_the_fixed_official_plugins_load_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('Starfield.esm', 'OldMars.esm', 'ShatteredSpace.esm'):
+                plugin(d, name)
+            text(os.path.join(d, 'loadorder.txt'), 'ShatteredSpace.esm', 'Starfield.esm', 'OldMars.esm')
+            gd = GameData(d, os.path.join(d, 'cache'), profile=d)
+            self.assertEqual([p.name for p in gd.plugins], ['Starfield.esm', 'OldMars.esm', 'ShatteredSpace.esm'])
+
     def test_fallback_order_refuses_load_order_ids(self):
         with tempfile.TemporaryDirectory() as d:
             plugin(d, 'Starfield.esm', [record('GLOB', 0x800, sub('EDID', b'base\0'))])

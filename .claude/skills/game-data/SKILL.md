@@ -27,7 +27,7 @@ description: "Read data out of an installed Starfield with the project's reader 
 ## Load order
 
 Give the profile the question is about: `get <name> --profile "<MO2>/profiles/<profile>"`. It takes the order from
-`loadorder.txt`, the active plugins from the official ones plus those `plugins.txt` stars, and finds mod plugins and
+`loadorder.txt` (the seven official plugins the game pins always first), the active plugins from the official ones plus those `plugins.txt` stars, and finds mod plugins and
 their strings in the enabled mods (`modlist.txt`, `overwrite/`). Without one, only the installed official plugins are
 read, in a guessed order: load order form ids outside `00xxxxxx` are refused (`plugin:local` and editor ids work),
 and where two official plugins override the same record the winner may differ from the game's.
