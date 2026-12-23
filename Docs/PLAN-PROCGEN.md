@@ -25,6 +25,14 @@ Scripts of this pass: `_local/research-tools/procgen/g1rev/` (`c1_census.py`, `c
 
 ---
 
+
+## What makes the generator good (marth, 2026-12-22; ranks every G stage)
+1. **Atmosphere through faction-specific decoration:** the holder's banners, signs, graffiti, clutter and lighting make a site read as theirs at a glance.
+2. **Rooms that feel real:** furniture by room purpose, placed as vanilla places it (from G1.0 pieces and G1.2 measures).
+3. **Design pulled from Starfield itself:** vanilla Starfield sites set the rules and targets (G1.1-G1.3).
+4. **What Skyrim and Fallout 4 dungeons add, on top of Wayward Realms' principles, never replacing them.** The other-games corpus (finding 11) is widened beyond flow: set-piece and landmark rooms, shortcuts and loop-backs, environmental storytelling spaces, vertical reveals, and how each game signposts the way on. Each device is kept only if it fits the Wayward structure (loops, verticality, keys before gates, the content mix) and Starfield's style.
+5. **Real asset shapes from the game:** every module is carved from real kit pieces (G1.4); the public demo shows those shapes as plain geometry.
+
 ## R1. What reading the data settled today
 
 1. **Kit pieces pivot at the centre of their 4 m cell, and a doorway sits 2 m from its plug's origin (DATA, `x2_pivot.py`).** Over the 67 sample sites, 422 of 431 wall doors that lie about 2 m from a `*RmSmWallMid_PlugA/B` piece sit at exactly (-2, 0, 0) m in that piece's own frame, at the same height. The floor piece `IndIntRmSmMidBot01` is centred on its origin (mesh bounds -1.7 to +1.7 m; the mesh file's scale is 4.0). So a region's lattice is read straight from piece origins and headings, a wall piece names the cell face it closes, and a plug names the face it opens. This is what makes a cell-and-face reading of a vanilla site possible, and it sharpens finding 1 of section 0 (the offsets seen there are the origins of different regions).
