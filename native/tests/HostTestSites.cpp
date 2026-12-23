@@ -68,7 +68,7 @@ namespace
 		std::map<std::uint32_t, Built>                 sites;  // by instance
 		std::map<std::uint32_t, std::vector<std::array<std::uint8_t, 0x18>>> locations;  // by instance
 		std::vector<std::uint32_t>                     refused;  // CanRemove says no
-		std::uint32_t                                  nextCell = 1, currentBody = 7, walks = 0, asked = 0, scansAsked = 0;
+		std::uint32_t                                  nextCell = 1, currentBody = 7, walks = 0, asked = 0, scansAsked = 0, names = 0, looseNames = 0;
 		bool                                           up = true, markerTypeUp = true, locked = false, badLock = false;
 		std::mutex*                                    stateLock = nullptr;
 		Form                                           manager, planetState, player, file, modFile, handler;
@@ -217,6 +217,7 @@ namespace
 		void Stand(std::uint32_t instance) { Point(&player, game::kRef_Cell, instance ? Cell(sites[instance].cell) : nullptr); }
 
 		Engine Pointers();
+		void*  File(const char* name) { return std::strcmp(name, "Starfield.esm") == 0 ? &file : (std::strcmp(name, "Mod.esm") == 0 ? static_cast<void*>(&modFile) : nullptr); }
 	};
 	Galaxy* g_world = nullptr;
 
@@ -234,7 +235,13 @@ namespace
 		Engine e;
 		e.forms.dataHandler = handlerBytes.data();
 		e.forms.lookupFile = [](void*, const char* name) -> void* {
-			return std::strcmp(name, "Starfield.esm") == 0 ? &g_world->file : (std::strcmp(name, "Mod.esm") == 0 ? static_cast<void*>(&g_world->modFile) : nullptr);
+			if (g_world->stateLock) {  // `name` is in the state's table: the lock must be held
+				const bool free = g_world->stateLock->try_lock();
+				if (free) g_world->stateLock->unlock();
+				++g_world->names;
+				g_world->looseNames += free;
+			}
+			return g_world->File(name);
 		};
 		e.forms.lookupForm = [](std::uint32_t id) -> void* {
 			const auto f = g_world->forms.find(id);
@@ -1146,10 +1153,42 @@ static void TestReflag()
 		}
 		bool all = true;
 		for (std::uint32_t i = 1; i < 300; ++i) all &= flags(r, 0xFF910000 + i) == 0x33;
-		const bool quiet = !Logged("have no marker that resolves");
-		for (int i = 0; i < 610; ++i) r.Frame(1000);
-		Check(gone == 300 && all && calls.size() == 299 * 3 && most <= 64 * 3 && quiet && Logged("LS 1 sites that were built again have no marker that resolves"),
-			"markers: 300 sites come back at once: at most 64 a frame; the one without a marker is given up after ten minutes");
+		const bool quiet = !Logged("have no marker of theirs");
+		for (int i = 0; i < 62; ++i) r.Frame(1000);
+		Check(gone == 300 && all && calls.size() == 299 * 3 && most <= 64 * 3 && quiet && Logged("LS 1 sites that were built again have no marker of theirs"),
+			"markers: 300 sites come back at once: at most 64 a frame; the one without a marker is given up after a minute");
+	}
+	{
+		// Markers of other types only, and an entry whose type is not known: none is told, for as long as it is asked, and then no more.
+		Run r;
+		arm(r);
+		r.Fill(4);
+		r.Of(0xFF000102)->site.markerType = 0;
+		rebuild(r, 0xFF000101, 0xFF000501, 0xFF900001, 0);
+		SetLe<std::uint16_t>(game::At<std::uint8_t*>(r.w.forms[0xFF900001].get(), game::kRef_Extra) + game::kMarker_Type, 12);
+		rebuild(r, 0xFF000102, 0xFF000502, 0xFF900002, 0);
+		for (int i = 0; i < 55; ++i) r.Frame(1000);
+		const bool waits = calls.empty() && !Logged("have no marker of theirs");
+		for (int i = 0; i < 9; ++i) r.Frame(1000);
+		const bool ends = calls.empty() && Logged("have no marker of theirs");
+		SetLe<std::uint16_t>(game::At<std::uint8_t*>(r.w.forms[0xFF900001].get(), game::kRef_Extra) + game::kMarker_Type, 40);
+		for (int i = 0; i < 5; ++i) r.Frame(1000);
+		Check(waits && ends && calls.empty() && flags(r, 0xFF900001) == 0 && flags(r, 0xFF900002) == 0 && r.Of(0xFF000501)->site.marker != save::FormRef{ save::FormRef::kRunTime, 0xFF900001 },
+			"markers: one of another type is never told and never the entry's: another place of the same site; after a minute it is not asked for again");
+	}
+	{
+		// A site whose worldspace is a plugin's: its name comes out of PLUG, which a save may change at that moment.
+		Run r;
+		arm(r);
+		r.Fill(4);
+		r.w.Add(kPlugin + 0x100, 7, 1, 1, 0xFF800700);
+		r.Create(kPlugin + 0x100);
+		r.Mark(0xFF800700);
+		r.Frame();
+		rebuild(r, kPlugin + 0x100, kPlugin + 0x101, 0xFF900700, 0);
+		r.w.names = r.w.looseNames = 0;
+		r.Frame();
+		Check(calls.size() == 3 && r.w.names > 0 && r.w.looseNames == 0, "markers: the ledger reads the names of the plugins under the state lock only, for a rebuilt site too");
 	}
 	{
 		// Without the three functions nothing is stored.
@@ -1815,8 +1854,89 @@ static void TestWithSession()
 	Check(unknown && c.Precise(), "session with sites: precise only once the save's clock was compared with its file's");
 }
 
+// The trip and the map read the names of the plugins with no lock held, while a save on its own thread adds one: its table moves
+// then, and the memory the names were in goes to somebody else.
+static void TestNamesWhileSaving()
+{
+	Galaxy w;
+	Engine e = w.Pointers();
+	w.Make(kPlugin + 0x108, game::kType_Planet);  // body 8 is the plugin's
+	e.planetForm = [](std::uint32_t body) -> void* { return g_world->forms.at(body == 8 ? kPlugin + 0x108 : kBodyForms + body).get(); };
+	g_ledger.Start(&e);
+	static Traveler  trips;
+	static MapSource map;
+	Campaigns        c(&g_ledger, nullptr, &trips, &map);
+	static Campaigns* campaign = nullptr;
+	static bool       armed = false, whole = true, saved = false;
+	campaign = &c;
+	armed = saved = false;
+	whole = true;
+	save::FormEngine forms = e.forms;
+	forms.lookupFile = [](void*, const char* name) -> void* {
+		if (armed) {
+			armed = false;
+			std::thread saver([] {
+				save::SaveReport r;
+				g_ledger.OnMarker(kPlugin + 0x900, kTouch_Discovered, campaign->s.LoadsStarted());
+				campaign->Save(&r);
+				saved = r.what == What::Written && campaign->s.Copy().plugins.Names().size() == 2;
+			});
+			saver.join();
+			std::vector<std::unique_ptr<char[]>> others;  // whoever gets the memory next
+			for (std::size_t size = 32; size <= 256; size += 16) {
+				for (int i = 0; i < 64; ++i) {
+					others.push_back(std::make_unique<char[]>(size));
+					std::memset(others.back().get(), 'x', size);
+				}
+			}
+			whole &= std::strcmp(name, "Starfield.esm") == 0;
+		}
+		return g_world->File(name);
+	};
+	// The landing call is never reached here: the frame job alone reads the names.
+	trips.Start();
+	trips.Open(forms, travel::LandEngine{}, travel::RuleEngine{}, nullptr);
+	map.Start(&forms);
+	const auto frame = [&] {
+		w.Build();
+		c.Frame();
+	};
+	frame();
+	w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001, 0x20);
+	g_ledger.OnCreated({ 7, kLayout, 0xFF000001, 0.1, 0.2, c.s.LoadsStarted(), 'B' });
+	g_ledger.OnMarker(0xFF800001, kTouch_Discovered, c.s.LoadsStarted());
+	frame();
+	const auto state = c.s.Copy();
+	const bool ready = state.sites.entries.size() == 1 && state.plugins.Names().size() == 1 && trips.Ask(state.sites.entries[0].site.identity, c.s.LoadsStarted());
+	armed = true;
+	frame();
+	const bool trip = !armed && saved && whole && trips.Posted();
+	trips.Start();
+	// The same for the map, in a campaign whose table still has one name.
+	c.Load(kNoGlobals);
+	frame();
+	const bool one = c.s.Copy().plugins.Names().size() <= 1;
+	saved = false;
+	map.Want();
+	armed = true;
+	frame();
+	Check(ready && trip && one && !armed && saved && whole && map.Latest() && map.Latest()->Sites().size() == 1, "session: a save adds a plugin while the trip and the map read names: they read a table of their own");
+	// A site on a planet of the plugin that came with that save, with no load in between.
+	w.Add(0xFF000002, 8, 0.3, 0.4, 0xFF800002, 0x20);
+	g_ledger.OnCreated({ 8, kLayout, 0xFF000002, 0.3, 0.4, c.s.LoadsStarted(), 'B' });
+	g_ledger.OnMarker(0xFF800002, kTouch_Discovered, c.s.LoadsStarted());
+	frame();
+	const auto  after = c.s.Copy();
+	const auto  on = std::find_if(after.sites.entries.begin(), after.sites.entries.end(), [](const auto& x) { return x.site.planet.local == 0x108; });
+	const bool  there = on != after.sites.entries.end() && on->site.planet.plugin == 1;
+	trips.Open(forms, travel::LandEngine{}, travel::RuleEngine{}, nullptr);
+	Check(there && trips.Ask(on->site.identity, c.s.LoadsStarted()) && (frame(), trips.Posted()), "session: ... and that table follows the state's: a trip to a planet of the plugin that was added");
+	trips.Start();
+}
+
 void TestSites()
 {
+	TestNamesWhileSaving();
 	TestProtectedSet();
 	TestProtectedSetStopped();
 	TestIdentity();

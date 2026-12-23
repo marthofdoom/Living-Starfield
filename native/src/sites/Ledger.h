@@ -151,7 +151,6 @@ namespace ls::sites
 			void*         reference = nullptr;
 			void*         data = nullptr;
 			std::uint32_t flags = 0;
-			bool          same = false;  // the type the entry knows
 		};
 		struct Place
 		{

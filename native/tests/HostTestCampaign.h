@@ -111,9 +111,15 @@ namespace hosttest
 		Session     s;
 		sites::Ledger* ledger = nullptr;
 		spine::Spine*  world = nullptr;
+		sites::Traveler*  trips = nullptr;
+		sites::MapSource* map = nullptr;
 		float       days = 100;
 
-		explicit Campaigns(sites::Ledger* sites = nullptr, spine::Spine* spine = nullptr) : ledger(sites), world(spine) { Boot(); }
+		explicit Campaigns(sites::Ledger* sites = nullptr, spine::Spine* spine = nullptr, sites::Traveler* traveler = nullptr, sites::MapSource* view = nullptr) :
+			ledger(sites), world(spine), trips(traveler), map(view)
+		{
+			Boot();
+		}
 		void Boot()  // the game starts
 		{
 			notice::Reset();
@@ -136,6 +142,8 @@ namespace hosttest
 			o.pluginVersion = 2;
 			o.ledger = ledger;
 			o.spine = world;
+			o.trips = trips;
+			o.map = map;
 			s.Start(o);
 			Refresh();
 		}
