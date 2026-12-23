@@ -96,8 +96,25 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 
 - `Land` 0x17DEC70 (id 97897) tests nothing of the player's ship. Its callers do: the star map's landing (0x17E2810) asks for a ship in space (0x2116840, 0xB58D50) that is not in a grav jump (0x211A7B0); the star map's course (0x16BBDE0) undocks a docked ship (0x2139810, then 0x2138E90) and pays the fuel (0x210ED60) before it lands. Called alone it burns no fuel at any distance.
 - On foot with a home ship and no marker, `Land` looks for a landing place and the ship comes along. It makes no travel request when the cell does not resolve.
-- 0x2116840 answers with the ship whose interior the player is in, by the cell's type byte (1 or 5). That a station's interior counts too is INFERRED.
+- 0x2116840 answers with the ship whose interior the player is in, by the cell's type byte (1 or 5). A station's interior can count too (INFERRED), so 0x17E73D0 asks 0x2116770 (is it the player's ship) first.
+- `Land` sets the planet (0x17DEE5B -> 0x78B030, id 51740) before it knows that it will travel: with a null cell, a cell that does not resolve, or on foot with a home ship and no marker found, it returns without a travel request and the current planet is changed (READ).
 - Typed console lines wait in a queue (0x591DC08: blocks of 32 slots of 0x130 bytes, the text at +0x50) and run in the main pass, in the drain 0x1EA3130.
+
+## Fast-travel rules (READ in Starfield.exe 1.16.244 on 2026-12-23; none of it RUN by us outside the menu)
+
+What the star map's travel button does, in order. Ids and first bytes: `native/src/core/RuleRows.cpp`, checked against the exe by `HostTest`.
+
+- **Allowed now?** 0x17E73D0 (id 1016672) `bool (u32 body, bool, bool, text*)`. The text is a 16-byte buffer (`u16 +0xC` length with the end, more than 12: the pointer at +0 is an allocation, freed with 0x22C7560, id 123786). Called at 0x16BA64D; `test al,al; jne` at 0x16BA65B.
+- **Is the place open?** 0x17E72D0 (id 1016671) `bool (u32 body, bool surface)`; the surface map passes true (0x1688273).
+- **Course**: made by 0x2104ED0 (id 119779), ended by 0x1560110 (id 89355; the pair is seen on one stack course in 0x155F930: 0x155FBE0, 0x15600C3). `+0x0` star, `+0x4` body, `+0x28` number of legs, `+0x30` legs of 0x28 bytes (star, body), `+0x70` cost (fuel at `+0x74`), `+0xE8` verdict.
+- **Add a body**: 0x2104FF0 (id 119781). 0 done; 1 on the course already; 2 the player is there; 3 a star; 4 unknown; 5 body 0; 6 locked. **No path is not an answer of its own**: it returns 0 with one direct leg, and the verdict is then 2.
+- **Count**: 0x21058F0 (id 119784) stores the verdict: 0 go, 1 too little fuel, 2 out of range, 3 through an unexplored system. Fuel and range come from the ship, perks and settings at that moment.
+- **Pay**: 0x210ED60 (id 119844) `(ship, cost*)`, called at 0x16BC20C, **before** `Land` in vanilla. The ship is 0x17E0490 (id 97902; a counted reference, released with 0x384600, id 38742).
+- **Cast off**: 0x2138E90 (id 120228), for the ship behind the handle 0x5E88644 (id 888450; 0x2BAD20, id 35786) when 0x2139810 says docked.
+- **Player controls**: `[0x61DF328]` (id 938036); 0x22F72E0 (id 124215) mask 0x100 (landing from the orbit, 0x17E2810); 0x22F7380 (id 124216) masks 0x4000 (grav jump) and 0x8000 (far travel). An incursion (0x17E3E90, id 1016669) has a text of its own.
+- **Cruise**: byte 0x5EAA5AE (id 1141301); then the grav drive (`[0x5EA0F28]`, id 893109, through 0x215A6E0, id 120484) must have power (0x21507A0, id 120411).
+- **Free travel**: byte 0x5ED3D77 (id 896992) is god mode, switched by the console's `tgm` (handler 0xC6B780, id 66864) and by `Debug.SetGodMode` (0x2003B60); fuel and range tests are skipped while it is set, unless `[0x5F468B0]` (id 923953) is 5. That this value is a difficulty is INFERRED.
+- Texts, each a setting's string: 0x5912818 (id 825711, `sNoFastTravelToScriptBlock`), 0x5912878 (1133206), 0x59129D8 (825755), 0x59129F8 (825759), 0x5912858 (1133202), 0x5912A38 (825767).
 
 ## Map markers set by a script (read in Starfield.exe 1.16.244 on 2026-12-23, not seen running)
 

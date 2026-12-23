@@ -339,7 +339,9 @@ route or a singleton is missing.
 
 Logging from this thunk is allowed, unlike T1-T4b: it runs on the main thread only, as the frame job does, and never
 inside it (`log::Line` has one writer thread). `AutoTick` returns at once while the slot is `running` (it cannot be: a
-nested frame job is stopped by the frame gate; this is the second guard).
+nested frame job is stopped by the frame gate; this is the second guard). `Land` runs no frame: 0x1885CB0, the pass, has one
+caller, 0x1889115 in the main loop (READ again in the W7 fix round; `PLAN-STARTER.md` 8 said otherwise and is corrected).
+The release's `Traveler` has the same step (`Step::Running`).
 
 ### 4.5 Seat T5 (`DevSeats.cpp`)
 
