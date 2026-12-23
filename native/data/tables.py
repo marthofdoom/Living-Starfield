@@ -52,10 +52,12 @@ def missions(path):
     rows = read(path)['body']
     out = [f'\tinline constexpr MissionRow kMissions[{len(rows)}] = {{\n']
     for r in rows:
-        quests = r['quests']
-        if not 1 <= len(quests) <= MOST_QUESTS or 'form' not in r or any('form' not in q for q in quests):
-            fail(f'{r["name"]}: a body form and 1 to {MOST_QUESTS} quests')
-        out += [f'\t\t{{ "{r["name"]}", {form(r, r["name"])}, {{ {", ".join(form(q, r["name"]) for q in quests)} }}, {len(quests)} }},\n']
+        quests, is_open = r['quests'], r.get('open', False)
+        if len(quests) > MOST_QUESTS or 'form' not in r or any('form' not in q for q in quests):
+            fail(f'{r["name"]}: a body form and at most {MOST_QUESTS} quests')
+        if not isinstance(is_open, bool) or (is_open and quests):
+            fail(f'{r["name"]}: open is true or false, and an open body has no quests')
+        out += [f'\t\t{{ "{r["name"]}", {form(r, r["name"])}, {{ {", ".join(form(q, r["name"]) for q in quests)} }}, {len(quests)}, {str(is_open).lower()} }},\n']
     return ''.join(out) + '\t};\n'
 
 

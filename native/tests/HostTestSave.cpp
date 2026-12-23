@@ -231,6 +231,34 @@ static void TestFormat()
 			          many.spine.events.front().hour == 5 && many.spine.events.back().hour == spine::kKeepEvents + 4,
 				"file: a body never has level 0; too short a record is refused; the event log keeps the newest 1,024");
 		}
+		{
+			// BODY of version 1: flag 1 meant "closed".
+			State old;
+			old.plugins.IndexOf("Mod.esm");
+			old.plugins.IndexOf("Starfield.esm");
+			const auto add = [&](std::uint16_t plugin, std::uint32_t local, std::uint16_t flags) {
+				spine::BodyRecord b;
+				b.body = { plugin, local };
+				b.flags = flags;
+				old.spine.bodies.push_back(b);
+			};
+			add(1, 0x05DEB5, 7);  // Earth, closed
+			add(1, 0x03F59E, 6);  // Vectera, opened
+			add(1, 0x03F59A, 6);  // Mars never was closed
+			add(0, 0x05DEB5, 0);  // another plugin's
+			Parts one(WriteFile(old, Moment{}));
+			const bool two = GetLe<std::uint16_t>(one.Find("BODY")->header.data() + 4) == 2;
+			SetLe<std::uint16_t>(one.Find("BODY")->header.data() + 4, 1);
+			std::rotate(one.sections.begin(), one.sections.begin() + 1, one.sections.end());  // PLUG last
+			Loaded v, w;
+			const bool  read = ReadBytes(one.Join(), v) == Verdict::Good && v.state.spine.bodies.size() == 4;
+			const auto& b = v.state.spine.bodies;
+			const bool  turned = read && b[0].flags == 6 && b[1].flags == 7 && b[2].flags == 6 && b[3].flags == 0;
+			const bool  same = ReadBytes(WriteFile(v.state, Moment{}), w) == Verdict::Good && SitesOf(w.state) == SitesOf(v.state);
+			Parts       both(WriteFile(old, Moment{}));
+			both.sections.push_back(*one.Find("BODY"));
+			Check(two && turned && same && ReadBytes(both.Join(), w) == Verdict::Bad, "file: BODY version 1 is read: its \"closed\" becomes \"not opened\", an open one of its five bodies \"opened\"; two versions in one file are bad");
+		}
 		// SITS in another order and with a stranger; no SITE at all.
 		Parts p(file);
 		auto& st = *p.Find("SITS");
@@ -382,9 +410,17 @@ static void TestGolden(const std::string& folder, bool write)
 		std::snprintf(what, sizeof(what), "golden file %s.lsv: reads as its .txt says, and the writer still makes the same %zu bytes", f.name, bytes.size());
 		Check(good && WriteFile(f.state, f.moment) == bytes, what);
 	}
-	for (const bool w3 : { true, false }) {
-		// Files of stages W3 and W4, kept as those wrote them.
-		const std::string path = folder + (w3 ? "/w3-full" : "/w4-full");
+	// Files of stages W3 to W5, kept as those wrote them.
+	const struct
+	{
+		const char* name;
+		const char* what;
+		bool        noLedger;
+		std::size_t sites, bodies;
+	} old[] = { { "w3-full", "of the stage before the ledger: reads as its .txt says, backfill owed", true, 0, 0 }, { "w4-full", "of the stage before the world state: reads as its .txt says", false, 2, 0 },
+		{ "w5-full", "with BODY version 1: reads as its .txt says", false, 2, 2 } };
+	for (const auto& f : old) {
+		const std::string path = folder + "/" + f.name;
 		std::ifstream     a(path + ".lsv", std::ios::binary);
 		const Bytes       bytes{ std::istreambuf_iterator<char>(a), {} };
 		Loaded            l;
@@ -394,8 +430,9 @@ static void TestGolden(const std::string& folder, bool write)
 		}
 		std::ifstream     b(path + ".txt", std::ios::binary);
 		const std::string text{ std::istreambuf_iterator<char>(b), {} };
-		Check(read && l.noLedger == w3 && l.state.backfillOwed && l.state.sites.entries.size() == (w3 ? 0u : 2u) && l.state.spine.bodies.empty() && !text.empty() && Dump(l) == text,
-			w3 ? "golden file w3-full.lsv, of the stage before the ledger: reads as its .txt says, backfill owed" : "golden file w4-full.lsv, of the stage before the world state: reads as its .txt says");
+		char              what[160];
+		std::snprintf(what, sizeof(what), "golden file %s.lsv, %s", f.name, f.what);
+		Check(read && l.noLedger == f.noLedger && l.state.backfillOwed && l.state.sites.entries.size() == f.sites && l.state.spine.bodies.size() == f.bodies && !text.empty() && Dump(l) == text, what);
 	}
 }
 

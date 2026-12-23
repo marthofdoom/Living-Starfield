@@ -50,6 +50,9 @@ namespace ls::save
 		started_.fetch_add(1, std::memory_order_acq_rel);
 		constexpr Cells::Raw zero = {};
 		cells.WriteRaw(zero);  // so a save without the globals reads as zero
+		if (out_.spine) {
+			out_.spine->ForgetBand();  // no save holds the band global: it would keep the value of the world that is left
+		}
 	}
 
 	void Session::EndFailedLoad()
@@ -166,6 +169,9 @@ namespace ls::save
 		preciseFor_.store(0, std::memory_order_release);  // only Frame makes it precise again
 		const std::lock_guard hold(lock_);
 		state_.backfillOwed = true;
+		if (out_.spine) {
+			out_.spine->ForgetBand();
+		}
 	}
 
 	void Session::Frame(const Clock& clock)

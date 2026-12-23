@@ -318,7 +318,7 @@ namespace ls::save
 			{ "PEND", 1, 0, kPendingSize, Created },
 			{ "UNDR", 1, 0, kQueuedSize, Undrained },
 			{ "TOMB", 1, 0, kTombSize, Tombs },
-			{ "BODY", 1, 0, kBodySize, Bodies },
+			{ "BODY", 2, 0, kBodySize, Bodies },
 			{ "BDFC", 1, 0, kPresenceSize, Presences },
 			{ "SYST", 1, 0, kSystemSize, Systems },
 			{ "FACT", 1, 0, kFactionSize, Factions },

@@ -48,11 +48,18 @@ namespace ls::spine
 		{ kFaction_Player, "the player's side", { "Starfield.esm", 0x01C21C }, 0x000000 },
 	};
 
-	inline constexpr MissionRow kMissions[5] = {
-		{ "Vectera", { "Starfield.esm", 0x03F59E }, { { "Starfield.esm", 0x01638D } }, 1 },
-		{ "Earth", { "Starfield.esm", 0x05DEB5 }, { { "Starfield.esm", 0x2A8001 } }, 1 },
-		{ "Tau Ceti II", { "Starfield.esm", 0x05E0A0 }, { { "Starfield.esm", 0x2B1808 } }, 1 },
-		{ "Suvorov", { "Starfield.esm", 0x05E235 }, { { "Starfield.esm", 0x24EEF8 } }, 1 },
-		{ "Freya III", { "Starfield.esm", 0x05E2DD }, { { "Starfield.esm", 0x256B02 }, { "Starfield.esm", 0x257DE1 } }, 2 },
+	inline constexpr MissionRow kMissions[12] = {
+		{ "Vectera", { "Starfield.esm", 0x03F59E }, { { "Starfield.esm", 0x01638D } }, 1, false },
+		{ "Earth", { "Starfield.esm", 0x05DEB5 }, { { "Starfield.esm", 0x2A8001 } }, 1, false },
+		{ "Tau Ceti II", { "Starfield.esm", 0x05E0A0 }, { { "Starfield.esm", 0x2B1808 } }, 1, false },
+		{ "Suvorov", { "Starfield.esm", 0x05E235 }, { { "Starfield.esm", 0x24EEF8 } }, 1, false },
+		{ "Freya III", { "Starfield.esm", 0x05E2DD }, { { "Starfield.esm", 0x256B02 }, { "Starfield.esm", 0x257DE1 } }, 2, false },
+		{ "Kavnyk I-a", { "ShatteredSpace.esm", 0x0026BF }, {  }, 0, false },
+		{ "Kavnyk I-c", { "ShatteredSpace.esm", 0x0026C0 }, {  }, 0, false },
+		{ "Kavnyk II-a", { "ShatteredSpace.esm", 0x0026C1 }, {  }, 0, false },
+		{ "Kavnyk II-b", { "ShatteredSpace.esm", 0x0026C2 }, {  }, 0, false },
+		{ "Kavnyk II-c", { "ShatteredSpace.esm", 0x0026C3 }, {  }, 0, false },
+		{ "Kavnyk II-d", { "ShatteredSpace.esm", 0x0026C4 }, {  }, 0, false },
+		{ "Kavnyk II-e", { "ShatteredSpace.esm", 0x0026C5 }, {  }, 0, false },
 	};
 }

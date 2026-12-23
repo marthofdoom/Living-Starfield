@@ -43,8 +43,8 @@ namespace
 		std::vector<std::unique_ptr<Form>>                                parts;
 		std::vector<void*>                                                planets;
 		std::vector<std::uint8_t>                                         stores = std::vector<std::uint8_t>(0x900);
-		Form                                                              file, modFile, handler, planetState, galaxy, calendar, holder;
-		bool                                                              modLoaded = true, badLock = false;
+		Form                                                              file, modFile, dlcFile, handler, planetState, galaxy, calendar, holder;
+		bool                                                              modLoaded = true, dlcLoaded = false, badLock = false;
 		int                                                               borrowed = 0, walks = 0;
 		std::mutex*                                                       stateLock = nullptr;
 		std::function<void(std::uint32_t)>                                onLookup;
@@ -98,6 +98,8 @@ namespace
 			std::strcpy(reinterpret_cast<char*>(file.b + game::kFile_Name), "Starfield.esm");
 			std::strcpy(reinterpret_cast<char*>(modFile.b + game::kFile_Name), "Mod.esm");
 			modFile.b[game::kFile_CompileIndex] = 5;
+			std::strcpy(reinterpret_cast<char*>(dlcFile.b + game::kFile_Name), "ShatteredSpace.esm");
+			dlcFile.b[game::kFile_CompileIndex] = 6;
 			Location(0x100001, { kStarSystem, kSettled, 0x05BD8B });  // Sol: the United Colonies
 			Location(0x100002, { kStarSystem });
 			Location(0x100003, { kStarSystem, kSettled, 0x1E79B9 });  // the Freestar Collective
@@ -160,6 +162,7 @@ namespace
 		e.forms.dataHandler = handler.b;
 		e.forms.lookupFile = [](void*, const char* name) -> void* {
 			Galaxy& g = *g_galaxy;
+			if (std::strcmp(name, "ShatteredSpace.esm") == 0) return g.dlcLoaded ? &g.dlcFile : nullptr;
 			return std::strcmp(name, "Starfield.esm") == 0 ? &g.file : (std::strcmp(name, "Mod.esm") == 0 && g.modLoaded ? static_cast<void*>(&g.modFile) : nullptr);
 		};
 		e.forms.lookupForm = [](std::uint32_t id) -> void* {
@@ -171,9 +174,10 @@ namespace
 		};
 		e.forms.fileOfId = [](void*, std::uint32_t id) -> void* {
 			Galaxy& g = *g_galaxy;
+			if ((id >> 24) == 6) return g.dlcLoaded ? &g.dlcFile : nullptr;
 			return (id >> 24) == 0 ? &g.file : ((id >> 24) == 5 && g.modLoaded ? static_cast<void*>(&g.modFile) : nullptr);
 		};
-		e.forms.localToRuntime = [](void* f, std::uint32_t* id) { *id = (*id & 0xFFFFFF) | (f == &g_galaxy->modFile ? 0x05000000 : 0); };
+		e.forms.localToRuntime = [](void* f, std::uint32_t* id) { *id = (*id & 0xFFFFFF) | (f == &g_galaxy->modFile ? 0x05000000 : f == &g_galaxy->dlcFile ? 0x06000000 : 0); };
 		e.walkForms = [](void*, std::uint8_t type, void* visitor) -> std::uint32_t {
 			Galaxy& g = *g_galaxy;
 			g.Touch();
@@ -298,9 +302,9 @@ static void TestNumbers()
 	{
 		float         answer;
 		std::uint32_t wait;
-	} days[] = { { 4, 4 }, { 24, 24 }, { 24 / 0.96f, 25 }, { 50, 50 }, { 153, 72 }, { -5832, 72 }, { 0, 72 }, { INFINITY, 72 }, { NAN, 72 }, { -24, 24 } };
+	} days[] = { { 4, 4 }, { 24, 24 }, { 24 / 0.96f, 25 }, { 50, 50 }, { 153, 72 }, { -5832, 72 }, { 0, 24 }, { INFINITY, 24 }, { NAN, 24 }, { -24, 24 } };
 	for (const auto& d : days) due &= CleanupDue(1000, DayHours(d.answer)) == 1000 + d.wait;
-	Check(due, "world: clean-up is due after one local day, at most 72 hours: 4, 24, 25, 50, 153, 5,832, no record, one face, the other way round");
+	Check(due, "world: clean-up is due after one local day, at most 72 hours: 4, 24, 25, 50, 153, 5,832, the other way round; without a spin 24");
 	bool range = true;
 	for (const Tunable& t : kTunables) range &= t.name && InRange(t);
 	Check(range && kTunables[kTune_Engagement].def == 0.048f && kTunables[kTune_HoldShare].def == 0.60f && kTunables[kTune_WeightMega].def == 20 && kTunables[kTune_CleanupCap].def == 72 && kTickHours == 1,
@@ -346,8 +350,8 @@ static void TestTables()
 		const Tables& t = r.spine.World();
 		bool          bodies = t.bodies.size() == 10 && t.systems.size() == 7 && t.missions.size() == 5 && r.g.borrowed == 0 && !r.g.badLock && std::is_sorted(t.bodies.begin(), t.bodies.end(), [](const Body& a, const Body& b) { return a.form < b.form; });
 		const auto    body = [&](std::uint32_t id) { return t.bodies[t.BodyAt(id)]; };
-		bodies &= body(kEarth).parent == 0 && body(kLuna).parent == kEarth && body(kLuna).system == body(kEarth).system && body(kEarth).noHumans && !body(kMars).noHumans && body(kLuna).dayHours == 72 &&
-		          std::fabs(body(kMars).dayHours - 25) < 0.01f && body(0x200003).dayHours == 50 && body(kVectera).dayHours == 72 && body(kSuvorov).dayHours == 72 &&
+		bodies &= body(kEarth).parent == 0 && body(kLuna).parent == kEarth && body(kLuna).system == body(kEarth).system && body(kEarth).noHumans && !body(kMars).noHumans && body(kLuna).dayHours == 24 &&
+		          std::fabs(body(kMars).dayHours - 25) < 0.01f && body(0x200003).dayHours == 50 && body(kVectera).dayHours == 72 && body(kSuvorov).dayHours == 24 &&
 		          t.plugins[body(kModBody).key.plugin] == "Mod.esm" && body(kModBody).key.local == 0x800;
 		for (const std::uint32_t left : { 0x200010u, 0x200011u, 0x200012u, 0x200013u, 0u }) bodies &= t.BodyAt(left) == Tables::kNone;
 		const spine::System& sol = t.systems[body(kEarth).system];
@@ -361,9 +365,9 @@ static void TestTables()
 		for (std::size_t i = 0; i < t.bodies.size(); ++i) {
 			const BodyRecord b = r.spine.Records().Body(i);
 			const auto&      s = t.systems[t.bodies[i].system];
-			start &= b.level == (s.settled ? kLevel_Settled : kLevel_Sparse) && b.holder == s.owner && !(b.flags & ~kBody_Closed) && b.visits == 0;
-			closed += (b.flags & kBody_Closed) != 0;
-			five &= ((b.flags & kBody_Closed) != 0) == t.bodies[i].noHumans && r.spine.Records().HumanSitesOpen(i) != t.bodies[i].noHumans;
+			start &= b.level == (s.settled ? kLevel_Settled : kLevel_Sparse) && b.holder == s.owner && b.flags == 0 && b.visits == 0;
+			closed += t.bodies[i].closed;
+			five &= t.bodies[i].closed == t.bodies[i].noHumans && r.spine.Records().HumanSitesOpen(i) != t.bodies[i].noHumans;
 		}
 		Check(start && five && closed == 5, "world: with no record yet every body has its start values: its system's holder, settled or sparse and never 0, the five of the missions closed");
 	}
@@ -395,7 +399,7 @@ static void TestTables()
 		const bool once = r.g.walks == 1 && r.g.Band() == 2;
 		r.g.pPlanetState = nullptr;
 		r.Pass(2);
-		const bool kept = r.g.walks == 1 && r.g.Band() == 2 && r.state.world.tickHour == 102;
+		const bool kept = r.g.walks == 1 && r.g.Band() == 0 && r.state.world.tickHour == 102;
 		r.spine.OnReset();
 		r.Frame();
 		const bool again = r.g.walks == 2;
@@ -437,11 +441,48 @@ static void TestMissions()
 	r.g.Quest(QuestOf("Earth"), 0);  // what is open stays open
 	r.Pass(2);
 	const BodyRecord freya = r.Of(kFreya);
-	Check(wait && one && told && r.Open(kFreya) && r.Open(kEarth) && r.state.spine.bodies.size() == 2 && events.size() == 2 && !(freya.flags & kBody_Closed) && freya.level == kLevel_Sparse && !r.g.badLock,
+	Check(wait && one && told && r.Open(kFreya) && r.Open(kEarth) && r.state.spine.bodies.size() == 2 && events.size() == 2 && (freya.flags & kBody_Opened) && freya.level == kLevel_Sparse && !r.g.badLock,
 		"world: a mission body opens at the next hour when its quests are completed: not failed, both of Freya III, once, for good");
 	r.g.forms.erase(QuestOf("Tau Ceti II"));
 	r.Pass(1);
 	Check(!r.Open(kTauCeti), "world: a quest that is gone completes nothing");
+
+	// Shattered Space: seven more marked bodies, their rows name no quest. One more with the mark and no row.
+	constexpr std::uint32_t kUnlisted = 0x200020;
+	Run                     dlc;
+	dlc.g.dlcLoaded = true;
+	std::vector<std::uint32_t> seven;
+	for (const MissionRow& m : kMissions) {
+		if (m.questCount == 0 && !m.open) dlc.g.Planet(seven.emplace_back(0x06000000 | m.body.local), 12, 12, 0x100002, true);
+	}
+	dlc.g.Planet(kUnlisted, 12, 12, 0x100002, true);
+	dlc.Frame();
+	for (const MissionRow& m : kMissions) {
+		for (std::uint32_t q = 0; q < m.questCount; ++q) dlc.g.Quest(m.quests[q].local, 0x02);
+	}
+	dlc.g.On(seven[0]);
+	dlc.Pass(30);
+	bool shut = seven.size() == 7 && !dlc.Open(kUnlisted) && dlc.Open(kEarth) && dlc.Open(kMars) && dlc.Of(seven[0]).visits == 1 && dlc.state.spine.events.size() == 5;
+	for (const std::uint32_t body : seven) shut &= !dlc.Open(body);
+	Check(shut && dlc.spine.World().missions.size() == 5 && Logged("no_humans=13") && Logged("LS spine: 1 bodies carry the no-humans mark and have no row") && !Logged("!!!!"),
+		"world: the seven bodies of Shattered Space and one without a row stay closed, whatever is completed; they are not missed when the add-on is not there");
+
+	// The table changes under a save: only what a mission has opened is in the records.
+	Tables table = dlc.spine.World();
+	State  saved = dlc.state;
+	Store  store;
+	const std::size_t kept = table.BodyAt(seven[0]), opened = table.BodyAt(kEarth), plain = table.BodyAt(kMars);
+	table.bodies[kept].closed = false;
+	table.bodies[plain].closed = true;
+	store.Bind(table, saved);
+	store.WriteBody(plain);
+	const bool changed = store.HumanSitesOpen(kept) && !store.HumanSitesOpen(plain) && store.HumanSitesOpen(opened);
+	table.missions.push_back({ 0, static_cast<std::uint32_t>(plain), {} });
+	Asked asked;
+	asked.missionsDone = 1u << (table.missions.size() - 1);
+	saved.world.tickHour = 200;
+	RunTicks(store, kRules, 201, asked, []() -> std::uint64_t { return 0; });
+	Check(changed && store.HumanSitesOpen(plain) && saved.spine.events.size() == 6, "world: a row added, changed or taken away later counts for bodies that already have a record");
 }
 
 // ---------------------------------------------------------------- visits, known sites, band
@@ -459,7 +500,7 @@ static void TestPlayer()
 	                   r.state.spine.systems[0].visits == 1 && r.state.spine.systems[0].lastVisit == 103;
 	r.g.On(0);  // orbit
 	r.Pass(5);
-	const bool orbit = r.Of(kLuna).lastVisit == 103 && r.g.Band() == 2;
+	const bool orbit = r.Of(kLuna).lastVisit == 103 && r.g.Band() == 0 && Logged("LS presence band unknown");
 	r.g.On(kMars);
 	r.Pass(5);
 	const bool same = r.Of(kMars).visits == 1 && r.state.spine.systems[0].visits == 1 && r.state.spine.systems[0].lastVisit == 113;
@@ -470,7 +511,7 @@ static void TestPlayer()
 	r.Pass(1);
 	luna = r.Of(kLuna);
 	Check(untouched && first && orbit && same && sparse && luna.visits == 2 && luna.firstLanding == 100 && r.state.spine.systems[0].visits == 2,
-		"world: visits of bodies and systems; orbit keeps the last body; the band global follows the body's level and is left alone before the first body");
+		"world: visits of bodies and systems; the band global follows the level of the body whose surface is loaded and is 0 without one");
 	r.spine.Renew();  // a load, still on the moon
 	r.Frame();
 	const bool goes = r.Of(kLuna).visits == 2;
@@ -491,7 +532,7 @@ static void TestPlayer()
 	r.state.sites.entries[1].site.flags |= sites::kSite_Gone;
 	r.state.sites.entries[2].site.kind = sites::kKind_Fixed;
 	r.Pass(1);
-	const bool two = r.Of(kSuvorov).knownSites == 2 && r.state.spine.bodies.size() == records + 1 && (r.Of(kSuvorov).flags & kBody_Closed);
+	const bool two = r.Of(kSuvorov).knownSites == 2 && r.state.spine.bodies.size() == records + 1 && !r.Open(kSuvorov);
 	r.state.sites.entries.clear();
 	r.Pass(1);
 	Check(two && r.Of(kSuvorov).knownSites == 0 && !r.g.badLock, "world: known sites are counted every hour, without the fixed places; a body with none gets no record");
@@ -499,6 +540,84 @@ static void TestPlayer()
 	r.state.sites.entries[0].site.planet = { r.state.plugins.IndexOf("Mod.esm"), 0x800 };  // a name PLUG did not have before
 	r.Pass(1);
 	Check(r.Of(kModBody).knownSites == 1, "world: a body is found by a plugin name that came into the file later");
+}
+
+// Away and back to the same body, with no landing in between.
+static void TestReturn()
+{
+	Run r;
+	r.g.On(kMars);
+	r.Pass(3);  // to hour 103
+	r.g.On(0);
+	r.Pass(1);
+	r.g.On(kMars);
+	r.Frame();
+	const bool within = r.Of(kMars).visits == 1 && r.Of(kMars).lastVisit == 104;
+	r.g.On(0);
+	r.Pass(200);
+	r.g.On(kMars);
+	r.Pass(2);
+	const BodyRecord mars = r.Of(kMars);
+	Check(within && mars.visits == 2 && mars.firstLanding == 101 && mars.lastVisit == 306 && r.state.spine.systems.size() == 1 && r.state.spine.systems[0].visits == 1,
+		"world: landing again on the body that was left last is another visit, within the hour the same one; the system counts no visit, it was not seen to be left");
+}
+
+static void TestBand()
+{
+	Galaxy              g;
+	const spine::Engine engine = g.Pointers();
+	Spine               world;
+	world.Start(&engine);
+	Campaigns c(nullptr, &world);
+	g.On(kMars);
+	c.Frame();
+	const auto v = c.Save();
+	const bool landed = g.Band() == 2;
+	c.s.PreLoad();
+	const bool begun = g.Band() == 0;
+	g_globals.Set(v);
+	g.On(0);  // the save was made in orbit
+	c.Frame();
+	c.s.LoadDone();
+	const bool ended = g.Band() == 0;
+	c.Frame();
+	c.Frame();
+	const bool orbit = g.Band() == 0;
+	g.On(0x200002);
+	c.Frame();
+	Check(landed && begun && ended && orbit && g.Band() == 1, "world: the band is 0 from the begin of a load until the player's body is found, and in orbit after it");
+	c.Load(v, false, false);
+	const bool failed = g.Band() == 0;
+	c.Frame();
+	const bool again = g.Band() == 1;
+	// The load begins between the frame's test and its store.
+	g.On(kMars);
+	bool during = false;
+	g.onLookup = [&](std::uint32_t id) {
+		if (id == kBandForm && !during) {
+			during = true;
+			c.s.PreLoad();
+		}
+	};
+	c.Frame();
+	g.onLookup = nullptr;
+	const bool raced = during && g.Band() == 0;
+	g_globals.Set(v);
+	c.s.LoadDone();
+	c.Frame();
+	const bool found = g.Band() == 2;
+	world.OnReset();
+	const bool reset = g.Band() == 0;
+	c.Frame();
+	g.pCalendar = nullptr;
+	c.Frame();
+	const bool none = g.Band() == 0;
+	g.pCalendar = &g.calendar;
+	c.Frame();
+	const bool back = g.Band() == 2;
+	c.s.GiveUp();
+	Check(failed && again && raced && found && reset && none && back && g.Band() == 0 && !g.badLock,
+		"world: the band after a failed load, a load that begins while it is stored, a game reset, without a calendar, and when the frame job ends");
 }
 
 // ---------------------------------------------------------------- ticks through whole campaigns
@@ -638,6 +757,32 @@ static void TestTicks()
 	}
 }
 
+static void TestEventOrder()
+{
+	// The ledger logs at the clock's hour while the ticks are still behind.
+	Run r({}, kTestRules);
+	r.hour += 2400;
+	r.Frame();
+	const std::uint32_t behind = r.state.world.tickHour;
+	r.state.spine.Log({ r.hour, kEvent_SiteLeft, {}, {}, 1, 0 });
+	r.state.spine.Log({ r.hour, kEvent_SiteLeft, {}, {}, 2, 0 });
+	Loaded      l;
+	const char* why = "";
+	const Bytes file = save::Write(r.state, Moment{});
+	save::Read(file.data(), file.size(), l, why);
+	for (int i = 0; i < 4; ++i) r.Frame();
+	const auto& e = r.state.spine.events;
+	const bool  sorted = std::is_sorted(e.begin(), e.end(), [](const Event& a, const Event& b) { return a.hour < b.hour; });
+	const bool  last = e.size() == 102 && e[100].site == 1 && e[101].site == 2 && e[99].kind == 900;
+	WorldData full;
+	for (std::uint32_t i = 0; i < kKeepEvents; ++i) full.Log({ 10 + i, 1, {}, {}, 0, 0 });
+	full.Log({ 500, 2, {}, {}, 0, 0 });
+	full.Log({ 5, 3, {}, {}, 0, 0 });
+	Check(behind > 100 && behind < 2500 && r.state.world.tickHour == 2500 && sorted && last && l.state.spine.events.back().site == 2 && full.events.size() == kKeepEvents && full.events.front().hour == 11 &&
+	          full.events[490].kind == 2,
+		"world: the event log stays in the order of the hours while ticks are caught up over frames and saves; the oldest hours leave a full log");
+}
+
 // ---------------------------------------------------------------- the load order changes
 
 static void TestLoadOrder()
@@ -687,6 +832,9 @@ void TestSpine()
 	TestTables();
 	TestMissions();
 	TestPlayer();
+	TestReturn();
+	TestBand();
 	TestTicks();
+	TestEventOrder();
 	TestLoadOrder();
 }

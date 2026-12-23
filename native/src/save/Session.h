@@ -16,7 +16,7 @@
 // call and no engine call: HostTest drives every case of it on Linux, LoadTest through the DLL's seats.
 //
 // Threads: PreSave runs on the saving thread and Frame on the engine main thread; both take the state lock. PreLoad,
-// EndFailedLoad and LoadDone run on the load worker and touch only atomics and the five globals: while a load is open
+// EndFailedLoad and LoadDone run on the load worker and touch only atomics, the five globals and the band global: while a load is open
 // Frame and PreSave do nothing.
 namespace ls::save
 {

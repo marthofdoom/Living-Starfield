@@ -10,7 +10,12 @@
 // reset, the ticks up to the clock's hour, the body the player is on, the band global. No OS call; the engine is reached
 // through the pointers of Engine only. SpineSeats.cpp puts it into the DLL.
 //
-// Threads: the frame job only. The engine is asked with no lock of ours held; every change of the state with the state lock.
+// Threads: the frame job only, except ForgetBand. The engine is asked with no lock of ours held; every change of the state
+// with the state lock.
+//
+// The band global is the level of the body whose surface is loaded, or 0: not known. It is 0 from the begin of a load or the
+// end of a game reset until the next frame has found the player's body, and while no surface is loaded. It never holds the
+// value of a world or a body that was left.
 namespace ls::spine
 {
 	class Spine
@@ -32,7 +37,14 @@ namespace ls::spine
 			bool LoadBegun() const { return begun && begun->load(std::memory_order_acquire) != stamp; }
 		};
 		void Renew();  // the state was made anew
-		void OnReset() { due_ = true; }  // a game reset has ended: the tables are asked for again
+		void OnReset()  // a game reset has ended: the tables are asked for again
+		{
+			due_ = true;
+			BandUnknown();
+		}
+		// No level is known until the next frame: a load begins (the load worker, after the count of loads begun has gone up),
+		// or the frame job will not run again.
+		void ForgetBand() { BandUnknown(); }
 		void Frame(Book& book);
 
 		const Tables& World() const { return tables_; }
@@ -44,7 +56,8 @@ namespace ls::spine
 		void FindPlayer();
 		void Visit(std::uint32_t hour);
 		void CountSites();
-		void StoreBand(std::uint8_t level) const;
+		void StoreBand(std::uint8_t level, const Book& book);
+		bool BandUnknown();  // any thread; whether it changed the global
 
 		Engine      engine_;
 		bool        works_ = false;
@@ -54,6 +67,8 @@ namespace ls::spine
 		bool        due_ = true;          // the tables are to be made
 		const void* galaxy_ = nullptr;    // compared only: another one, or another calendar, is a reset this job did not see
 		const void* calendar_ = nullptr;
+
+		std::atomic<void*> bandCell_{ nullptr };  // the value of the global, as the last frame that stored it found it
 
 		// The body whose surface is loaded. In orbit there is none: the last one stays.
 		bool          onBody_ = false;           // now

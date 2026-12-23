@@ -25,7 +25,7 @@ Stages D and R (density, site chances, the settings group) are built and on `mai
 | M1 to M7 approved | M1: see 0.3. M2: seat P7 only observes. M4: ids only. M5: done in D and R. M6: done. M7: 3.6 |
 | Human presence everywhere; lowest level is sparse; our state, not `LocTypeNoHumanPresence`, opens the human site branches | The spine holds a level per planet or moon (7.3). The override itself is work item 7; this plan reserves its ids and names its mechanism (7.6) |
 | **2026-12-22: world state per planet or moon, not per system** | `BODY` is the unit of truth; a system is an index over its bodies (7.1 to 7.3) |
-| **2026-12-22: the five bodies that carry `LocTypeNoHumanPresence` themselves keep it until their mission is completed** | Table of body and quest in 7.7; a flag per body; item 7 reads the flag |
+| **2026-12-22: the five bodies that carry `LocTypeNoHumanPresence` themselves keep it until their mission is completed** | Table of body and quest in 7.7; a flag "opened" per body; item 7 asks `HumanSitesOpen`. Seven more bodies of Shattered Space stay closed until marth decides |
 | **2026-12-22: our site branch: reserve the id only, add the record when it is used** | 2.1, 2.2. Check K1 is dropped |
 | **2026-12-22: faction ids accepted, wider mask** | 2.3: ids 0 to 63, masks are u64 |
 | **2026-12-22: one automated game session for the checks, asked again before the launch** | 12.2 (shorter list) |
@@ -181,7 +181,7 @@ Not in this plan, but given what they need here: the war simulation itself (item
 
 | Id | Record | Content | Why now |
 |---|---|---|---|
-| 0x000805 | `GLOB` `LS_PresenceBand` | **constant** (form flag 0x40), value 0. The DLL writes the band of the player's planet or moon here (0 = DLL absent, 1 sparse, 2 settled, 3 contested, 4 military) | conditions of our own branches test it later; constant, so no save ever holds it |
+| 0x000805 | `GLOB` `LS_PresenceBand` | **constant** (form flag 0x40), value 0. The DLL writes the band of the player's planet or moon here (0 = not known, or DLL absent: read it as vanilla; 1 sparse, 2 settled, 3 contested, 4 military) | conditions of our own branches test it later; constant, so no save ever holds it |
 
 One record. The site branch of revision 2 (`PCBN` 0x005000 with its gate global 0x000806) is not shipped (marth, 2026-12-22); both ids are reserved for it. When it is first used, its plan re-reads its field shapes from `PCM_BlockCreation_NoMapMarker` 0x15A8EF and proves it neutral with the Mars number (34.0 sites per landing area at N = 10).
 
@@ -730,18 +730,18 @@ READ (r4, reading R4; `READ-W3-W5.md` section 3). What revision 3 assumed is not
 | parent | `0x2332710(&out, body)` (id 124765) | equal to the star: a planet; else a moon of that body |
 | surface location | `0x786690(body)` (id 51710) -> `LCTN*` or null | null: the body is left out |
 | system location | climb `[loc + 0xC0]` (the parent `LCTN*`) until one carries `LocTypeStarSystem`; at most 8 steps | none found, or it carries `LocTypeTest`: left out |
-| "no humans" on the body itself | `0x48EC60(pndt, out[2])` (id 43026): `out[0]` the keyword component or null, list count u32 `+0x20`, pointer `+0x28`; then `0x34ABA0(&out[1])` to release | DATA: five bodies (7.7) |
-| day length, hours | `0x1F1AE90(store, &{PNDT*, f32* out})` (id 114911; the body of `Planet.GetDayLength`; `store = [0x23FF640() + 0x8B0]`). It returns `24 / rate`, where the rate is `ENAM` offset 52: **turns per 24 hours, signed** (Earth 1.0, Mars 0.96, Venus -0.0041, every moon 0) | we take the absolute value; not finite, 0, or above 72: 72 |
+| "no humans" on the body itself | `0x48EC60(pndt, out[2])` (id 43026): `out[0]` the keyword component or null, list count u32 `+0x20`, pointer `+0x28`; then `0x34ABA0(&out[1])` to release | DATA: five bodies of Starfield.esm, seven of ShatteredSpace.esm (7.7) |
+| day length, hours | `0x1F1AE90(store, &{PNDT*, f32* out})` (id 114911; the body of `Planet.GetDayLength`; `store = [0x23FF640() + 0x8B0]`). It returns `24 / rate`, where the rate is `ENAM` offset 52: **turns per 24 hours, signed** (Earth 1.0, Mars 0.96, Venus -0.0041, every moon 0) | we take the absolute value; not finite or 0: **24**; above 72: 72 |
 
 A keyword test on an `LCTN` is a loop over its own list: count u32 `+0x68`, `BGSKeyword**` `+0x70` (READ: 0x5C8F19, 0x5C8F25); the engine's condition 860 for a system tests the system `LCTN`'s own keywords too (0xC0C880), so the loop is equivalent.
 
-A moon that always shows one face (rate 0) has a real day equal to its orbit period, which is under 72 hours for 331 of the 1,001 moons (DATA). The table gives them 72: `cleanup_due` (6.2) is then later than it could be, never earlier. The period formula is in `READ-W3-W5.md` 3.6 if this is ever wanted.
+A body without a spin value (rate 0: 1,004 of 1,726 records, nearly every moon) counts as **24 hours**, as `PRESENCE-TIMESCALE.md` 2.2 has it and as the game's own wait does (READ: 0x839AEC to 0x839B0E takes the constant when the rate is 0). Only a real day above 72 hours is cut to 72. The day such a moon would have by its orbit is in `READ-W3-W5.md` 3.6 and is not used.
 
 **Systems.** One row per distinct system location found above: its `LCTN` form (the key on disk, 7.1), its star id, owner keyword (`LocSystemFaction*`), `LocTypeSettledSystem`, and its bodies. The star id is a run-time value and is never stored.
 
 **Distances.** `0x911190(body A, body B, unit)` (id 56998; 16.1) with one body of each system gives the light-years between two systems. No position is stored.
 
-Self-check, once, logged: `LS spine bodies= systems= moons= no_humans=5`; and `0x911190(Earth 0x05DEB5, Mars 0x03F59A, 1)` between 78,000 and 78,700 when both forms are present in Starfield.esm unchanged. DATA: 120 real systems; 1,765 `PNDT` records (691 planets, 1,001 moons, 73 stations). A count of 0 systems: `LS !!!! spine tables empty`, the spine and travel time stand down, the per-save file and site protection go on.
+Self-check, once, logged: `LS spine bodies= systems= moons= no_humans=` (5, or 12 with Shattered Space); and `0x911190(Earth 0x05DEB5, Mars 0x03F59A, 1)` between 78,000 and 78,700 when both forms are present in Starfield.esm unchanged. DATA: 120 real systems; 1,765 `PNDT` records (691 planets, 1,001 moons, 73 stations). A count of 0 systems: `LS !!!! spine tables empty`, the spine and travel time stand down, the per-save file and site protection go on.
 
 **Fallback, not built:** the same data can be parsed from the plugin files (`PNDT` `GNAM`, `ENAM`; `STDT` `DNAM`, `BNAM`; `LCTN` `XNAM`, `YNAM`); every `PNDT` record is compressed, so it would bring zlib into the DLL.
 
@@ -756,7 +756,7 @@ Lanes (nearest neighbours) are computed from those distances when the tables are
 | Field | Type | Meaning |
 |---|---|---|
 | body | form (6) | the `PNDT` form |
-| flags | u16 | 1 = human sites closed until its mission is done (7.7), 2 = visited, 4 = landed on |
+| flags | u16 | 1 = **opened**: its mission is done, human sites may come (7.7); 2 = visited, 4 = landed on. Section version 2; in version 1 flag 1 meant "closed", and the reader turns it round for the five bodies that version knew |
 | `level` | u8 | 1 sparse, 2 settled, 3 contested, 4 military; **never 0** |
 | `control` | u8 | |
 | `level_since` | u32 | |
@@ -775,7 +775,7 @@ Lanes (nearest neighbours) are computed from those distances when the tables are
 
 `FACT` (24 bytes a faction): id, flags (battered), `reserve` f32, `income` f32, `morale` u8, `home` (body form, 6), `battered_until` u32.
 
-`EVNT` (32 bytes, ring of 1,024): hour, kind u16, two factions, body form (6), site identity, value. Texts and news are later made from this log in order (`PRESENCE-TIMESCALE.md` 7.1).
+`EVNT` (32 bytes, ring of 1,024): hour, kind u16, two factions, body form (6), site identity, value. The log is kept in the order of the hours: an event goes in behind the others of its hour, because the ledger logs at the clock's hour while ticks may still be caught up. Texts and news are later made from it in that order (`PRESENCE-TIMESCALE.md` 7.1).
 
 Start values of a new campaign: every body takes `holder` from its system's owner keyword and `level` = settled where the system has `LocTypeSettledSystem`, else **sparse**; item 8's run-in then spreads presence unevenly over the bodies of a system. Everything else 0; `start_hour` = now; `sim_version` 0. The 60-day run-in of `PRESENCE-TIMESCALE.md` 7.3 belongs to item 8: when a DLL with a simulation first meets `sim_version` 0, it runs the run-in from `seed` and sets the version. So a playthrough started on this plan's build gets its war later without a new game.
 
@@ -797,8 +797,8 @@ One header, `native/src/spine/Tunables.h`: every rate of `PRESENCE-TIMESCALE.md`
 
 ### 7.6 What items 6, 7 and 10 get from here
 
-- **The band global.** At reconcile, after each landing-relevant change and at each poll, the frame job stores the level of the player's **body** into `LS_PresenceBand`. The player's body: current body id `[[0x5FD9C30] + 0x80]` (READ, RUN) -> `PNDT` form (0x7791D0) -> the body table of 7.2. With body id 0 the last known body stays. READ (review): this field is the body whose **surface is loaded** (written by the planet load at 0x78A144, zeroed by the unload at 0x78936D). That is the right body for the band, which matters when sites are placed. It is the wrong one for "where is the player" in orbit; section 16 uses 0x17E2710 for that.
-- **Opening human sites (item 7).** Do not remove the keyword from locations: quests and the story manager read it (0.2). Change only site placement: the test in `PCM_HumanPresenceCondition` and in the six branches. Two ways, to be chosen in item 7's plan: an ESM override of those nine records (conflict: Dark Universe - Takeover overrides `PCM_RequestLocation_Overlays_HumanHabitation`), or a run-time edit of the loaded condition items (no record conflict; needs the condition item layout, reading R9). Whichever it is, it asks this plan one question per body: `HumanSitesOpen(body)`. The answer is yes, except for a body with flag 1 of 7.7.
+- **The band global.** In every frame the frame job stores the level of the player's **body** into `LS_PresenceBand`, or **0 = not known** while no surface is loaded. It is also 0 from the begin of a load, or the end of a game reset, until the first frame after it, so it never holds the value of a world or body that was left. **A reader takes 0 as vanilla.** The player's body: current body id `[[0x5FD9C30] + 0x80]` (READ, RUN) -> `PNDT` form (0x7791D0) -> the body table of 7.2. With body id 0 the band is 0. READ (review): this field is the body whose **surface is loaded** (written by the planet load at 0x78A144, zeroed by the unload at 0x78936D). That is the right body for the band, which matters when sites are placed. **Item 6 must first read** whether sites are placed before the first frame after that store: then they still see 0, and the band has to be set from the target body before the landing. It is the wrong one for "where is the player" in orbit; section 16 uses 0x17E2710 for that.
+- **Opening human sites (item 7).** Do not remove the keyword from locations: quests and the story manager read it (0.2). Change only site placement: the test in `PCM_HumanPresenceCondition` and in the six branches. Two ways, to be chosen in item 7's plan: an ESM override of those nine records (conflict: Dark Universe - Takeover overrides `PCM_RequestLocation_Overlays_HumanHabitation`), or a run-time edit of the loaded condition items (no record conflict; needs the condition item layout, reading R9). Whichever it is, it asks this plan one question per body: `HumanSitesOpen(body)`. The answer is yes, except for a closed body of 7.7 without flag 1 ("opened").
 - **Bands (items 6, 10).** READ and RUN: sites per landing area = the sum of the `NAM9` quotas of the branches that apply (`u32 [component + 0x54]`, checked live at 0x768532). Draft for item 6, values by our judgement as ruled:
 
 | Band | Human habitation 0x23408A | Dungeons 0x061914 | Other branches | Sites per landing area |
@@ -808,9 +808,9 @@ One header, `native/src/spine/Tunables.h`: every rate of `PRESENCE-TIMESCALE.md`
 | Settled, high end | 8 | 3 | vanilla | 40 (RUN) |
 | Contested, military | 8 to 10 | 3 | vanilla | 40 to 42 |
 
-### 7.7 The five bodies that carry the "no humans" mark themselves
+### 7.7 The bodies that carry the "no humans" mark themselves
 
-DATA: five `PNDT` records carry `LocTypeNoHumanPresence`. marth, 2026-12-22: each keeps the mark until its mission is completed; then human sites can come like anywhere else. Vanilla never removes the keyword (no record does; INFERRED for scripts), so "cleared" is our state: flag 1 of the body's `BODY` record, set at campaign start for these five and cleared by the tick when the quest of the table is completed.
+DATA: five `PNDT` records of Starfield.esm carry `LocTypeNoHumanPresence`, and seven of ShatteredSpace.esm (below). marth, 2026-12-22: each keeps the mark until its mission is completed; then human sites can come like anywhere else. Vanilla never removes the keyword (no record does; INFERRED for scripts), so "opened" is our state: flag 1 of the body's `BODY` record, set by the tick when the quests of the table are completed. **Closed** = the body has the mark or a row in the table, and is not opened. Which bodies are closed is never stored, so rows can be added or changed later without touching a save.
 
 | Body | `PNDT` | Mission (DATA: the quest whose location lies on the body) | Quest record |
 |---|---|---|---|
@@ -820,12 +820,15 @@ DATA: five `PNDT` records carry `LocTypeNoHumanPresence`. marth, 2026-12-22: eac
 | Suvorov | 0x05E235 | the Lock: `CF03` (it and `CF02` name `LC030LockLocation` 0x2B2BAA; `CF03` is the later one) | 0x24EEF8 |
 | Freya III | 0x05E2DD | Nishina Research Station: `MQ207B` and `MQ207C` (both name `LC116NishinaResearchStationLocation` 0x257DE3) | 0x256B02, 0x257DE1 |
 
+
+**The seven of Shattered Space** (DATA): Kavnyk I-a, I-c, II-a, II-b, II-c, II-d and II-e, local ids 0x0026BF to 0x0026C5. marth has not chosen a mission for them: until then they stay closed, as in the unchanged game. Each has its row in the table with `quests = []`; naming a quest there, or `open = true`, is the whole change.
+
 - "Completed" = the quest's own completed state, read from the quest form on the main thread, not a stage number: it survives a mod that changes stages. READ (r4, reading R11): `u32 [quest + 0x114]`, bit 1 = completed (the native `IsCompleted` 0x20CDC30 returns it), bit 6 = failed, and **a failed quest has bit 1 set too** (0xD09FE0 stores 0x42). Our test is `(flags & 0x42) == 2`: completed and not failed. One aligned u32 of the form, no lock; read by the tick, never while a load is open. DATA: none of the six quests has a stage that fails it. For Freya III both quests must be completed.
 - Other late quests also name some of these places (`MQ302a` and `MQ207C` name Earth's surface; `MQ102` names Earth). They are ignored: the body opens after the mission of the table.
 - A player who never does the mission keeps the body empty of humans. That is the ruling.
-- The table is `native/data/mission_bodies.toml`, by plugin name + local id; a row whose forms are missing is inactive (the body is then open).
+- The table is `native/data/mission_bodies.toml`, by plugin name + local id; a row with a missing quest is inactive (the body is then open); a row of an add-on that is not loaded is skipped; a body with the mark and no row stays closed, with one log line.
 - Display names (READ (review), DATA): MQ104B "Back to Vectera", MQ301 "Unearthed", UC02 "Grunt Work", CF03 "Echoes of the Past", MQ207B "Final Glimpses", MQ207C "Entangled". Each has one stage that completes the quest (1000).
-- **New Game Plus and a skipped main quest** (review finding 8). INFERRED: when the player skips the main quest in a new universe, `MQ104B`, `MQ301`, `MQ207B` and `MQ207C` may never complete, and Vectera, Earth and Freya III then stay closed for that universe. That is the ruling as it stands ("a player who never does the mission keeps the body empty of humans"). The table is data (`mission_bodies.toml`): a second quest per body, or a rule "open when the main quest is skipped", can be added later without a format change, because flag 1 of `BODY` is our state. Check K6 logs the completed state of the six quests after the Unity.
+- **New Game Plus and a skipped main quest** (review finding 8). INFERRED: when the player skips the main quest in a new universe, `MQ104B`, `MQ301`, `MQ207B` and `MQ207C` may never complete, and Vectera, Earth and Freya III then stay closed for that universe. That is the ruling as it stands ("a player who never does the mission keeps the body empty of humans"). The table is data (`mission_bodies.toml`): a second quest per body, or a rule "open when the main quest is skipped", can be added later without a format change. Check K6 logs the completed state of the six quests after the Unity.
 
 ---
 
@@ -881,15 +884,15 @@ W4 as built: `core/SiteRows.cpp` (check rows: the engine functions and layouts t
 - **A touch the backfill finds** has hour 0 for "discovered" or "examined" but, when it is new to the entry, the current hour as `last_touch_hour`, so it is not the first to leave at the limit.
 - **A site that left at the limit** comes back at its next touch, not at its bare creation.
 
-W5 as built: `core/SpineRows.cpp` (13 check rows, 20 ranges, a set of its own: if one fails there is no world state in that session, its hours wait in the file, and saves and sites go on), `spine/WorldRecords.h` (the records of 7.3), `spine/Factions.h` with `spine/SpineTables.h` (made by `native/data/tables.py` from the two `.toml` files; the build checks that it is current and that id 64 is refused), `spine/Spine.*` (one frame), `spine/SpineSeats.*` (the engine's addresses). Tests: `tests/HostTestSpine.cpp`, `tests/LoadTestWorld.h` (scenarios `world`, `noworld`); `golden/w4-full` is a file of stage W4 and stays. Points the text of section 7 leaves open or has otherwise:
+W5 as built: `core/SpineRows.cpp` (13 check rows, 20 ranges, a set of its own: if one fails there is no world state in that session, its hours wait in the file, and saves and sites go on), `spine/WorldRecords.h` (the records of 7.3), `spine/Factions.h` with `spine/SpineTables.h` (made by `native/data/tables.py` from the two `.toml` files; the build checks that it is current and that id 64 is refused), `spine/Spine.*` (one frame), `spine/SpineSeats.*` (the engine's addresses). Tests: `tests/HostTestSpine.cpp`, `tests/LoadTestWorld.h` (scenarios `world`, `noworld`); `golden/w4-full` is a file of stage W4 and stays, `golden/w5-full` one of the first W5 build, with `BODY` version 1. Points the text of section 7 leaves open or has otherwise:
 
 - **When the tables are made again**: after a reset the frame job has seen, or when the calendar pointer has another value. The galaxy pointer cannot tell: READ, 0x95190A always stores the address of the same static object (0x62194F0).
-- **Flag 2 "visited" and flag 4 "landed"** are both set by a landing. Visits from orbit come with 0x17E2710 in W8. A visit goes on while its last hour is the current one or the one before, so a load during a visit is not a new one.
+- **Flag 2 "visited" and flag 4 "landed"** are both set by a landing. Visits from orbit come with 0x17E2710 in W8. A visit goes on while its last hour is the current one or the one before, so a load during a visit is not a new one. Landing again on the body that was left last is another visit. A **system's** visits count only after a landing in another system: that the player left it is not seen before W8.
 - **`known_sites`** is counted from the ledger once per universal hour, fixed places left out.
-- **The band global** is a constant that no save holds. After a load it keeps its value until a surface is loaded: the last body of the loaded save is not known before that.
+- **The band global** is a constant that no save holds, so the load worker sets it to 0 when a load begins (7.6).
 - **A mission body opens** in the next tick after its quests are completed, not in the frame of completion; ticks caught up together all see the quests as they are now, so the event carries the first of those hours.
 - **`BDFC` and `FACT`** are read, kept and written; nothing fills them before item 8.
-- **The game faction of each row** in `factions.toml` was chosen by name and use; no rule reads it yet. Item 8's plan has to confirm them before it does.
+- **The game faction of each row** in `factions.toml` was chosen by name and use; no rule reads it yet. Item 8's plan has to confirm them before it does; House Va'ruun, Trackers Alliance and Trade Authority are marked REVIEW in the file.
 - **Events so far**: a body opened, a made-up site identity replaced (6.1), a site that left at the limit (6.5).
 
 Precise mode is tied to the load count it was decided for: from the start of a load until the frame job has resolved the ledger again, every guard says no.
@@ -1008,7 +1011,7 @@ The ESM never loses a record between stages.
 4. Identity: fixed test vectors (name case, negative zero, the same position with two layouts gives two identities, fixed place, weak form); the same on g++ and MSVC.
 5. Per-save file: round trip of every section; truncated file; bad CRC in header and in one section; unknown tag with and without the carry flag; **a carried section survives three saves in which `PLUG` grows**; a record longer and shorter than known; newer oldest-reader number (no write, amnesty); temp-then-rename order; a file taken back from `trash\`; every golden file.
 6. Ledger: create -> touch (each of the three) -> save -> load -> reconcile with all ids resolving, with 3 of 200 missing (marked gone, precise) and with 50 of 200 missing (the walk decides: gone, precise in the first of three loads); a walk whose ids do not resolve, or an empty world, marks nothing; a gone entry, weak or not, comes back at its place; a `gone` identity created again is revived; removal ring; `PEND` pruning; `UNDR` replay; entries with an old load stamp dropped; the limit: entry 2,001 pushes out the oldest unpinned one into `TOMB`, pinned ones stay; backfill owed carried over three files and cleared by a backfill; a backfill with one unresolved marker keeps the flag and protects the record; a backfill with sites that have no location or no marker entry (`no_marker`) and none unresolved clears the flag; the walk over a stand-in manager with empty slots (`next == -1`), two bodies and three tiles; `uPlanetContentMaxSavedOverlays` counts only other planets.
-7. Spine: new campaign start values (every body present, none at level 0, the five mission bodies flagged); a completed quest clears its body's flag; tick catch-up of 1, 800 and 2,400 hours gives the same state as hour-by-hour with saves in between; clock going back; `cleanup_due` for day lengths 4, 24, 50, 153 and 5,832 hours (4, 24, 50, 72, 72); a body whose plugin is missing is kept and written back.
+7. Spine: new campaign start values (every body present, none at level 0, the marked bodies closed); a completed quest opens its body; tick catch-up of 1, 800 and 2,400 hours gives the same state as hour-by-hour with saves in between; clock going back; `cleanup_due` for day lengths 4, 24, 50, 153 and 5,832 hours (4, 24, 50, 72, 72) and without a spin (24); landing again on the same body; the event log in order while ticks are caught up; the band 0 from the begin of a load; a body whose plugin is missing is kept and written back.
 8. Tunables: every default inside its range. Faction id 64 fails the build.
 9. `LoadTest`: the DLL in the stand-in prints READY with 13 seats; a changed byte at any seat refuses that group only; a save, a load and a removal driven through the stand-in seats produce the file, the reconcile line and a refused removal. **The state machine cases:** a load that returns false, then a good load of another campaign, then a save (the file carries the new campaign and its own state); a load left by a thrown exception; a save between `LoadDone` and the first frame (no file, globals untouched); the same save loaded twice; a save while a load is open.
 10. `esm/verify.py`: 2.1 and 2.2.

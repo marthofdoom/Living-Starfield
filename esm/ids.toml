@@ -49,8 +49,8 @@ id = 0x000804
 edid = "LS_SaveKey"
 stage = "D"
 
-# The presence band of the player's planet or moon: 0 = no DLL, 1 sparse, 2 settled, 3 contested, 4 military. The DLL
-# will write it (PLAN-STARTER.md 7.6); conditions of our own branches will test it. Constant, so no save ever holds it.
+# The presence band of the player's planet or moon: 0 = not known or no DLL, 1 sparse, 2 settled, 3 contested, 4 military.
+# The DLL writes it (PLAN-STARTER.md 7.6); conditions of our own branches will test it. Constant, so no save ever holds it.
 [[glob]]
 id = 0x000805
 edid = "LS_PresenceBand"

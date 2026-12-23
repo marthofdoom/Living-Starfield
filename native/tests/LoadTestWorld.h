@@ -102,7 +102,7 @@ namespace
 		auto       file = ReadAll(FileOf(one));
 		std::uint32_t n = 0;
 		const std::uint8_t* body = SectionOf(file, "BODY", n);
-		Check(band && GoodFile(one, 4) && n == 1 && body && Get<std::uint16_t>(body, 6) == 7 && body[8] == 2 && Get<std::uint16_t>(body, 14) == 1 && Get<std::uint16_t>(body, 46) == 1 &&
+		Check(band && GoodFile(one, 4) && n == 1 && body && Get<std::uint16_t>(body, 6) == 6 && body[8] == 2 && Get<std::uint16_t>(body, 14) == 1 && Get<std::uint16_t>(body, 46) == 1 &&
 		          Get<std::uint32_t>(body, 38) == 2400 && TickOf(one) == 2400,
 			"world: the player lands: the band is the settled one, the file has the body with its holder, still closed, visited once");
 		Put<std::uint32_t>(g_quest, 0x114, 2);
@@ -113,7 +113,7 @@ namespace
 		const std::uint8_t* event = SectionOf(file, "EVNT", n);
 		const bool          opened = n == 1 && event && Get<std::uint32_t>(event, 0) == 2401 && Get<std::uint16_t>(event, 4) == 1;
 		body = SectionOf(file, "BODY", n);
-		Check(opened && n == 1 && body && Get<std::uint16_t>(body, 6) == 6 && TickOf(two) == 2430 && Logged("the mission of Earth is done at hour 2401"),
+		Check(opened && n == 1 && body && Get<std::uint16_t>(body, 6) == 7 && TickOf(two) == 2430 && Logged("the mission of Earth is done at hour 2401"),
 			"world: thirty hours go by: thirty ticks, and the body whose mission is done is open");
 		// Back to the first save: closed there, and open again an hour later.
 		GoTo(100);
@@ -122,7 +122,7 @@ namespace
 		const Kept three = Save();
 		file = ReadAll(FileOf(three));
 		body = SectionOf(file, "BODY", n);
-		const bool closed = n == 1 && body && Get<std::uint16_t>(body, 6) == 7 && Get<std::uint16_t>(body, 46) == 1 && TickOf(three) == 2400;
+		const bool closed = n == 1 && body && Get<std::uint16_t>(body, 6) == 6 && Get<std::uint16_t>(body, 46) == 1 && TickOf(three) == 2400;
 		GoTo(100 + 1.1f / 24);
 		Frames(1);
 		Check(closed && Count("the mission of Earth is done at hour 2401") == 2 && g_walks == 1, "world: an older save has its own world, and the tables stay");

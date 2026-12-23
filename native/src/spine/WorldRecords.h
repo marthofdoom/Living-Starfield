@@ -1,6 +1,7 @@
 #pragma once
 #include "FormRef.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -20,7 +21,7 @@ namespace ls::spine
 	};
 	enum BodyFlag : std::uint16_t
 	{
-		kBody_Closed = 1,   // no human sites until its mission is done (7.7)
+		kBody_Opened = 1,   // its mission is done: human sites may come (7.7). Which bodies are closed before is not in the save
 		kBody_Visited = 2,
 		kBody_Landed = 4,
 	};
@@ -86,14 +87,17 @@ namespace ls::spine
 		std::vector<PresenceRecord> presences;
 		std::vector<SystemRecord>   systems;
 		std::vector<FactionRecord>  factions;
-		std::vector<Event>          events;  // oldest first
+		std::vector<Event>          events;  // by hour, oldest first
 
+		// At its hour, after the others of that hour: while missed hours are caught up over several frames, the ledger logs
+		// at the clock's hour before the ticks have reached it.
 		void Log(const Event& event)
 		{
-			if (events.size() >= kKeepEvents) {
-				events.erase(events.begin(), events.end() - (kKeepEvents - 1));
+			const auto later = [](std::uint32_t hour, const Event& e) { return hour < e.hour; };
+			events.insert(std::upper_bound(events.begin(), events.end(), event.hour, later), event);
+			if (events.size() > kKeepEvents) {
+				events.erase(events.begin(), events.end() - kKeepEvents);
 			}
-			events.push_back(event);
 		}
 	};
 }

@@ -12,11 +12,11 @@ namespace ls::spine
 		{
 			const std::vector<Mission>& missions = tick.store.World().missions;
 			for (std::size_t i = 0; i < missions.size(); ++i) {
-				if (!(tick.asked.missionsDone >> i & 1) || !(tick.store.Body(missions[i].body).flags & kBody_Closed)) {
+				if (!(tick.asked.missionsDone >> i & 1) || tick.store.HumanSitesOpen(missions[i].body)) {
 					continue;
 				}
 				if (BodyRecord* const body = tick.store.WriteBody(missions[i].body)) {
-					body->flags &= static_cast<std::uint16_t>(~kBody_Closed);
+					body->flags |= kBody_Opened;
 					Event e;
 					e.hour = tick.hour;
 					e.kind = kEvent_BodyOpened;

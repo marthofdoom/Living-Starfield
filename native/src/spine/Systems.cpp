@@ -109,11 +109,14 @@ namespace ls::spine
 
 		void Resolve(const Engine& engine, Tables& tables, std::uint32_t& active)
 		{
-			std::uint32_t id = 0;
-			void*         form = nullptr;
+			std::uint32_t     id = 0;
+			void*             form = nullptr;
+			std::vector<bool> listed(tables.bodies.size(), false);
 			for (std::uint32_t i = 0; i < std::size(kMissions); ++i) {
 				const MissionRow& row = kMissions[i];
-				save::FromPlugin(engine.forms, row.body.plugin, row.body.local, id, form);
+				if (save::FromPlugin(engine.forms, row.body.plugin, row.body.local, id, form) == save::FormFault::NoFile) {
+					continue;  // of an add-on that is not in this game
+				}
 				const std::size_t body = tables.BodyAt(id);
 				Mission           m;
 				m.row = i;
@@ -122,12 +125,23 @@ namespace ls::spine
 					save::FromPlugin(engine.forms, row.quests[q].plugin, row.quests[q].local, m.quests[q], form);
 					there &= form && At<std::uint8_t>(form, game::kForm_Type) == game::kType_Quest;
 				}
-				if (there) {
+				if (body != Tables::kNone) {
+					listed[body] = true;
+					tables.bodies[body].closed = there && !row.open;
+				}
+				if (there && row.questCount) {
 					m.body = static_cast<std::uint32_t>(body);
 					tables.missions.push_back(m);
-				} else {
+				} else if (!there) {
 					log::Line("LS !!!! spine: the body %s or its quest is not in this game: human sites may come there", row.name);
 				}
+			}
+			std::uint32_t unlisted = 0;
+			for (std::size_t i = 0; i < tables.bodies.size(); ++i) {
+				unlisted += tables.bodies[i].noHumans && !listed[i];
+			}
+			if (unlisted) {
+				log::Line("LS spine: %u bodies carry the no-humans mark and have no row in mission_bodies.toml: they stay closed to human sites", unlisted);
 			}
 			active = 0;
 			for (const FactionRow& f : kFactions) {
@@ -240,7 +254,7 @@ namespace ls::spine
 				++noSystem;
 				continue;
 			}
-			b.noHumans = NoHumans(engine, planet);
+			b.noHumans = b.closed = NoHumans(engine, planet);
 			b.dayHours = DayOf(engine, planet);
 			moons += b.parent != 0;
 			noHumans += b.noHumans;

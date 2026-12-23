@@ -22,6 +22,7 @@ namespace ls::spine
 		tables_ = Tables{};
 		due_ = true;
 		galaxy_ = calendar_ = nullptr;
+		bandCell_.store(nullptr, std::memory_order_relaxed);
 		Renew();
 	}
 
@@ -74,14 +75,16 @@ namespace ls::spine
 	{
 		const void* const   planets = Pointer(engine_.planetState);
 		const std::uint32_t body = planets ? At<std::uint32_t>(planets, game::kPlanetState_Body) : 0;
-		onBody_ = body != 0;
-		if (!body || body == body_) {
+		const bool          was = std::exchange(onBody_, body != 0);
+		if (!body || (was && body == body_)) {
 			return;
 		}
-		const void* const form = engine_.planetForm(body);
-		body_ = body;
-		at_ = form ? tables_.BodyAt(At<std::uint32_t>(form, game::kForm_Id)) : Tables::kNone;
-		arrived_ = true;
+		if (body != body_) {
+			const void* const form = engine_.planetForm(body);
+			body_ = body;
+			at_ = form ? tables_.BodyAt(At<std::uint32_t>(form, game::kForm_Id)) : Tables::kNone;
+		}
+		arrived_ = true;  // also on the body it left last: whether that is another visit, Visit says by the hours
 	}
 
 	// A visit goes on while its last hour is this one or the one before: a load into it is not a new one.
@@ -138,21 +141,41 @@ namespace ls::spine
 		}
 	}
 
-	void Spine::StoreBand(std::uint8_t level) const
+	bool Spine::BandUnknown()
+	{
+		void* const value = bandCell_.load(std::memory_order_acquire);
+		if (!value || game::LoadF(value) == 0) {
+			return false;
+		}
+		game::StoreF(value, 0);
+		return true;
+	}
+
+	void Spine::StoreBand(std::uint8_t level, const Book& book)
 	{
 		void* const global = engine_.band ? engine_.forms.lookupForm(engine_.band) : nullptr;
 		if (global && At<std::uint8_t>(global, game::kForm_Type) == game::kType_Global) {
 			void* const value = static_cast<std::uint8_t*>(global) + game::kGlobal_Value;
+			bandCell_.store(value, std::memory_order_release);
 			if (game::LoadF(value) != level) {
 				game::StoreF(value, level);
 				log::Line("LS presence band %u (body %08X)", unsigned{ level }, body_);
+			}
+			// A load that began before the store may have cleared the global already: one of the two sees the other.
+			std::atomic_thread_fence(std::memory_order_seq_cst);
+			if (book.LoadBegun()) {
+				BandUnknown();
 			}
 		}
 	}
 
 	void Spine::Frame(Book& book)
 	{
-		if (!works_ || !TablesReady(book)) {
+		if (!works_) {
+			return;
+		}
+		if (!TablesReady(book)) {
+			BandUnknown();
 			return;
 		}
 		FindPlayer();
@@ -180,12 +203,14 @@ namespace ls::spine
 				countedHour_ = book.hour + 1;
 				CountSites();
 			}
-			if (body_) {
+			if (onBody_) {
 				level = at_ != Tables::kNone ? store_.Body(at_).level : std::uint8_t{ kLevel_Sparse };  // not in the tables: nobody's
 			}
 		}
 		if (level) {
-			StoreBand(level);
+			StoreBand(level, book);
+		} else if (BandUnknown()) {
+			log::Line("LS presence band unknown: no surface is loaded");
 		}
 	}
 }

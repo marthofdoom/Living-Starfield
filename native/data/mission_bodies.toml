@@ -1,6 +1,13 @@
-# The five bodies that carry LocTypeNoHumanPresence themselves: no human sites until every quest named here is completed
+# The bodies that carry LocTypeNoHumanPresence themselves: no human sites until every quest named here is completed
 # (Docs/PLAN-STARTER.md 7.7). tables.py compiles this file into src/spine/SpineTables.h. Forms by plugin file and the id
-# inside it; a row with a missing form is inactive, its body is open.
+# inside it.
+#
+# quests = [...]   closed until all of them are completed (at most two)
+# quests = []      closed for good, as in the unchanged game
+# open = true      with quests = []: open from the start
+#
+# A row can be added or changed at any time: a save holds only which bodies a mission has opened. A row with a missing quest
+# is inactive, its body is open; a row whose plugin is not loaded is skipped. A body with the mark and no row stays closed.
 
 [[body]]
 name = "Vectera"
@@ -34,3 +41,48 @@ quests = [                                                # MQ207B, MQ207C
     { plugin = "Starfield.esm", form = 0x256B02 },
     { plugin = "Starfield.esm", form = 0x257DE1 },
 ]
+
+# Shattered Space marks seven more, moons of Kavnyk I and II. No mission is chosen for them:
+# they stay closed until marth decides. To change one: name its quests, or add `open = true`.
+
+[[body]]
+name = "Kavnyk I-a"
+plugin = "ShatteredSpace.esm"
+form = 0x0026BF
+quests = []
+
+[[body]]
+name = "Kavnyk I-c"
+plugin = "ShatteredSpace.esm"
+form = 0x0026C0
+quests = []
+
+[[body]]
+name = "Kavnyk II-a"
+plugin = "ShatteredSpace.esm"
+form = 0x0026C1
+quests = []
+
+[[body]]
+name = "Kavnyk II-b"
+plugin = "ShatteredSpace.esm"
+form = 0x0026C2
+quests = []
+
+[[body]]
+name = "Kavnyk II-c"
+plugin = "ShatteredSpace.esm"
+form = 0x0026C3
+quests = []
+
+[[body]]
+name = "Kavnyk II-d"
+plugin = "ShatteredSpace.esm"
+form = 0x0026C4
+quests = []
+
+[[body]]
+name = "Kavnyk II-e"
+plugin = "ShatteredSpace.esm"
+form = 0x0026C5
+quests = []

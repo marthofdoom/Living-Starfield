@@ -1,6 +1,9 @@
 #include "CoSave.h"
 #include "FormDisk.h"
 
+#include <algorithm>
+#include <iterator>
+
 // The sections of format 1. Never edited after the freeze (stage W6): a new format gets a reader of its own beside this
 // one (Docs/PLAN-STARTER.md 3.4).
 namespace ls::save
@@ -244,6 +247,19 @@ namespace ls::save
 			return true;
 		}
 
+		// BODY version 1 (stage W5) had flag 1 for "closed" on the five bodies its table knew; version 2 has it for "opened". A
+		// body whose flag was off is an opened one only if it is one of the five.
+		void ToOpened(State& state)
+		{
+			constexpr std::uint32_t kFive[] = { 0x03F59E, 0x05DEB5, 0x05E0A0, 0x05E235, 0x05E2DD };
+			const std::uint16_t     starfield = state.plugins.Find("Starfield.esm");
+			for (spine::BodyRecord& b : state.spine.bodies) {
+				bool opened = !(b.flags & spine::kBody_Opened) && starfield != PlugTable::kFull && b.body.plugin == starfield;
+				opened = opened && std::find(std::begin(kFive), std::end(kFive), b.body.local) != std::end(kFive);
+				b.flags = static_cast<std::uint16_t>((b.flags & ~spine::kBody_Opened) | (opened ? spine::kBody_Opened : 0));
+			}
+		}
+
 		struct Section
 		{
 			char          tag[5];
@@ -259,7 +275,8 @@ namespace ls::save
 			{ "PEND", 1, false, Created },
 			{ "UNDR", 1, false, Undrained },
 			{ "TOMB", 1, false, Tombs },
-			{ "BODY", 1, false, Bodies },
+			{ "BODY", 1, false, Bodies },  // and ToOpened
+			{ "BODY", 2, false, Bodies },
 			{ "BDFC", 1, false, Presences },
 			{ "SYST", 1, false, Systems },
 			{ "FACT", 1, false, Factions },
@@ -271,6 +288,7 @@ namespace ls::save
 	bool ReadSectionsV1(const std::vector<SectionView>& sections, Loaded& loaded, const char*& why)
 	{
 		bool seen[std::size(kSections)] = {};
+		bool oldBodies = false;
 		loaded.noLedger = true;
 		for (const SectionView& s : sections) {
 			std::size_t known = 0;
@@ -278,11 +296,16 @@ namespace ls::save
 				++known;
 			}
 			if (known < std::size(kSections)) {
-				if (seen[known]) {
+				bool twice = false;  // also in another version
+				for (std::size_t i = 0; i < std::size(kSections); ++i) {
+					twice |= seen[i] && std::memcmp(kSections[i].tag, s.tag, 4) == 0;
+				}
+				if (twice) {
 					why = "a section is there twice";
 					return false;
 				}
 				seen[known] = true;
+				oldBodies |= s.version == 1 && std::memcmp(s.tag, "BODY", 4) == 0;
 				if (!kSections[known].read(s, loaded, why)) {
 					return false;
 				}
@@ -300,6 +323,9 @@ namespace ls::save
 				why = "a section every file has is missing";
 				return false;
 			}
+		}
+		if (oldBodies) {
+			ToOpened(loaded.state);  // after all sections: it needs PLUG
 		}
 		// Written before the ledger was: which sites were touched is not known, so an empty ledger must not be trusted.
 		loaded.state.backfillOwed = loaded.state.backfillOwed || loaded.noLedger;

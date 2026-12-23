@@ -24,7 +24,8 @@ namespace ls::spine
 		const char*   name;
 		PluginForm    body;       // its PlanetData form
 		PluginForm    quests[2];  // every one of them has to be completed
-		std::uint32_t questCount;
+		std::uint32_t questCount;  // 0: nothing opens the body
+		bool          open;        // open from the start, whatever the game's mark says; no quests then
 	};
 
 	constexpr std::uint64_t FactionBit(std::uint16_t id) { return id < kFactionLimit ? std::uint64_t{ 1 } << id : 0; }

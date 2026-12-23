@@ -80,9 +80,6 @@ namespace ls::spine
 		BodyRecord           r;
 		r.holder = system.owner;
 		r.level = system.settled ? kLevel_Settled : kLevel_Sparse;
-		for (const Mission& m : tables_->missions) {
-			r.flags |= m.body == body ? kBody_Closed : 0;
-		}
 		return r;
 	}
 
@@ -126,8 +123,6 @@ namespace ls::spine
 
 	bool Store::HumanSitesOpen(std::size_t body) const
 	{
-		// A mission that is not in this game closes nothing, whatever an older record says.
-		return !(Body(body).flags & kBody_Closed) ||
-		       std::none_of(tables_->missions.begin(), tables_->missions.end(), [&](const Mission& m) { return m.body == body; });
+		return !tables_->bodies[body].closed || (Body(body).flags & kBody_Opened);
 	}
 }

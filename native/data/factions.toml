@@ -5,6 +5,7 @@
 # key     the name in the code
 # plugin, form   the game's own faction, by plugin file and the id inside it; found at data load, inactive when it is missing.
 #                Where the game has a crime faction for the power, that one: it is the one most of its people belong to.
+#                REVIEW (marth decides, before item 8 reads this column): House Va'ruun, Trackers Alliance, Trade Authority.
 # system_owner   the keyword (Starfield.esm) that marks a star system as this faction's
 
 [[faction]]
@@ -62,6 +63,7 @@ id = 7
 key = "HouseVaruun"
 name = "House Va'ruun"
 plugin = "Starfield.esm"
+# REVIEW: no NPC of Starfield.esm is in it. Dazra's 182 are in SFBGS001_CrimeFactionDazra, ShatteredSpace.esm 0x07BDB6.
 form = 0x2758C5          # CrimeFactionVaruun
 system_owner = 0x1E79B6  # LocSystemFactionHouseVaruun
 
@@ -112,6 +114,7 @@ id = 14
 key = "TradeAuthority"
 name = "Trade Authority"
 plugin = "Starfield.esm"
+# REVIEW: a ship crew faction, 5 NPCs. The shops use Vendor_TradeAuthority 0x1150B5 and one faction each: no single good form.
 form = 0x199907          # CitizenShipFactionTradeAuthority
 
 [[faction]]
@@ -119,6 +122,7 @@ id = 15
 key = "Trackers"
 name = "Trackers Alliance"
 plugin = "Starfield.esm"
+# REVIEW: a ship crew faction, 3 NPCs. SFBGS003_TrackersAllianceFaction, SFBGS003.esm 0x00E2EF, has 10.
 form = 0x0AF3CC          # ShipFactionTrackersAlliance
 
 [[faction]]

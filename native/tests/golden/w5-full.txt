@@ -1,0 +1,33 @@
+campaign=010203040506070809
+format=1 flags=11 seq=42 key=123456 from=41/ABCDEF
+hour=5001 days=208.375000 game=01100F40 plugin=00010000 utc=1767225600000
+PLUG count=2
+  Starfield.esm
+  LivingStarfield.esm
+WRLD tick=5000 start=12 sim=3 runin=1 seed=1122334455667788 random=0102030405060708/1112131415161718 pace=0.5/1/2
+SITE count=2
+  A1A2A3A4A5A6A7A8 kind=1 by=0 flags=529 lon=0.10000000000000001 lat=-1.25
+    planet=0000:100007 layout=0001:200001 location=0000:300001 marker=FFFE:FF800001 instance=FFFE:FF000001
+    hours=10/11/12/13/14 utc=1767225600001 type=40 category=3 revivals=2
+    holder=21/22/23 changes=24 since=25 due=26 condition=27 force=28 boss=29 weight=30 visited=31
+  00000000000000B1 kind=2 by=0 flags=65 lon=0 lat=0
+    planet=FFFF:000000 layout=FFFF:000000 location=FFFF:000000 marker=0000:005000 instance=FFFF:000000
+    hours=0/0/0/0/0 utc=0 type=0 category=0 revivals=0
+    holder=0/0/0 changes=0 since=0 due=0 condition=0 force=0 boss=0 weight=0 visited=0
+PEND instance=FFFE:FF000002 planet=0000:100008 layout=0001:200002 lon=1.5 lat=-0.75 hour=4999 route=S
+UNDR ref=0000:00005001 touch=2 hour=4998
+UNDR ref=FFFE:FF800007 touch=1 hour=5001
+TOMB C1C2C3C4C5C6C7C8 hour=4000 reason=17 flags=528
+BODY 0000:05DEB5 flags=6 level=4 control=41 since=42 holder=7 changes=43 since=44 contesting=8000000000000005
+    resources=45 mining=46 settlers=47 spacers=48 engagement=49 landing=50 visit=51 visits=52 sites=53
+BODY 0001:000999 flags=0 level=1 control=0 since=0 holder=0 changes=0 since=0 contesting=0000000000000000
+    resources=0 mining=0 settlers=0 spacers=0 engagement=0 landing=0 visit=0 visits=0 sites=0
+BDFC 0000:05DEB5 faction=63 strength=1.5 arriving=0.25 morale=54 supply=55 flags=56
+SYST 0000:0149F0 flags=57 visit=58 visits=59
+FACT 3 flags=60 reserve=14.5 income=6.25 battered=61 home=0000:05DEB6 morale=62
+EVNT hour=63 kind=1 factions=1/3 body=0000:05DEB5 site=D1D2D3D4D5D6D7D8 value=E1E2E3E4E5E6E7E8
+EVNT hour=64 kind=2 factions=0/0 body=FFFF:000000 site=0000000000000001 value=0000000000000002
+OPTS LS_Density_SitesPerBlock=10
+LS_Spacing_Standard=300
+
+dropped=0

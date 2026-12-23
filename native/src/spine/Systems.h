@@ -45,6 +45,7 @@ namespace ls::spine
 		std::uint32_t system = 0;            // index into Tables::systems
 		float         dayHours = 0;          // at most 72
 		bool          noHumans = false;      // carries LocTypeNoHumanPresence itself
+		bool          closed = false;        // no human sites until its record says "opened": the mark, or as its row says
 	};
 	struct System
 	{
@@ -56,7 +57,7 @@ namespace ls::spine
 		std::uint32_t body = 0;      // one of its bodies, for distances
 		std::vector<std::uint32_t> lanes;  // neighbours, indices
 	};
-	struct Mission  // a row of mission_bodies.toml that this game has
+	struct Mission  // a row of mission_bodies.toml with quests, all of them in this game
 	{
 		std::uint32_t row = 0;  // of kMissions
 		std::uint32_t body = 0;  // index into Tables::bodies
