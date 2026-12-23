@@ -1,5 +1,359 @@
 # Living Starfield: procedural site generator (Phase 3b, tier A plan)
 
+---
+
+# G1 revision (vanilla-first)
+
+Planner pass, 2026-12-22 (evening), revised the same evening after an Opus review and marth's answers (D1 to D14 accepted as recommended, D5 and D9 as reworded in R10; "arena" retired). Plan only; the only code written is the reading scripts named below. Nothing was launched. **This section supersedes the rest of the document where they disagree**; the rest is unchanged and still holds everywhere else.
+
+**Why (marth, after walking the generated layouts in the previewer and the public demo):** the G0 core was built on invented grey-box pieces before vanilla was studied: "backwards". The layouts are correct as graphs and wrong as buildings: bundles of parallel corridors, corridor joined to corridor, rings of hallway, nothing that leads the player on ("just feels like a maze"), entrances on upper floors that the outside cannot reach, the boss always on the top floor.
+
+**Rulings this revision builds in (marth, 2026-12-22):**
+1. **Vanilla first.** Extract vanilla sites of the types we generate into rooms, corridors, doors, stairs and lifts with real kit sizes; measure them; derive rules and targets from the numbers; carve real modules; regenerate. Match vanilla's sense first, then beat it.
+2. **Architectural logic.** Purpose and zoning per site type, a corridor spine per storey with rooms off it, stairs and lifts in a shared core that stacks, no bundles of parallel corridors, no corridor-only chains, corridor share capped from vanilla, loops through rooms. Maze-like plans only as deliberate types with a lore reason (lab, old mine, smuggler warren, ruin).
+3. **Flow and guidance, Bethesda-style,** measured on Fallout 3, New Vegas, Fallout 4, Skyrim and Starfield: a readable main path, sightlines and landmarks, light and signs leading on, side branches that read as optional, the locked door seen before its key, the deep end looping back to an exit **only through architecture the layout already has**. Boss placement follows flow.
+4. **Entrances match the exterior.** As many interior entrances as the exterior shows, each where its exterior door is, at a floor the outside can reach. Load-door interiors pair one-to-one with exterior doors. Exterior and interior are generated together.
+5. **Everything already ruled stays:** keys and gates (4.1 step 6, V4, V8), traps by holder (4.5), room mix, mega and ultra sizes and their reasons (12), lifts, the 50% rule V9 with its scope (4.9), the fallback ladder (6.6), Lite with 500,000 seeds (13), the site record, holder and condition (5.5), and the previewer rule (G1.7).
+
+**Names.** "G1" from here on means this revision's stages G1.0 to G1.7. The old "G1. Probe build" (section 10) keeps its content, its approval rule and its place beside the offline work, and is renamed **PB** (PB-a, PB-b) so the two cannot be confused (decision G1-D12).
+
+**What is superseded:** G0 step 2 and the 12-module list of 3.5; the growth order of 4.1 (mission graph before geometry); J2's entrance minimums; cycle closing by corridor runs (4.2); every threshold marked "starting value" or "first value" in 4.4 and 4.8, C11, C12 and C14 above all; the boss rule of 4.6; the recipes and grey-box modules of the procgen tree as the basis of generation (they stay as fixtures for the validator tests); route M1's "cut a box" (3.3) becomes "cut a space". R23 (signatures of all vanilla sites for V9) is done by G1.1. Also superseded, and edited in place below: **`arena` as a room or node kind** (R6, "Purpose and encounter"), and the exit-only "emergency stair, hatch" of L5 and of 12.8 (R7). **Not softened:** J1 and J3 to J7 stay hard rules for facility and complex, as marth decided in D13 of section 11; only their numbers are recalibrated.
+
+Claim marks as above, plus **PROTO**: a number from today's prototype segmentation, good enough to show a direction and not good enough to be a target.
+
+Scripts of this pass: `_local/research-tools/procgen/g1rev/` (`c1_census.py`, `c2_show.py` corpus count; `x0_subset.py`, `x1_probe.py`, `x2_pivot.py`, `x3_segment.py` doorway convention and prototype segmentation; `m1_mesh.py` mesh read). They reuse the story runs' readers: `story-opus/tools/bgs.py` (plugin, BA2 and string readers for all six games), `story-opus/corpus/<game>.db` (every record and reference with position and rotation), `<game>.nav.pkl` (every shipped navmesh and path grid), `<game>.sites.pkl` and `<game>.path.pkl` (site grouping, entrances, walking model from entrance to goal). Note: that corpus was built from the Steam folder's copy of the game; the extractor reads the test list's `Stock Game/Data` and states the version it read.
+
+---
+
+## R1. What reading the data settled today
+
+1. **Kit pieces pivot at the centre of their 4 m cell, and a doorway sits 2 m from its plug's origin (DATA, `x2_pivot.py`).** Over the 67 sample sites, 422 of 431 wall doors that lie about 2 m from a `*RmSmWallMid_PlugA/B` piece sit at exactly (-2, 0, 0) m in that piece's own frame, at the same height. The floor piece `IndIntRmSmMidBot01` is centred on its origin (mesh bounds -1.7 to +1.7 m; the mesh file's scale is 4.0). So a region's lattice is read straight from piece origins and headings, a wall piece names the cell face it closes, and a plug names the face it opens. This is what makes a cell-and-face reading of a vanilla site possible, and it sharpens finding 1 of section 0 (the offsets seen there are the origins of different regions).
+2. **Most doorways have no door (DATA, `x1_probe.py`).** Sample: Slayton Aerospace 180 plug pieces and 186 `DOOR` references, of which about half are lockers, fridges and lift doors; `DR015World` 102 plugs and 47 `DOOR` references, about 18 of them wall doors. Rooms are separated by open plugs far more often than by doors, so doors alone cannot segment a site. Plug families are `PlugA`, `PlugB`, `PlugC_L/M/R` (a three-piece wide opening) and `PlugD`.
+3. **The shipped navmesh does not mark doorways in Starfield (DATA).** Navmesh door links per site: 0 to 9 (`DR015World` 0, Kreet 2, Slayton 9). Doorways must come from the kit pieces; the navmesh gives walkable area, reachability and walking distance.
+4. **Navmesh exists for every candidate (DATA, `x0_subset.py`).** 53 of the 54 sampled `DR`, `RL`, `SFBGS00DDR` and `SFFLDR` worlds have navmesh (5,200 to 77,000 triangles); the 13 sampled story interiors have 4,700 to 38,000.
+5. **A prototype segmentation works in principle and showed its two traps (PROTO, `x3_segment.py`).** Method: navmesh triangles within 1.1 m of a doorway are thresholds, connected components of the rest are spaces. Trap one: classing a space as corridor by navmesh clearance fails completely (95 to 100% "corridor"), because furniture cuts the navmesh of every room into narrow strips. Classing by the footprint (raster, holes closed, largest inscribed width at most 5 m and length 7.5 m or more) gives sensible results. Trap two: only 40% of doorways (median; 18 to 64%) resolved to two different spaces; the rest touched one space or no triangle (wide `PlugC` openings, windows, doorways whose triangles are large, plugs used as wall dressing). The real extractor therefore cuts on cell faces, not on triangle centroids (R4).
+6. **First numbers, all pointing the same way as marth's eye (PROTO; 13 story interiors and the 15 exterior dungeon worlds where 8 or more rooms were found).**
+
+   | Measure | Vanilla interiors, quartiles (min to max) | Vanilla exterior dungeons | G0 generator (NOTES.md, 10,000 seeds) |
+   |---|---|---|---|
+   | Corridor share of indoor walkable area | 6 / 10 / 11% (2 to 14) | 4 / 6 / 9% | 14.8 to 23.7% of floor cells (median site, by recipe) |
+   | Longest chain of corridors with no room between | 1 / 1 / 1 (max 3) | 1 / 1 / 1 (max 2) | 3 to 9 (median), 8 to 15 (95th percentile) |
+   | Corridor-to-corridor joins, share of all joins | 0 / 0 / 0 (max 11%) | 0 / 0 / 0 (max 12%) | not measured; the norm in the pictures |
+   | Room-to-room joins, share of all joins | 60 / 66 / 70% | 58 / 80 / 100% | rare: rooms hang off corridor runs |
+   | Corridors per room | 0.27 / 0.37 / 0.44 | 0.16 / 0.25 / 0.30 | not measured; corridor modules outnumber rooms (module caps were raised to 250 and 420 for 55 and 90 rooms) |
+   | Median room, walkable m2 | 66 / 80 / 98 | 18 / 24 / 35 (under-segmented) | - |
+
+   Left out of the exterior column and wrongly so: the cut at 8 rooms was applied after a first run, and the worst case belongs in it. `RL012World` comes out at 54% corridor (42 rooms, 53 "corridors", no joins found: a catwalk site the prototype cannot read). With it the exterior 95th percentile is about 25%, **which would pass the very G0 layouts marth rejected.** So a raw vanilla percentile is not a safe bound; G1.3 says what is used instead.
+
+   The direction is firm even at this quality: **vanilla is rooms opening onto rooms with a few short corridors; our layouts are corridors with rooms attached.** The under-counted doorways make cycle counts and entrance counts from the prototype unusable; they are not quoted.
+7. **Kit geometry can be read (DATA, `m1_mesh.py`).** A kit `.nif` (Gamebryo 20.2.0.7 header) names its geometry files as `<20 hex>\<20 hex>` (14 to 33 per piece: parts and levels of detail) and its materials as `Materials\...\<name>.mat`. The `.mesh` file (version 2) reads as: index count, 16-bit indices, a scale float, weight count, vertex count, 16-bit positions (value / 32767 x scale). Three pieces read, bounds plausible. **Materials are not loose files:** `Starfield - Materials.ba2` holds one file, `materials/materialsbeta.cdb` (105 MB), so a `.mat` name resolves to textures only through that database (G1.4).
+8. **How many candidates (DATA, `c1_census.py`; "interior kit pieces" are references to forms of the interior kits, caves and mines).**
+
+   | Group | Count | Notes |
+   |---|---|---|
+   | Seamless dungeon worlds `DR*` | 24 (22 with 40 or more interior kit pieces) | median 6,400 references, 18 actors; 6 have load doors |
+   | `RL*` | 14 (12) | median 12,400 references, 22 actors |
+   | Free Lanes `SFBGS00DDR*` | 17 (16) | median 5,700 references |
+   | `SFFLDR*`, `SFTERDR*` | 7 (7) | |
+   | Story worlds `LC*` with buildings | 27 of 45 | size yardsticks of section 12 |
+   | Small sites `OE*`, `POI*` with a building (40 or more interior kit pieces) | about 70 of about 170 worlds | median 60 to 240 kit pieces, 2 to 8 actors: the outpost class |
+   | Interior cells with 150 or more kit pieces and 5 or more actors | 182 | of them about 35 story interiors (`LC*`), 30 caves (`OE*Cave`, `DR*Cave`), 12 dungeon interiors behind load doors (`DR017UndergroundInterior`, garages, refinery, warehouses, sinkhole), the rest cities, ships and stations |
+   | Other games, interiors with a walking model already built | Fallout 3 192, New Vegas 146, Fallout 4 172, Skyrim 410, Oblivion 420, Starfield 105 | flow measures only |
+
+9. **Exterior doors per interior site (DATA, `path.pkl`, distinct doors to the outside; rough).** Over every interior with a walk model, one door leads in each game, but that count includes shops, homes and settlements. With the story runs' dungeon filter (`pathstat.py`: dungeon or clearable location, or 3 or more hostiles, main path 25 m or more) the sites with 1 / 2 / 3 / 4 or more doors are: **Starfield 18 / 25 / 5 / 1 (two doors lead)**, Fallout 4 46 / 42 / 22 / 14, Skyrim 85 / 47 / 12 / 5, Fallout 3 80 / 45 / 12 / 13, New Vegas 66 / 27 / 5 / 8. This covers interiors behind load doors only; the seamless dungeon worlds, which are most of Tier 1, are not in it and are counted by G1.1 (E1). So J2's minimums are neither confirmed nor refuted yet, and D3 stands as decided: the count follows vanilla's measured distribution per type.
+10. **What the story runs' walk model is and is not (DATA, `path.py`).** It covers interior cells only, treats the walk graph as undirected, blocks only key-only doors and keeps neither the path nor per-space distances; its loop field is 0 everywhere. It is a starting point for the navmesh graph, not the flow model: F7, F8 and F11 need the directed, lock-aware walk of G1.1 step 10.
+
+---
+
+## R2. Stages, in order
+
+Tier B throughout (tools, core, data): a Sonnet agent codes from a spec, an Opus agent reviews; reviews of the generator core at high effort. The specs are written from this section. Each stage ends with the previewer step of G1.7.
+
+### G1.0 Mesh and piece reader (moved to the front)
+
+The extractor's piece classes, wall and opening geometry, clear heights and the sightlines of F3 all need real shapes, so the reader comes first. `.nif` block reader (node transforms, geometry blocks, the geometry hash per level of detail, the material path per geometry), `.mesh` reader (R1.7, plus texture coordinates and normals), BA2 `GNRL` reader (exists). Output per base form, in `_local/` only: one binary mesh with material slots, and a **piece sheet** computed from it: bounds, the faces of its cell it closes, the opening it leaves (width, height, sill) and its floor surface.
+
+Acceptance: for 20 kit pieces the mesh bounds equal `OBND` within 2 cm; every base form of the kits used by Tier 1 sites has a piece sheet or is listed; the opening sizes of the plug sheets reproduce finding 2 of section 0 within 2 cm.
+
+### G1.1 Extractor (`vx`)
+
+A Python tool in the procgen tree (`procgen/vanilla/`, MIT, own code, built on the readers named above) that turns a vanilla site into one `site.json` in the model of R4. Raw output goes to `_local/vanilla-sites/` (decision G1-D8).
+
+Steps:
+1. **Site assembly.** A site is an exterior worldspace plus every interior joined to it by load doors, each load door kept as a pair (reference in, reference out).
+2. **Piece table.** Every base form of the kits gets a class from its G1.0 piece sheet (the shape decides), with the name grammar and `OBND` as cross-checks: floor, ceiling, wall, plug (with opening class, finding 2 of section 0), wall door, corner, hall piece, stair, ramp, ladder, lift, catwalk deck, roof, exterior wall, foundation. The table is data, reviewed once per kit.
+3. **Regions and lattice.** Pieces that share a heading and an offset modulo 4 m and touch form a region with its own grid (R1.1). A region yields occupied cells with floor heights, and per cell face one of: wall, plug (class), door, open, outside.
+4. **Spaces, by two methods that share nothing.** (a) Cells: flood the cells of a storey through open faces; plugs and doors are portals. (b) Navmesh with wall geometry: cut the walkable triangles wherever the G1.0 wall meshes leave a gap narrower than 4.2 m between solid wall on both sides, found on the meshes themselves and **not** from (a)'s portal list, and take components. Agreement between the two therefore tests the portals as well as the spaces. Free-form parts (caves, yards, catwalk webs, terrain) have only (b), with portals at constrictions under 3 m wide on the closed footprint.
+5. **Classes, by geometry.** Room, corridor (footprint at most one cell wide, two or more long, two or more portals), stair, lift, ladder, catwalk, nook (under 8 m2), cave chamber, cave passage, yard, outside. An open full-width face is handled by what stands on each side: corridor to corridor is one corridor; corridor to room, or room to room, is a portal of class `open4` and the spaces stay apart, so a hall does not swallow the room it opens into. Hall-kit pieces are never the definition: the Opus review counted 129 `HallSm` pieces inside the prototype's rooms against 105 inside its corridors, so vanilla builds rooms out of hall pieces freely. The report gives the hall-piece share per class as a sanity number only.
+6. **Vertical links.** Stair and ramp spaces with the storeys they join, lift shafts (`ElvGen*`, `LoadElevator*`), ladders, drops; plan position of each on each storey.
+7. **Contents.** Per space: furniture and prop counts by family, actors and enemy groups (section 4.1's definition), boss and boss chest (location reference types), containers, locks with level and key, keys and where they lie, terminals, lights (position, radius, colour, intensity), signs and arrow decals, the largest props (landmark candidates), cover.
+8. **Purpose label.** A rule table from contents to purpose (bunks: quarters; tables and galley: mess; consoles and a wall map: command; weapon racks: armoury; shelving and crates: storage; benches and specimen cases: lab; generators: power; medical beds: medbay; drills, conveyors, tanks: processing; and so on), with a confidence, plus a corrections file for the sites a person or agent has checked.
+9. **Exterior.** The shell (outer faces of occupied cells, per storey), exterior doors, the outdoor walk component they open onto and what carries the last 10 m to each door (ground, ramp, stair, catwalk, ledge, lift), the ground height at the wall under each door, pads and yards.
+10. **Walk model, directed and lock-aware (new work; `path.py` is not it, R1.10).** A graph of spaces and portals over the whole site, exterior included, with: one-way portals (drops, doors barred from one side, lifts that must be called), locks with their level and key, where each key lies, terminals that open doors. The walk is simulated in states (the set of keys held): from each exterior door, the order in which spaces, locked doors and keys come into reach. Saved per site: the primary entrance (the exterior door on the approach side; where that is unknown, the one with the longest walk to the goal), the goal (boss reference, else boss chest, else the farthest point, with the source recorded), the main path as a list of spaces and portals, every space's walk distance and branch depth, the first-seen order of each locked door and its key (F8), the walk covered twice (F11), and every way back from the goal with the portals it uses (F7).
+11. **Other games, flow only.** For Fallout 3, New Vegas, Fallout 4 and Skyrim the same walk model on the existing navmesh corpus, with spaces from navmesh components cut at doors and at the games' own room and portal markers, and with the same directed, lock-aware walk. No kit reading there.
+
+Acceptance:
+- Every traversal plug and wall door of a Tier 1 site resolves to a two-sided portal or carries a reason (window, sealed, exterior, dressing): 95% or more resolved, the rest listed.
+- Methods (a) and (b) assign 90% or more of the indoor navmesh area of each Tier 1 site to the same space; disagreements are drawn.
+- 98% or more of indoor navmesh area lies in a classed space; every placed actor, container and door lies in or on one.
+- **Truth drawn independently of the extractor.** Six sites, one per type (R3). For each, a second agent that has not seen the extractor's output writes the room graph from a plain plot of the raw pieces (G1.0 meshes, top-down per storey, no spaces, no portals, no colours), and marth does the same from memory for two sites he knows well. Against that truth: room count within 10%, joins with precision and recall of 0.9 or more, room-versus-corridor agreement 0.9 or more. The extractor's own previewer mode is for looking at results and is never the source of truth.
+- Running it twice gives identical bytes; every file passes the schema.
+- Sites that fail any line are flagged, kept out of the targets, and get V9's coarse-signature margin (4.9).
+
+### G1.2 Measurement report
+
+`Docs/VANILLA-ARCHITECTURE.md`: every measure of R5, per site type and size, as n, 10th, 50th and 90th percentile, with a per-site appendix and the plan sheets (`_local/`). It replaces finding R1.6. It also lists, by name, **where vanilla breaks one of marth's rulings** (an interior larger than its shell, a door the outside cannot reach, a boss that is always at the top, a hallway ring) with counts, and **where vanilla is weak** (the "beat it" list).
+
+Acceptance: every measure has a number with its n; a type's own band is given only at **n of 12 or more** accepted sites, otherwise the type is pooled with its neighbours (same size class across kits first, then same kit across sizes) and the pooled n is shown; below 12 even when pooled the entry reads "too few" and yields no bound; the ten most extreme sites per measure were looked at in the previewer and either explained or fixed in the extractor; marth has read it and looked at the program tables (G1-D10).
+
+### G1.3 Rules and targets
+
+`procgen/data/targets.toml`, generated from the report, never typed: per site type, size and measure, the vanilla band and the direction that counts as better. Per measure, by the table of R5:
+- a **validator bound**, built so that one odd vanilla site cannot loosen it: sites flagged by G1.1 are out; the ten most extreme sites per measure are reviewed and each is either explained as a type of its own (a catwalk web, a cave) and moved to that type, or kept; the bound is then the 90th (or 10th) percentile of what remains, never the maximum, and only from n of 12 or more; or a fixed logical bound where the ruling is absolute (entrance count, no conjured exit, no parallel bundle);
+- for **corridor share (A1), a cap that marth approves**, not a percentile alone: the bound is the lower of vanilla's 90th percentile and the approved cap. Proposed cap until the report exists: **12% of indoor floor for ordered plans**, from the prototype's interior quartiles (6 / 10 / 11%), well under G0's 14.8 to 23.7%. A2 (chain) and A3 (corridor-to-corridor joins) get approved caps the same way; the report proposes them;
+- a **score target** at the vanilla median, moved toward "better" for the measures on the beat-it list once the match is reached (G1.6).
+
+Also derived: the **program table** per site type (purposes, how many of each by size, which must exist, which zone each belongs to), the **adjacency table** (how often purpose A opens onto purpose B), the **massing catalogue** (footprint shapes and storey counts with frequencies), the **core catalogue** (stair and lift arrangements), the **door catalogue** (which opening class on main routes and on side rooms).
+
+Acceptance: a unit test fails if any threshold in a recipe or in the core does not resolve to an entry of `targets.toml` with a measure id, n and percentile, or to a ruling quoted in this document; each superseded "starting value" of 4.4 and 4.8 is listed with its replacement; an Opus review of the derivation; marth has seen the one-page list of bounds.
+
+### G1.4 Kit carving and materials
+
+1. **Mesh reader:** done in G1.0.
+2. **Materials.** A reader for `materialsbeta.cdb` that resolves a `.mat` path to its texture layers; textures decoded by the existing `viewer/extract_tex.py`. If the database costs more than two days, the fallback is a name table for the materials the carved pieces really use (counted first), filled by matching names to texture paths as `extract_tex.py` does today.
+3. **Carving by space.** A module is one extracted space with its shell pieces, cut along its portal faces: portals become sockets of the kit's measured opening class, contents become slots, the purpose label becomes the module's program tag. Corridors, stair cores, lifts and catwalks are carved the same way, so every size is vanilla's. Shapes are de-duplicated by a hash of cells and socket positions; the count per kit and purpose is reported, and it decides the first kit and the first two programs (G1-D7).
+4. **Exterior skin.** How vanilla wraps interior cells with exterior wall pieces (which exterior piece on which face, wall thickness, roof pieces, foundations) is read from the seamless dungeon worlds and stored per kit, so the generator can skin a shell.
+5. **Module checks:** shell closed except at sockets, every socket on a cell face with the right class, floors on lattice heights, walkable area connected, the links of 3.2 computed.
+6. **Two libraries from one carving (marth: the demo uses the real room shapes, no real assets).** Carved module sources (form ids, transforms, mesh and material references) live in `_local/` only and are never committed. From them the tool writes:
+   - the **game library** (`modules.lsm`): everything, including vanilla V9 signatures; local and in the mod's release, never on the web page;
+   - the **demo library** (`modules.demo.lsm`): shapes only: cells, storeys, floor heights, sockets with opening class and size, simplified wall outlines, purpose tag, encounter capacity, slot positions as plain points. No form ids, no editor ids, no mesh, texture or material paths, no vanilla site names, no V9 signatures of vanilla sites (the demo checks V9 among its own layouts only), no game text. Module names are our own (`ind_room_017`).
+
+Acceptance: 99% or more of the pieces used by carved modules resolve to a mesh and a material, the rest listed; one whole vanilla site rebuilt in the local previewer from extracted references matches three reference views (headless shots, `viewer/shot_server.py`); every carved module passes the module checks or is dropped; the library meets the program table's minimum per purpose for the first two programs, or the gap is reported with what shell synthesis (M2) must add; `git status` shows no game asset and no carved source in the repository; the demo library passes the content check of G1.7.
+
+### G1.5 Generator changes
+
+The order of generation turns round: **building first, mission second.** Details in R6.
+
+Acceptance: the validator and mutation tests pass with the new rules added to the mutant list (every A, F and E validator has a mutant that a unit test kills); golden hashes rewritten as ruleset 2 on all three builds; the walk through 10 seeds per recipe in the previewer shows no parallel corridor bundle, no hallway ring, no entrance without outside access, bosses on different storeys; **the loop-back test:** for 10,000 seeds per recipe the module list, cells, sockets and portal list are byte-identical before and after step 7 of R6 (it may change only a portal's state: barred, locked, call-only); an Opus review at high effort.
+
+### G1.6 Sweeps against the vanilla targets
+
+10,000 seeds per recipe, as in 6.4, plus per measure of R5:
+- **Match:** the generated median lies inside vanilla's interquartile range, and the generated 5th to 95th percentile span lies inside vanilla's 5th to 95th widened by a tenth of its width. A two-sample Kolmogorov-Smirnov distance per measure is reported.
+- **Rules:** 0 violations of any validator in accepted layouts; per-rule failure counts for the tuning loop.
+- **The old gates stay:** first-attempt validity 98% or more, the time budgets of 6.4, V9 pair rates under each scope's requirement (4.9), content shares and key rules (6.5).
+- **Sweep-level statistics** (like C4, never a per-site rejection): the boss storey distribution, the entrance-count distribution and the loop-back rate each match their vanilla distribution within the same tolerance.
+- **Blind plan test (G1-D14):** 40 vanilla and 40 generated plans of the same types and sizes, drawn by the same renderer, shuffled, unlabelled; the judge marks each as vanilla or generated. An Opus agent first, then marth. The match is reached when the judge is right on **48 or fewer of the 80**. Reason for the number: a judge who can tell them apart 3 times in 4 would score 48 or fewer with a chance of about 1 in 200, so passing means the true rate is very probably below that; a judge who is guessing (40 expected) passes 97 times in 100. (The earlier "7 in 10 of 40" passed a judge who was right 2 times in 3 half the time.) Plans the judge picks out are kept with the judge's stated reason; those reasons go into the tuning list.
+- **Then beat it:** the measures of the beat-it list (G1-D11) move to their better targets and the sweep is repeated.
+
+### G1.7 Previewer and public demo (every stage)
+
+| After | Local previewer (`_local/layout-examples/build.html`) | Public demo |
+|---|---|---|
+| G1.1 | "Vanilla" mode: walk an extracted site as coloured spaces with portals, entrances, main path and labels. This is how the extraction is judged. | no change |
+| G1.2 | Measure overlays (corridor share, chains, cores, sightlines, light along the main path) on vanilla and generated sites alike | no change |
+| G1.4 | Real kit meshes and materials | never |
+| G1.5 | The building with its exterior shell and doors, seen from outside and walked through; guidance overlays; purpose labels | Redeploy (`Living-Starfield-web/procgen/web/deploy.sh`): new generator, an outside view, **the real carved room shapes from the demo library** (G1.4 step 6) with procedural surfaces |
+| G1.6 | Side by side: a vanilla site and a generated one of the same type | Redeploy with the tuned rules |
+
+Acceptance at each row: a headless shot of the new view; for the demo, `deploy.sh` run, the page answers 200, its own check passes, and the publish check below passes.
+
+**Publish check, by content (new; today `deploy.sh` looks at file names only, and it ships `modules.lsm`).** `deploy.sh` ships `modules.demo.lsm` and refuses to run if `modules.lsm` or anything from `_local/` is in the publish folder. Before publishing, a checker reads every file to be published, the library included (decoded, every string table and blob), and fails on any of: a file with the magic bytes of a game format (`BTDX`, `Gamebryo`, `DDS `, `TES4`, `BSA`, a `.mesh` header, common image and audio formats other than the page's own listed files); any string that matches a game path or id (`meshes/`, `textures/`, `materials/`, `geometries/`, `.nif`, `.mat`, `.dds`, `.wem`, a 20-hex geometry name, an editor id of the kit grammar such as `IndInt...`, a vanilla cell or worldspace id); any form id table; any blob over a size limit that the library schema does not declare. The checker has its own test: a planted mesh, a planted editor id and a planted texture each make it fail.
+
+---
+
+## R3. Which vanilla sites, and how many
+
+| Tier | Sites | Use |
+|---|---|---|
+| **1. The types we generate** | All 62 seamless dungeon worlds (`DR`, `RL`, `SFBGS00DDR`, `SFFLDR`, `SFTERDR`) with the interiors behind their load doors (about 12), sorted into outpost, facility and complex by room count after extraction | Every measure; targets; carving; V9 signatures |
+| **2. Story locations** | About 35 `LC*` interiors and their 27 worlds (Kreet, U3-09, Slayton, Generdyne, Ryujin, Infinity, Nishina, The Lock, the Mantis lair, the Red Devil mines, the buried temple, NASA, the medical terrarium, the Shattered Space sites) | Complex and ultra targets; underground and cliff-entry interiors; exterior-to-interior pairing; V9 |
+| **3. Small sites** | About 70 `OE*` and `POI*` worlds with a building; about 30 cave interiors | Outpost targets; cave and mine bands for the maze-like types |
+| **Flow corpus** | Dungeon interiors of Fallout 3, New Vegas, Fallout 4 and Skyrim that have a walk model and a main path of 25 m or more (several hundred a game) | Flow measures F1 to F12 only, as ratios, never sizes |
+
+Not used: cities, settlements, ships and space stations (other building logic), test cells, Oblivion (path grids, no navmesh).
+
+Hand-truth sites (one per type): a small `OE` outpost, `DR015World` (seamless industrial facility), Kreet (lab behind a load door), Slayton Aerospace (complex, many storeys), `DR017UndergroundInterior` (underground), the Red Devil mines (mine and cave).
+
+---
+
+## R4. The site model
+
+One `site.json` per vanilla site, and the same structure computed from every generated layout, so one set of measure functions serves both. The measures run in Python on vanilla and in the core on generated layouts; the core's versions are tested against the Python ones on 200 generated layouts dumped to this format.
+
+- `spaces`: id, class, storey, cells (or a polygon for free-form), walkable area, clear height, purpose and confidence, zone, contents summary.
+- `portals`: the two spaces, cell face, opening class and clear width, door or open, lock and key, one-way, hidden, load pair.
+- `vertical`: kind, the storeys joined, plan position per storey, core id.
+- `shell`: per storey the outer faces; exterior doors with face, storey, sill height, ground height below, access kind; pads and yards.
+- `walk`: primary entrance, goal and how it was found, main path as a list of spaces and portals, each space's walk distance and branch depth.
+- `lights`, `signs`, `landmarks`: positions and the space each belongs to.
+- `regions`: each lattice with its rotation and offset, and a fit quality.
+
+---
+
+## R5. Measures: definitions, and what each becomes
+
+"Rule" is a validator bound (a failed attempt); "score" is a term among valid layouts; "stat" is checked over a sweep. Every bound comes from G1.3 unless it says "fixed".
+
+### Architecture
+
+| Id | Measure | Definition | Becomes |
+|---|---|---|---|
+| A1 | Corridor share | corridor floor area / indoor walkable floor area, stairs and lifts left out; per site and per storey | rule: the lower of vanilla's 90th percentile and the cap marth approves (G1.3, G1-D15); score toward the median |
+| A2 | Corridor chain | the most corridor spaces passed in a row without entering a room | rule (PROTO: 1, at most 3) |
+| A3 | Corridor-to-corridor joins | portals joining two corridors / all portals (corridors meeting through an open full-width face count as one corridor) | rule |
+| A4 | Parallel bundle | two corridor stretches on one storey running side by side within 2 cells for 8 m or more, unless the rooms between them open to both | rule, fixed: none in an ordered plan (G1-D2: the ruling wins; vanilla's cases are only reported) |
+| A5 | Spine | corridor networks per storey; share of a storey's rooms at most 2 doors from the storey's largest network | rule on the count; score on the share |
+| A6 | Room depth off the spine | the longest room-to-room chain that leaves the spine and does not return | rule at the 95th percentile |
+| A7 | Room-to-room joins | share of portals joining two rooms | score, inside vanilla's band |
+| A8 | Core stacking | share of stairs and lifts that stand within one cell in plan of a vertical link on the next storey; distinct core positions per site; lift within 2 cells of a stair | rule on the share and on cores per size |
+| A9 | What loops are made of | for each cycle of a minimal cycle basis: corridor share of its length; a "hallway ring" is a cycle at 75% or more | rule, fixed: no hallway ring outside the maze-like types; cycle count scored in vanilla's band, upward on the beat-it list |
+| A10 | Zoning | each zone's rooms connected among themselves (the spine allowed between); order of zones by mean walk depth against the program's order (rank correlation) | rule: contiguous zones; score: order |
+| A11 | Program | purposes present against the type's required set; distance between the site's purpose mix and the type's | rule: required rooms exist; score: mix |
+| A12 | Room sizes | area, aspect and height distributions by purpose | carving and module choice; score |
+| A13 | Doors per room | by purpose | rule at vanilla's maximum (replaces C12's 4 and 6) |
+| A14 | Dead ends | rooms with one door, by purpose | score; a dead end must have a dead-end purpose (storage, quarters, vault, wash) |
+| A15 | Massing | storeys; footprint area / bounding box; floor area ratio between storeys | massing catalogue; rule on bounds |
+| A16 | Height in use | share of rooms two storeys high or overlooked | score (recalibrates J5 and C7) |
+| A17 | Widths | corridor and portal width classes, on and off the main path | door catalogue; feeds F1 |
+
+### Flow
+
+Taken on the walk model, from the primary entrance to the goal. Measured on all five games as ratios; Starfield's own sizes where a length is needed.
+
+| Id | Measure | Definition | Becomes |
+|---|---|---|---|
+| F1 | The main path reads as main | at every space on the main path with 3 or more exits: clear width of the onward exit against the other exits; light arriving at the onward exit against the others (sum of intensity x falloff from lights within reach) | derived, not fixed: G1.2 measures how often the onward exit is the widest and the brightest, per game; the rule's form (never narrower, never darker, or a share of decision points) and its bound come from that in G1.3; score on the ratios |
+| F2 | Branches read as optional | depth of each branch off the main path in rooms; share that are dead ends; share entered through a narrower or darker portal than the path | rule: depth at most vanilla's 90th percentile (replaces C12's 2 rooms); C12's exemption stays: a branch that ends in a vault, key room or secret may be deeper; score |
+| F3 | Sight of what comes next | on entering each main-path space: is the onward portal, or a landmark at or beyond it, in line of sight; number of long views (16 m or more) into the goal room or the next large room before reaching it | rule at vanilla's 10th percentile; score (recalibrates C10, C6); sightlines are cast on the G1.0 wall meshes |
+| F4 | Landmark cadence | walk distance and rooms between landmarks along the main path (large unique props, two-storey rooms, a level change, a change of light mood) | rule (replaces C11's 40 m and 3 rooms) |
+| F5 | Signs | signs and arrow decals within 6 m of a decision point / decision points | dressing rule; score |
+| F6 | First read | exits visible from the entrance threshold | score |
+| F7 | Loop-back | a walk from the goal to any exterior door that is at most half the way in and uses a portal not on the way in; the kind of element that gives it (door barred from the deep side, lift, second exterior door, gate, drop to a lower storey) | **as vanilla does it (marth on D5):** G1.2 measures, per game and site type, how often the deep end routes back out and by which existing element; the generator's rate and its mix of elements follow Starfield's measured distribution (stat, G1.6). Rule, fixed: the element is a structure the layout already has from R6 steps 2 to 5; nothing is added to make one |
+| F8 | Door before key | locked doors whose key lies in the site: share met on the walk before the key | calibrates V8's 80% |
+| F9 | Where the boss is | boss walk distance / farthest reachable distance; boss storey as top, bottom, entry level or between; walk from boss to nearest exit | generator distribution; rule: depth fraction at least vanilla's 10th percentile; stat: storey distribution matches vanilla, and is never one value |
+| F10 | Detour | walk to the goal / straight distance | recalibrates C14's 2.5 |
+| F11 | Backtrack | share of the required walk (keys included) covered twice | score; rule at the 95th percentile |
+| F12 | Optional share | rooms and loot value off the main path | score |
+
+### Entrances
+
+| Id | Measure | Definition | Becomes |
+|---|---|---|---|
+| E1 | Count | exterior doors per site, by type and size | stat; the massing step draws from it |
+| E2 | Access | per exterior door: sill height above the ground under it, and what carries the walk to it | rule, fixed: R7 |
+| E3 | Placement | face of the shell against the approach side and the pad; distance between doors | massing catalogue; score |
+| E4 | Pairing | for load-door interiors: exterior load doors against interior entrances (count, one-to-one); angle between the door-to-door vectors outside and inside; storey order | rule, fixed, on count and pairing; score on congruence |
+| E5 | Fit | plan area of the interior at door level / shell footprint, for interiors behind load doors | reported (vanilla is expected to cheat); rule, fixed: R7 |
+
+---
+
+## R6. Generator changes (G1.5)
+
+New inputs: the site type's **program**, the size, the holder, the lot with its **terrain class**, the seed. New order:
+
+1. **Program.** Every room has a real purpose. Draw the room list by purpose from the type's program table and group it into zones with a depth order (for a UC outpost: entry and guard; mess and quarters; stores and armoury; command; for a mine: yard and shaft head; processing; crew; office and stores). Purpose is what a room is; the content classes of 4.5 are a layer on top of it (see "Purpose and encounter" below).
+2. **Massing and exterior doors.** Pick a footprint shape and storey count from the massing catalogue; fix which storey meets the ground; place the exterior doors on outer faces at reachable storeys (count from E1, the front door on the approach side). An upper door exists only together with the exterior stair, ramp or catwalk module that reaches it, placed in the same step and counted in the budget.
+3. **Skeleton.** Per storey one spine (straight, L or T; or a room-to-room enfilade where the type's data says so) starting at the lobby behind the front door. One core (stair, with the lift beside it) at a fixed plan position through every storey, on the spine; a second core at the far end for a facility or larger (this is J4, now with a place).
+4. **Rooms.** Packed along the spine on both sides in zone order, large rooms at spine ends or as halls the spine opens into; rooms open onto each other where the adjacency table says they do (A7's band). Corridor area is budgeted against A1 before any room is placed.
+5. **Loops by doors, not by corridors.** A loop is made by giving two placed neighbours that share a wall a door, or by the second core. The corridor routing of 4.2 is removed. J1's two routes and the cycle counts must come from these.
+6. **Mission.** The boss room is chosen by flow: among rooms that can hold the boss, weighted to match F9, on any storey. The critical path is the shortest walk to it. Gates go on zone boundaries (the security door a building would have there), keys by the rules of 4.1 step 6; secrets and traps as ruled. V4 and V8 are unchanged.
+7. **Loop-back: selected, never built.** This step may not place, move or add any module, cell, socket or portal. It only looks at what steps 2 to 5 already built (a second exterior door in the deep zone, the lift of the core, a door or gate that already joins the boss wing to a room near the entrance, a drop) and, if one of them shortens the way out as F7 defines, sets that portal's state (barred from the deep side, call-only, locked) so that it opens from the boss end. If the building has none, the site has none. How often sites should have one, and through which kinds of element, is whatever G1.2 measures in vanilla Starfield (marth on D5); the generator reaches that rate only through the ordinary choices of steps 2 to 5 (their catalogues come from the same vanilla sites), and the sweep reports the rate and the mix against vanilla's. The test in G1.5's acceptance proves the step leaves the structure unchanged.
+8. **Guidance.** Wider opening classes and brighter light states along the main path, narrower and dimmer on branches (F1, F2); landmarks at decision points (F4); signs (F5); the sight check of F3 with one re-dress or door move before the attempt fails.
+9. **Validation and scoring.** V1 to V9, the A, F and E rules, the concept pass with its recalibrated thresholds.
+
+**Purpose and encounter (marth: rooms have real purposes; combat is a layer; "arena" is retired).** A room is never an "arena". It has a purpose from the program (mess, quarters, stores, command, processing hall) and a measured **encounter capacity** s, m or l: how large a fight its floor area, cover and entries can hold. The content classes of 4.5 (empty, combat, trap, special) are laid over the purposed rooms afterwards; a combat room is a mess hall or a loading bay with defenders in it, sized to its capacity. The shares of 4.5 are unchanged and apply to these encounters. Everywhere the older text said arena it now says a room of capacity m or l, or a combat encounter room (edited in place: 3.2 tags, 4.1 node kinds, J5, growth steps 1 and 2, S1 to S5, 4.5, 4.9's room labels, 6.2). The core's `arena` roles and the grey-box `gb_arena_*` fixtures are renamed in G1.5.
+
+**Maze-like types.** A recipe has a plan style: `ordered` (the default, all of the above) or `warren`. A warren relaxes A1 to A6 and A9 to bands measured on vanilla caves and mines and keeps every F and E rule. There is no quota: a site is a warren only when a reason's conditions hold, written like the reasons of 12.9 (first table: `old_mine`: a mine type on a body with mining history, condition abandoned or damaged at creation; `smuggler_warren`: outlaw holder, buried or cave terrain; `ruin`: condition damaged, age above a threshold; `lab_annex`: only as the far part of a load edge with reason `black_site`). Each reason has its own chance once its conditions hold, and the reason is stored in the site record. With the first values this gives roughly 1 site in 8; that is an outcome to tune, not a target (G1-D4).
+
+**What changes in the J rules.** J1 and J3 to J7 stay **hard** for facility and complex (section 11, D13); only their numbers are recalibrated from G1.2, and a recalibrated number is never looser than what vanilla's 10th percentile for the size shows. J2 alone changes: it becomes "as many entrances as the exterior shows", the count following vanilla's measured distribution (G1-D3).
+
+**What changes in the stored layout.** The layout bytes gain a `shell` block (footprint per storey, exterior doors with access kind, terrain class) and, for sites with a load edge, a `pairs` table. The record sizes of 5.3 and 13.2 grow by tens of bytes. Rulesets are versioned as planned; this is ruleset 2 and no released ruleset 1 exists.
+
+**What it does to the other rulings.** V9 is unchanged and gets real vanilla signatures from G1.1. Rung 2 of the fallback ladder (vanilla-seeded) becomes real for the same reason. Lite certifies seeds under ruleset 2 with the new rules; nothing else changes there. Tighter architecture shrinks the space of layouts, so each recipe's V9 pair rate is measured as soon as the first building-first recipe runs; the levers are the massing catalogue, program variants and room order.
+
+---
+
+## R7. Exterior and interior as one thing
+
+**One shell, one door list.** A layout holds a single list of exterior doors. The outside and the inside are both built from it; neither can add to it.
+
+- **Seamless sites.** The interior modules are the building. The shell is computed from them (outer faces of occupied cells) and skinned with the kit's exterior pieces (G1.4 step 4). An exterior door is an `ext` socket on an outer face. Rules, all fixed:
+  - E-R1 the `ext` sockets left open are exactly the door list; every other outer socket is capped (extends V2).
+  - E-R2 every door is reachable on foot from the lot's ground: its sill is within a step (0.43 m, finding 5 of section 0) of the ground storey's outside level, or an exterior access module joins the ground to it, checked on a walk graph of the outside (ground, access modules, pads).
+  - E-R3 the shell block equals the shell recomputed from the placed modules.
+  - E-R4 no walkable floor sticks out of the shell except as a module declared exterior (balcony, catwalk, pad).
+- **Sites with a load edge** (lift annex, ultra, cliff and underground interiors). The surface part obeys the rules above. The interior takes the surface part's load doors as its input: one lobby per door, the lobbies arranged as the doors are (same order, same relative bearing within a quarter turn, same storey order), each arriving with the heading it was entered with. Rules, fixed: E-R5 doors and lobbies pair one-to-one; E-R6 the interior has no other way in or out. **This supersedes L5 of 12.7 and the ultra's "one more, exit-only" of 12.8 (both edited in place):** an annex or ultra has a second way out only if the surface part has a second real exterior door or lift head for it, placed in the massing step and visible outside; otherwise it has the one load edge, which is two-way (L1), so nobody is trapped. L4's one-way load edge is allowed only when such a paired second door exists beyond it; E-R7 the part of the interior at door level fits the surface shell's footprint with a tolerance from G1.3, unless the interior is declared below ground or inside rock by its reason (12.9), where the plan is free.
+- **Terrain.** G1 generates for two terrain classes that need no reading of the live terrain: `flat` (a lot pad, as vanilla's site worlds have; the extractor measures how vanilla seats buildings on foundations) and `buried` (the entrance module leads down). `cliff` and `ledge` entrances need the lot's real heights and wait for PB and the lot work of 7.2; their recipes are written but not released (G1-D6).
+
+---
+
+## R8. Risks
+
+| # | Risk | What is done about it |
+|---|---|---|
+| 1 | The segmentation is wrong on open-plan, catwalk and cave sites (the prototype resolved 40% of doorways) | Cell faces instead of triangle tests; two methods that share no input; truth written from raw pieces by someone who has not seen the output; flagged sites kept out of the targets |
+| 2 | Purpose labels are noisy | Confidence per label; a corrections file; program tables only from confident rooms; marth looks at the tables |
+| 3 | Vanilla breaks a ruling (interiors bigger than their shell, doors without access, hallway rings) | The ruling wins; the report names every case (G1-D2) |
+| 4 | Few sites per type (a UC outpost has few vanilla examples) | Types pooled by kit and size for the bands; the program for a faction's type comes from its story locations and from marth's list where data is thin, marked as such |
+| 5 | Vanilla regions are too irregular to carve cleanly | Fit quality per region; dropped modules counted; shell synthesis (M2) pulled forward for the gaps |
+| 6 | The material database is costly to read | Two-day limit, then the name table for the materials in use |
+| 7 | Building-first is a rewrite of the graph and placement code (about 1,100 lines); validity and time can fall back | The validators, their tests and the mutation list stay; sweeps after every step; the failure report per rule drives tuning |
+| 8 | Tight rules leave too few different layouts for V9, small sites first | Pair rate measured at the first recipe; massing and program variants as levers; declared in the capacity terms of 4.9 |
+| 9 | The other games' numbers do not carry over | Ratios only, compared per game before pooling; Starfield's own numbers set every length |
+| 10 | A loop-back is often not available without making one | Accepted; the rate follows what vanilla is measured to do (G1-D5), as a sweep statistic, never a per-site rule; step 7 only selects |
+| 11 | Vanilla layouts or meshes reach the public page | A separate demo library of shapes only, and a publish check that reads content, with planted-leak tests (G1.4 step 6, G1.7); vanilla mode and real meshes exist only in the local previewer |
+| 12 | The stage is long before marth sees a generated building again | G1.1's vanilla mode and G1.2's report are early stops; the demo keeps the current generator until G1.5 |
+
+---
+
+## R9. Settled now, and what waits
+
+| Question | Status |
+|---|---|
+| Can a vanilla site be read as cells and faces | Yes (R1.1), per region |
+| Where doorways are | Plug pieces, 2 m along the piece's -x (R1.1); doors and navmesh links are not enough (R1.2, R1.3) |
+| Is there navmesh for every candidate | Yes (R1.4) |
+| How many sites | R1.8, R3 |
+| Is vanilla corridor-poor | Yes in direction (R1.6); the numbers wait for G1.1; the corridor cap is marth's to approve (G1.3) |
+| Entrance counts | Load-door dungeons: two doors lead in Starfield (R1.9); seamless sites wait for G1.1 |
+| Can kit meshes be read | Positions and indices yes (R1.7); node transforms, texture coordinates and materials wait for G1.4 |
+| Do flow corpora exist for the other games | Navmesh, references and site grouping yes (R1.8). The existing walk model is not reusable for flow (R1.10): the directed, lock-aware walk, room segmentation, light and loop-back are G1.1 steps 10 and 11 |
+| Purpose programs per site type | G1.2 |
+| Whether vanilla stacks its cores, how its loops are built, where its bosses stand | G1.2 |
+| How often vanilla's interiors fit their exteriors | G1.2 (E4, E5) |
+| How many clean modules vanilla yields per kit | G1.4 step 3 |
+| Whether the tightened space still clears V9 | G1.5, first recipe |
+| Cliff and ledge entrances | PB and 7.2 |
+
+---
+
+## R10. Decisions for marth
+
+**Decided 2026-12-22:** marth accepted D1 to D14 as recommended, with D5 changed (the loop-back follows how vanilla does it) and D9 changed (the demo uses the real room shapes, no real assets). The table records them. Effort is for the chosen option against the alternative. **Open: G1-D15.**
+
+| # | Decision | Options (effort; what it buys) | Decided |
+|---|---|---|---|
+| G1-D1 | Corpus | Tier 1 only (62 worlds; low; thin for outposts and megas). **Tiers 1 to 3 (about 200 Starfield sites) plus the flow corpus of four other games (medium: mostly machine time and outlier review; the flow walk for other games is the costly part).** | Tiers 1 to 3 plus the flow corpus |
+| G1-D2 | When vanilla breaks one of your rulings | Follow vanilla there (none). **The ruling wins; the report lists the cases (low).** | The ruling wins |
+| G1-D3 | Entrance count, against J2's "2 or more, 3 or more" | Keep J2 (medium: every extra door needs outside access). **Count follows vanilla's measured distribution by type (low); second routes come from loops inside.** Evidence so far: R1.9. | Follow vanilla's distribution |
+| G1-D4 | Maze-like sites | None (none). **Only the four lore types, each by a reason with conditions as in 12.9, no quota (medium: one reason table, one recipe style, bands from caves and mines).** | Reason conditions; the share is an outcome |
+| G1-D5 | Loop-back from the deep end | Force one per site (high; conjures or discards layouts). Fixed target rate with a massing bias (medium). **As vanilla does it: G1.2 measures how often and through which existing architecture; the generator follows that distribution and never adds an element (low once measured).** | As vanilla does it (marth) |
+| G1-D6 | Terrain classes in G1 | **Flat and buried now (low); cliff and ledge after the in-game lot reading (medium, later).** Wait for all (delays G1.5). | Flat and buried now |
+| G1-D7 | First kit and programs | **Industrial unless the carving count says otherwise, two programs: a mining or processing outpost and a garrison outpost (medium: two program tables, one kit's modules).** One program (low; less to compare). | Industrial, two programs, confirmed by the count |
+| G1-D8 | Where extracted vanilla data and carved sources live | **Raw site files and carved module sources in `_local/` only; the repository gets the report, `targets.toml`, the tools and the demo library (low).** Commit sources too (none; puts vanilla layouts and form lists in a public repository). | Local only |
+| G1-D9 | Geometry on the public demo | Invented grey-box (none). **The real carved room shapes as abstract geometry (cells, sizes, sockets, openings, storeys, simple wall outlines) with procedural surfaces; no mesh, texture, material, sound, game text, form id or asset path; a content-based publish check (medium: demo library export and the checker).** | Real shapes, procedural surfaces (marth) |
+| G1-D10 | Program tables | Used as derived (none). **marth looks at the tables before they are frozen (10 minutes of his time).** | marth looks first |
+| G1-D11 | The beat-it list | **Loops through rooms, door before key, landmark cadence, no repeated rooms, core stacking; corridor share stays at vanilla's or the approved cap (medium: one more tuning round per measure).** Loop-back is off this list: it follows vanilla (D5). | As listed, confirmed after G1.2 |
+| G1-D12 | The old in-game probe stage "G1" | **Renamed PB, unchanged, still needing marth's go to launch (none).** | Renamed |
+| G1-D13 | Boss placement | Top storey (none). **By flow depth on any storey, distribution matched to vanilla (low).** | By flow |
+| G1-D14 | Blind plan test as the "matches vanilla" gate | **Yes: 40 and 40 plans, pass at 48 or fewer right of 80, an Opus agent first, then marth (low; about 30 minutes of his time per round).** Numbers only (none). | Yes |
+| **G1-D15 (open)** | Corridor share cap for ordered plans (G1.3) | A raw vanilla percentile (none; the prototype's would pass G0's rejected layouts). **An approved cap, the lower of it and vanilla's 90th percentile: 12% proposed now, restated when G1.2 has real numbers, with caps for chain length and corridor-to-corridor joins proposed there (none).** | Recommendation: 12% until the report |
+
+---
+
+*Below: the plan as it stood before the G1 revision (2026-12-22, revised twice). It holds wherever the revision above does not say otherwise.*
+
 Planner pass, 2026-12-22, revised twice the same day after two Opus reviews, marth's summary of the Wayward Realms generator and his rulings on traps, keys and the largest size. Plan only, no code. Game: Starfield.exe 1.16.244.0 and the plugins of the test load order, read on disk. Nothing here was seen running. A fresh agent codes from this; another reviews it.
 
 **Decision this plan serves (marth, 2026-12-22):** a real generator that places the pieces as the site spawns, with a viewer and procedural verification (pieces placed properly, traversable by the player and the AI), so that once the rules are right the number of layouts is unlimited with very little preloaded data. The method is the one The Wayward Realms uses for dungeons (hand-made pieces assembled by rules); the look stays Starfield's own. Quality bar: one of the most important parts of the mod, ideally better than vanilla. No option is dropped for effort; options are listed with effort and what they buy, and marth decides (section 11).
@@ -165,7 +519,7 @@ A module is a hand-checked piece of site: a room, a corridor, a stair core, a ca
 | `sight` | Longest straight open line inside the module and through each pair of opposite sockets, in decimetres. Computed. |
 | `content` | Which content classes the room can take (4.5): empty, combat, trap (and which trap types fit its shape), special (and which kinds). |
 | `clear` | Narrowest passage on each internal link, in centimetres, so routes can be checked per actor size (6.2). Computed. |
-| `tags` | Archetype, kit (industrial, science, concrete, utility, commercial, cave, yard), role (entrance, hub, arena-s/m/l, corridor, stair, lift, utility, story, secret, vault, boss, overlook, yard), size class, weight, min and max per site. |
+| `tags` | Archetype, kit (industrial, science, concrete, utility, commercial, cave, yard), role (entrance, hub, corridor, stair, lift, utility, story, secret, vault, boss, overlook, yard), purpose (the room's real use, from the program of the G1 revision), encounter capacity (s, m, l: how large a fight its size, cover and entries can hold), size class, weight, min and max per site. |
 | `budget` | Resolved reference count, lights, actors at full strength, navmesh triangles. Computed. |
 
 ### 3.3 Where modules come from
@@ -178,7 +532,7 @@ No room-sized module exists to take (finding 4, section 1), so there are three w
 | **M2. Shell synthesis** | The tool builds the shell from kit pieces by rule (floor, ceiling, wall, corner, plug per lattice face; the kits are regular enough, findings 1 and 2), then dresses it from clutter pack-ins and leveled pack-ins. | Clean kit work; dressing quality depends on our rules. Needs the most review. | High once, then near zero per module. | Medium: bland rooms if the dressing rules are weak. |
 | **M3. Hand authoring** | Rooms built by hand in the Creation Kit or a Blender-style tool, exported to the module format. | Best possible per room. | High per module; the Creation Kit is not installed and is unproven under Proton. | Medium. |
 
-Recommended: **M1 for the prototype and the first archetype**, M2 from the scale-out stage for shapes vanilla lacks (large arenas, overlooks, stair cores), M3 only for centrepieces. Carved modules reference vanilla base forms only, as POI Variations' edited site copies do; no vanilla asset is copied into the repo (the module source lists form ids and transforms).
+Recommended: **M1 for the prototype and the first archetype**, M2 from the scale-out stage for shapes vanilla lacks (large halls, overlooks, stair cores), M3 only for centrepieces. Carved modules reference vanilla base forms only, as POI Variations' edited site copies do; no vanilla asset is copied into the repo (the module source lists form ids and transforms).
 
 Kit change exposure (P12): a module names kit base forms by id. If a game update or a mod changes a piece's mesh or collision, every module using it changes. The DLL checks a hash of each used base form's `OBND` and model path at data load and logs one line per mismatch; affected modules fall out of the pick list for new sites.
 
@@ -226,10 +580,10 @@ Size classes (theirs: layers, standard, mega; ultra is marth's addition). Combat
 | Complex with a **lift annex** (12.7) | the same, plus levels reached by a load lift | Slayton-sized annex behind the lift | seamless part as above, annex 12 to 30 more | annex 6 to 15 more | annex 2 to 5 | annex: the lift plus one exit | annex 1 to 3 | - | 3 over both parts |
 | **Ultra** (behind a load door, 12.8) | underground facility, facility entered through a cliff face | Nishina lower part: 70 groups; Vigilance: 62; Legacy: 37; The Lock: 40 | 60 to 90 | 30 to 45 | 4 to 10 | 2 load doors (one may be exit-only) | 6 or more | 5 or more, on at least 3 shafts | 3 to 4 |
 
-- "Enemy group" is what can be counted in vanilla data: placed actors within 9 m in plan and 2.5 m in height of each other. A large arena holds two or three groups, so a combat room is taken as 1.5 groups until rooms are measured properly (R14).
+- "Enemy group" is what can be counted in vanilla data: placed actors within 9 m in plan and 2.5 m in height of each other. A large room holds two or three groups, so a combat room is taken as 1.5 groups until rooms are measured properly (R14).
 - The room minimums were raised after review so that the lower end of every class meets its yardstick (outpost 5, facility 9, complex 19 combat rooms). "Combat + trap" is the same for every holder; how much of it is traps depends on the holder (4.5).
 
-- Node kinds: `entrance`, `hub`, `arena` (s, m, l), `corridor`, `stair`, `lift`, `utility`, `story`, `secret`, `vault`, `boss`, `overlook`, `backdoor`, `yard`.
+- Node kinds (G1 revision: `arena` is retired; a room has a purpose and an encounter capacity s, m or l, and combat is a content layer, 4.5): `entrance`, `hub`, `room`, `corridor`, `stair`, `lift`, `utility`, `story`, `secret`, `vault`, `boss`, `overlook`, `backdoor`, `yard`.
 - Edge kinds: `open`, `door`, `gate` (a door locked to one key colour), `oneway` (drop, or a door barred from the far side), `hidden` (secret entrance), `vertical`, `load` (a lift or door with a load screen: between a mega and its annex, or between an ultra's surface part and its interior; rules in 12.7).
 
 **Jaquaysing targets (hard rules for facility and complex, reported for outposts):**
@@ -237,13 +591,13 @@ Size classes (theirs: layers, standard, mega; ultra is marth's addition). Combat
 - J2 **Several entrances:** counts as in the table, on different faces or levels (front door, roof hatch, loading dock, cave breach, maintenance tunnel).
 - J3 **Loops:** cycle counts as in the table; at least one cycle crosses a level change (it uses two different vertical links).
 - J4 **No single vertical choke:** from every level two different links lead on (stair and lift, stair and ladder shaft, stair and drop with a walk-back), except the top and bottom levels.
-- J5 **Height in use:** at least one overlook into an arena per two levels, and one place where a route passes above or below another.
+- J5 **Height in use:** at least one overlook into a room of encounter capacity m or l per two levels, and one place where a route passes above or below another.
 - J6 **Level skipping:** on a complex, one link joins levels that are not neighbours (a lift, a shaft, a collapsed floor).
 - J7 **Uneven levels:** half-storey steps (2 m) inside a level at least once on facility and complex, so a "floor" is not a flat plane.
 
 Growth, in order:
-1. **Critical path:** `entrance` to `boss`, length from the size class, with at least one `arena` before the boss and a `hub` in the first third.
-2. **Second route and cycles** (J1, J3), each from a named pattern: *flank* (another way into an arena from a different side), *shortcut* (a door barred from the boss side that opens back to the hub), *overlook* (a balcony route that sees an arena before entering it), *service* (a maintenance corridor that bypasses a guarded door), *vertical loop* (up one shaft, down another). Every `arena-m` or larger gets at least 2 entries on different faces.
+1. **Critical path:** `entrance` to `boss`, length from the size class, with at least one combat encounter in a room of capacity m or l before the boss and a `hub` in the first third.
+2. **Second route and cycles** (J1, J3), each from a named pattern: *flank* (another way into a large encounter room from a different side), *shortcut* (a door barred from the boss side that opens back to the hub), *overlook* (a balcony route that sees such a room before entering it), *service* (a maintenance corridor that bypasses a guarded door), *vertical loop* (up one shaft, down another). Every room of encounter capacity m or larger gets at least 2 entries on different faces.
 3. **Vertical links** (J4 to J7): stair cores that run through several levels, lifts, ladder shafts, drops.
 4. **Further entrances** (J2) and the `backdoor`.
 5. **Dead ends with purpose:** `secret`, `vault`, `utility`/`story` rooms, scaled by size: secrets 0 to 1 (outpost), 1 to 2 (facility), 2 to 3 (complex), 3 to 5 (ultra); vault 0 to 1 (2 in an ultra). Secrets, the vault and every key room that is not a combat room all count as special rooms, and together they may not exceed the site's special share (17%, 4.5) minus one, so that at least one special is an ordinary one (medbay, armoury, terminal room). No dead end without a reward, a story beat or a tactical use.
@@ -289,15 +643,15 @@ Cheap, exact checks on integers (V7 and V8 were added later; the numbers are lab
 ### 4.4 Scoring (among valid layouts)
 
 Each attempt that passes validation gets a score; the generator makes up to K valid attempts (K = 4 in the game, more in the tools) and keeps the best. Terms, each 0 to 1 with a weight in the recipe:
-- S1 pacing: arena sizes rise along the critical path; a quiet room (story, utility) sits before the boss.
-- S2 sightlines: no straight open line over 28 m without a cover point or a turn (sum of module `sight` values through aligned open sockets); arenas have 6 to 14 m of engagement depth.
-- S3 cover: cover points per arena within the recipe's band; at least one piece of cover within 6 m of every arena entry.
-- S4 routes: share of arenas with 2 or more entries; at least one cycle of 40 to 120 m walking length.
-- S5 verticality beyond the J minimums: share of arenas seen from an overlook, number of places where routes cross above each other, height range used.
+- S1 pacing: encounter sizes rise along the critical path; a quiet room (story, utility) sits before the boss.
+- S2 sightlines: no straight open line over 28 m without a cover point or a turn (sum of module `sight` values through aligned open sockets); rooms that hold a combat encounter have 6 to 14 m of engagement depth.
+- S3 cover: cover points per combat encounter room within the recipe's band; at least one piece of cover within 6 m of every entry of such a room.
+- S4 routes: share of combat encounter rooms with 2 or more entries; at least one cycle of 40 to 120 m walking length.
+- S5 verticality beyond the J minimums: share of combat encounter rooms seen from an overlook, number of places where routes cross above each other, height range used.
 - S6 variety: no module used more than twice; no two adjacent modules of the same id; kit accents change at a hub, not in mid-corridor.
 - S7 secrets: each secret is off the critical path by no more than 2 rooms (findable), its hint slot is in a room the critical path crosses.
 - S9 to S11 diversity, interest and readability above their floor values (4.8).
-- S8 outside read: the footprint's outline and height differ from the last M sites of the same archetype in the campaign (compared by a coarse hash of the silhouette), and one exterior feature tells one true thing about the inside (a comms mast when there is a server room, exhaust stacks over a reactor arena, a collapsed wing where a route is blocked).
+- S8 outside read: the footprint's outline and height differ from the last M sites of the same archetype in the campaign (compared by a coarse hash of the silhouette), and one exterior feature tells one true thing about the inside (a comms mast when there is a server room, exhaust stacks over a reactor hall, a collapsed wing where a route is blocked).
 
 The numbers (28 m, 6 to 14 m, 40 to 120 m) are starting values. G0 measures the same terms on carved vanilla sites first, so each threshold is set against what vanilla actually does and then tightened where section 3 of the research found vanilla weak.
 
@@ -308,7 +662,7 @@ Rooms only; corridors and stairs are not counted. The classes are the Wayward Re
 | Class | Starfield equivalents |
 |---|---|
 | Empty | Quarters, mess, storage, plant room, washroom, an abandoned office. No enemies and no trap at the start. Not blank: these rooms carry dressing, small loot, traces of a story set, and room for a fight to spill into. They are the pacing. |
-| Combat | Guard post, barracks in use, arena, patrol node, sniper nest, robot bay, creature nest. The boss room is one of these. |
+| Combat | Guard post, barracks in use, a hall or bay held in strength, patrol node, sniper nest, robot bay, creature nest. The boss room is one of these. |
 | Trap | A room or approach the holders have rigged (types below). |
 | Special | Medbay, armoury or stash, server or terminal room (lore, turret and door control), workshop with benches, power control (changes light zones), brig with a prisoner, a shrine for the factions that have one, a lab specimen, a story scene, an oddity. The vault, each key room that is not a combat room, and each secret room count here. |
 
@@ -336,7 +690,7 @@ Rooms only; corridors and stairs are not counted. The classes are the Wayward Re
 - The table is data (`data/factions.toml`), one row per faction. A faction missing from it gets the "everyone else" row.
 - With 5% and 10%, small sites often have no trap at all: the count per site is drawn so that the long-run share matches the table, never rounded up per site.
 - **Traps belong to the holder, not to the building.** The structure and the room list never change when a site changes hands (5.3). What is re-rolled is the class of the rooms that can be either: `trap_rooms = f(layout, holder, change count)`, chosen among rooms whose module allows both combat and trap. When pirates take a UC site, some combat rooms become trap rooms with the pirates' dressing layer; when the UC takes it back, every trap is removed and those rooms are manned again. The re-roll is deterministic from the stored layout, the holder and the number of ownership changes, and its result is stored with the site state.
-- Assignment by position: combat rooms rise in strength toward the boss, an empty room before each large arena, specials on dead ends and off the critical path, traps on approaches, shortcuts and the way to a stash, never in the entrance room and never where the holders' only patrol route runs.
+- Assignment by position: combat rooms rise in strength toward the boss, an empty room before each large encounter, specials on dead ends and off the critical path, traps on approaches, shortcuts and the way to a stash, never in the entrance room and never where the holders' only patrol route runs.
 - A room's module must allow the class (`content` field).
 - The war simulation's force level scales how strongly combat rooms are manned, down to a skeleton guard; it does not change the classes.
 
@@ -376,7 +730,7 @@ Rules for traps (all checked, 6.5):
 - **Keys:** each colour's card goes to the `key` slot of its key room, or onto a named guard there; gates get the colour's light strip and sign (4.1 step 6).
 - **Zones (facility and complex):** rooms are grouped into zones by level and wing. Only the zones near the player are manned at full process; the rest are spawned or woken as the player approaches (12.2, AI).
 - **Faction dressing:** the owner's layer is switched on per module; when the war changes the owner, only the layer changes, never the layout. Spacers get the plain or dirty state; other factions their own layer.
-- **Lighting:** each module carries its own hand-set lights (vanilla dungeons: 142 lights, median). The site pass then sets states per zone: powered, emergency, dark. A recipe rule keeps contrast (no three dark modules in a row on the critical path; the boss arena is lit from the overlook side). A power switch can be a story or secret element.
+- **Lighting:** each module carries its own hand-set lights (vanilla dungeons: 142 lights, median). The site pass then sets states per zone: powered, emergency, dark. A recipe rule keeps contrast (no three dark modules in a row on the critical path; the boss room is lit from the overlook side). A power switch can be a story or secret element.
 - **Outside:** yard modules (landing pad, fuel store, mast, wall, camp, wreck) are placed on the lot around the building footprint by the same socket logic with `ext` sockets, plus free scatter in marked zones. Vanilla exterior pack-ins fit this as they are (section 1.3).
 
 ### 4.7 Caves, mines, ruins
@@ -392,7 +746,7 @@ Rules for traps (all checked, 6.5):
 
 A quality stage between validation and acceptance. V1 to V9 say a layout works; this stage says it is worth visiting. It has two halves that use the same core output: **metrics in the core** (integers, deterministic, run in the game and in the tools) and **concept views in the tools** (pictures for marth, and optionally for an image model; never part of acceptance in the game).
 
-Each room gets a descriptor computed from the layout: footprint shape class (cell mask, rotation removed), area bucket, height bucket, level changes inside, door count, dressing set, light mood (zone state, colour bucket, brightness bucket from the light slots), story set, cover pattern hash, focal object. A "major room" is an arena, hub, boss, vault, key or special room.
+Each room gets a descriptor computed from the layout: footprint shape class (cell mask, rotation removed), area bucket, height bucket, level changes inside, door count, dressing set, light mood (zone state, colour bucket, brightness bucket from the light slots), story set, cover pattern hash, focal object. A "major room" is a room of encounter capacity m or l, a hub, boss, vault, key or special room.
 
 | Group | Metric | Threshold (first values; tuned as described below) |
 |---|---|---|
@@ -437,7 +791,7 @@ marth, on the fallback ladder: "That failure ladder would result in a layout too
 
 **The distance `SD(A, B)`, 0 to 100%,** computed in the core with integers only (per-mille arithmetic, no floats), from two halves of 50 points each:
 
-- **Graph half `g`.** Each room (corridors left out) gets a label: its kind group (entrance, hub, arena, vertical link, other), its number of connections (1, 2, 3, 4 or more), its level counted from the **lowest level of the layout** (not from the primary entrance: picking another entrance must not change the labels), and the declared size class of its module (known before placement). The labels are refined twice by hashing each room's label with the sorted labels of its neighbours (a Weisfeiler-Lehman refinement). A layout's graph signature is the sorted multiset of the labels of **all three rounds** (round 0: the room itself; round 1: with its neighbours; round 2: two steps out), so two layouts that share their rooms but wire them differently are partly alike, not wholly different. `g1` = 1 - (size of the multiset intersection) / (size of the larger multiset). `g2` = edit distance between the two critical-path profiles (one symbol per room on the path from primary entrance to boss: kind group and level step), divided by the longer length. `g` = 60% `g1` + 40% `g2`. A true graph edit distance is not used: it is too costly to compute exactly, and an approximation that is exact about its own definition is better than an exact notion computed approximately.
+- **Graph half `g`.** Each room (corridors left out) gets a label: its kind group (entrance, hub, large room: encounter capacity m or l, vertical link, other), its number of connections (1, 2, 3, 4 or more), its level counted from the **lowest level of the layout** (not from the primary entrance: picking another entrance must not change the labels), and the declared size class of its module (known before placement). The labels are refined twice by hashing each room's label with the sorted labels of its neighbours (a Weisfeiler-Lehman refinement). A layout's graph signature is the sorted multiset of the labels of **all three rounds** (round 0: the room itself; round 1: with its neighbours; round 2: two steps out), so two layouts that share their rooms but wire them differently are partly alike, not wholly different. `g1` = 1 - (size of the multiset intersection) / (size of the larger multiset). `g2` = edit distance between the two critical-path profiles (one symbol per room on the path from primary entrance to boss: kind group and level step), divided by the longer length. `g` = 60% `g1` + 40% `g2`. A true graph edit distance is not used: it is too costly to compute exactly, and an approximation that is exact about its own definition is better than an exact notion computed approximately.
 - **Footprint half `f`.** Each layout is the set of lattice cells its modules occupy (x, y, level). B is laid over A in every one of: 8 symmetries (4 rotations, each mirrored or not) x 2 level alignments (lowest levels together, highest levels together) x 25 shifts (the two sets' cell centroids brought together, computed in doubled coordinates so that a half-cell offset is not lost to rounding, then shifted by -2 to +2 cells in x and in y): 400 overlaps of two bit grids. Overlap = cells in both / cells in either. `f` = 1 - the largest overlap found. No alignment depends on which entrance is the primary one, so a copy that is grown on one side or given another front door is still found.
 - **Arithmetic.** `g` and `f` are per-mille integers. Similarities are rounded up and distances are 1000 minus the similarity, so a distance is never overstated. **The rule: `g + f` is 1000 or more (that is `SD` of 50% or more), and `g` and `f` are each 250 or more** (so an identical graph laid out differently, or the same floor plan with re-wired doors, does not pass on one half alone). The comparisons are done on the integers as written; no division happens after the per-mille step.
 
@@ -671,9 +1025,9 @@ Principle: **heavy checks certify modules and joints once; cheap checks certify 
 | Navmesh (stand-in for D) | Recast build with the game's settings (finding 5), including the small-area trimming (regions under the terrain area minimum that touch no socket are dropped, as the game would), over the module's collision. Every declared walkable region has navmesh; every seed marker lies on it; every socket has a navmesh edge reaching the threshold; all sockets and slots in one `links` group are connected on the navmesh. |
 | Navmesh (C) | The module's own `NAVM`: same connectivity as above; open edges at each socket are tested against the game's portal limits as a set (finding 5): plan distance 0.457 m, step height 0.457 m, edge distance 0.25 m, vertical distance 0.25 m, edge length difference 3.657 m, edge direction cosine 0.707 or more; and, in case the builder path uses the stitcher instead (R10), against its tighter values (0.114 m portal distance, 0.25 m in plan). A joint must pass the tighter of the two until R10 and P4 say which applies. |
 | Player walk | A capsule sweep (radius and height from R4/P17; until then 0.4 m x 1.9 m as a conservative guess, INFERRED) along the navmesh paths between sockets: no step over 0.4 m, no slope over 45 degrees, no pinch narrower than the capsule + 0.1 m. Walk-only: the critical path never needs a jump or a boost pack. |
-| Actor sizes | The 0.2 m erosion fits a human. For each actor class the site may hold (human, large robot, mech, large creature; radii from R4/P17), every route that class is assigned to (its spawn slot to its patrol or to the nearest arena) has `clear` at least the class diameter + 0.1 m. A recipe that spawns a large class in a module whose links are too narrow fails. |
+| Actor sizes | The 0.2 m erosion fits a human. For each actor class the site may hold (human, large robot, mech, large creature; radii from R4/P17), every route that class is assigned to (its spawn slot to its patrol or to the nearest large encounter room) has `clear` at least the class diameter + 0.1 m. A recipe that spawns a large class in a module whose links are too narrow fails. |
 | Trap slots | Each trap set fits its slots (device not in solid, trigger on the walkable floor); the tell slot is in line of sight from each entry socket at 4 m or more before the trigger; a way past exists inside the module or the module is flagged "needs a second route". |
-| Slots | Each slot on navmesh (spawn, patrol), within reach of a standing player (loot), inside the module and not in solid. Sniper and overlook slots have a clear line to at least one arena floor cell. |
+| Slots | Each slot on navmesh (spawn, patrol), within reach of a standing player (loot), inside the module and not in solid. Sniper and overlook slots have a clear line to at least one floor cell of a large encounter room. |
 | Cover | Each cover point has solid of the stated height on its facing side. |
 | Links | The `links` table is written by this step from the navmesh, with lengths. A hand-edited table is rejected. |
 
@@ -736,7 +1090,7 @@ The game runs the same core, so it meets the same rare failures. marth suggested
 No broken or half-built site is ever placed. One line per site that leaves rung 1: `procgen.fallback site=<id> recipe=<n> rung=<2|3|4> tmpl=<ids|-> cert=<id|-> attempts=<n> lastRule=<V#|C#|steps>` (rung 4 prints `rung=4 vanilla`); and as before one line per failed attempt: `procgen.fail site=<id> recipe=<n> seed=<hex> attempt=<n> rule=<V#|C#|steps>`.
 
 **Rung 2 in detail: loose seeds.**
-- *What is taken from vanilla.* Extracted offline, once, by a tool (`graphx`) from each vanilla site that has been carved, checked by a person in the viewer: (a) its **pacing profile**: the sequence of room kinds, sizes and level steps along its critical path; (b) **motifs**: fragments of at most 5 rooms that work well together and are known to fit on the lattice with library modules (a hub with its loop, an arena with flank and overlook, a stair core with its landings, an entrance sequence). Rooms come from the carver's regions checked against vanilla's room markers (`DMP_Room_*`) and door references; edges from doorways and sockets; classes from what vanilla placed there.
+- *What is taken from vanilla.* Extracted offline, once, by a tool (`graphx`) from each vanilla site that has been carved, checked by a person in the viewer: (a) its **pacing profile**: the sequence of room kinds, sizes and level steps along its critical path; (b) **motifs**: fragments of at most 5 rooms that work well together and are known to fit on the lattice with library modules (a hub with its loop, a large room with flank and overlook, a stair core with its landings, an entrance sequence). Rooms come from the carver's regions checked against vanilla's room markers (`DMP_Room_*`) and door references; edges from doorways and sockets; classes from what vanilla placed there.
 - *How it is used.* The generator grows the graph by its own rules as always. On this rung the growth is biased: it follows one pacing profile chosen by the seed, and it may insert motifs, at most 2 from any one vanilla site and at most 40% of the site's rooms from motifs in all. No vanilla site's whole graph is used and no vanilla positions are used as placement hints.
 - *Why it still helps.* Attempts fail mostly because a grown graph cannot be laid on the lattice or loses a required cycle when it is. Motifs are sub-graphs with a known good arrangement, so less of the site is left to chance; the pacing profile keeps the critical path at a length and rhythm known to fit the lot.
 - *Structurally new.* V9 applies like everywhere: 50% or more from every vanilla site, including the ones that lent the motifs, and from every campaign site. The 40% cap on motif rooms is what makes that reachable.
@@ -1238,7 +1592,7 @@ One module family, the **load lift** (a lift lobby with a `load` edge; built on 
 - L2 **The lift may itself be a gate** (a keyed call panel). It then counts as that colour's gate, and its key lies on the near side. This is the preferred way to gate an annex for geographic reasons and for story reasons whose way down is in plain sight (`black_site`, `command_bunker`): the locked lift is seen first, exactly the Wolfenstein rule. For hidden story reasons X5 (12.9) takes precedence: the lift is found, not shown, and is then no gate on any required route.
 - L3 **At most one colour may have its key on the far side of a load edge from one of its gates**, and then that gate is in sight of the lift lobby on its own side. No fetch-and-return over two load screens for one door, and never a chain step that crosses the same lift twice.
 - L4 **A one-way load edge** (the lift fails behind the player, a collapse) is allowed only when everything still required lies beyond it, an exit to the surface exists beyond it, and nothing left behind is needed: no key beyond opens a gate that is behind, and no key behind is needed beyond. V4 runs with the edge closed in the return direction.
-- L5 **Each side stands on its own.** J1, J3 and J4 are checked for the seamless part and for the annex separately, each as its own size class; the lift is the one permitted single link between them (exempt from J4). An annex of facility size or more has a second way out to the surface, exit-only (an emergency stair, a hatch, a cliff door), which serves J2 and means a lost lift never traps the player.
+- L5 **Each side stands on its own.** J1, J3 and J4 are checked for the seamless part and for the annex separately, each as its own size class; the lift is the one permitted single link between them (exempt from J4). (G1 revision, R7: the former exit-only "emergency stair, hatch" is dropped.) An annex has a second way out to the surface only where the surface part really has a second exterior door or lift head paired with it one-to-one (E-R5, E-R6); otherwise the load lift is its one way in and out, and it is two-way (L1), so nobody is trapped.
 - L6 **The near side is complete without the far side** whenever the way down is hidden (12.9): it has its own boss or sub-boss, its own loot, and its capture rule can be met without ever finding the lift. Nothing on the near side requires a key from the far side.
 - The concept pass (4.8) treats the lift lobby as a landmark on both sides (C11).
 
@@ -1265,7 +1619,7 @@ Entered through a load edge. The surface part is an ordinary seamless site of ou
 
 What it supports:
 - **Key colours: 3 as the norm, 4 at 72 rooms and more** (one colour per 18 rooms here, looser than a mega's 12, because an ultra should not be a key hunt). **Gates: 5 to 10. Chains: up to three steps**, never in a circle.
-- **Routes: 3 routes to the boss sharing at most half their rooms, 6 to 10 cycles, 5 or more vertical links on 3 shafts, level skipping twice.** Entrances: the load edge, plus one more that is exit-only from inside until opened (a back way out to another spot on the surface part); J2's "several entrances" is met inside by the wings that branch from the entry hall.
+- **Routes: 3 routes to the boss sharing at most half their rooms, 6 to 10 cycles, 5 or more vertical links on 3 shafts, level skipping twice.** Entrances: the load edges that the surface part's exterior doors show, paired one-to-one (G1 revision, R7; a second one exists only as a real second door of the surface part); J2's "several entrances" is met inside by the wings that branch from the entry hall.
 - **Wings:** an ultra is planned as 3 to 5 wings around a spine (each wing a facility-sized graph with its own sub-goal), so the player always has a near goal and the map stays readable (C11 to C14 apply per wing and to the spine).
 - Content split as in 4.5; under UC or Freestar 30 to 45 combat rooms and no trap; under pirates 6 to 9 traps of at least 5 types.
 
