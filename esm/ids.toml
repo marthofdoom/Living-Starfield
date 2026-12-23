@@ -1,0 +1,247 @@
+# LivingStarfield.esm: every local form id this file uses or reserves (Docs/PLAN-STARTER.md 5,
+# Docs/PLAN-DENSITY-CHANCES.md 2). Rules: an id is never deleted, renumbered or reused; a retired record stays as an
+# empty record; an option id keeps its kind (numeric or yes/no) forever, because a save loads an option by its kind.
+#
+# Read by esm/generate.py and esm/verify.py, and by native/tests/HostTest.cpp, which fails when an option's
+# min, max, step or default here differs from native/src/settings/Limits.h. Keep the format plain: one
+# `key = value` per line, integers in decimal or 0x hex, strings in double quotes, no inline tables.
+
+[file]
+name = "LivingStarfield.esm"
+master = "Starfield.esm"
+stage = "R"          # the stage this build ships: "D" (density) or "R" (density and site chances)
+
+# Reserved local id ranges. A full plugin owns 0x000800 to 0xFFFFFF.
+[ranges]
+core = [0x000800, 0x0008FF]          # the five campaign globals, future core globals and keywords
+settings = [0x000900, 0x000FFF]      # GPOG, GPOF
+factions = [0x001000, 0x001FFF]
+trackers = [0x002000, 0x003FFF]      # Trackers Alliance: ids only (M4)
+clothing = [0x004000, 0x004FFF]      # nothing reserved here since M3
+planet_content = [0x005000, 0x005FFF]
+quests = [0x006000, 0x00FFFF]
+generated = [0x010000, 0x0FFFFF]
+
+# Campaign globals: not constant (form flag 0x40 clear), so a save stores them. Value 0. Read by the DLL for one log
+# line only; written from stage 1 on (PLAN-STARTER.md 3.3).
+[[glob]]
+id = 0x000800
+edid = "LS_CampaignA"
+stage = "D"
+
+[[glob]]
+id = 0x000801
+edid = "LS_CampaignB"
+stage = "D"
+
+[[glob]]
+id = 0x000802
+edid = "LS_CampaignC"
+stage = "D"
+
+[[glob]]
+id = 0x000803
+edid = "LS_SaveSeq"
+stage = "D"
+
+[[glob]]
+id = 0x000804
+edid = "LS_SaveKey"
+stage = "D"
+
+[group]
+id = 0x000900
+edid = "LS_Options"
+name = "Living Starfield"
+stage = "D"
+
+# Numeric options (TNAM 1). `target` names what the DLL writes from it (Limits.h). Every min is a multiple of its
+# step and every default is on a step. The dense ends (N max 10, spacings 300 and 400) are the defaults until the
+# breaking-point test (PLAN-DENSITY-CHANCES.md 6) moves them; HostTest and verify.py check the two files agree.
+[[option]]
+id = 0x000901
+edid = "LS_Density_SitesPerBlock"
+stage = "D"
+kind = "numeric"
+name = "Sites per block"
+min = 4
+max = 10
+step = 1
+default = 10
+vanilla = 6          # the step whose draw is closest to vanilla (4 or 5; vanilla is always 4)
+target = "requests"
+
+[[option]]
+id = 0x000902
+edid = "LS_Spacing_Standard"
+stage = "D"
+kind = "numeric"
+name = "Minimum spacing: sites"
+min = 300
+max = 600
+step = 50
+default = 300
+vanilla = 400
+target = "PCM_BlockCreationMinDensity_Standard"
+glob = 0x25ECD0
+
+[[option]]
+id = 0x000903
+edid = "LS_Spacing_POI"
+stage = "D"
+kind = "numeric"
+name = "Minimum spacing: points of interest"
+min = 300
+max = 800
+step = 50
+default = 400
+vanilla = 600
+target = "PCM_BlockCreationMinDensity_POI"
+glob = 0x25ECD1
+
+# Site chances, in the order of the nine rows of density/README.md. `vanilla_lo`/`vanilla_hi`: the vanilla chance in
+# percent that a block on such a world is created, computed exactly by esm/verify.py from Starfield.esm's own condition
+# tree (density/verify_sitechances.py's evaluation; a range where it depends on the world's other tiers or on the
+# civilized distance); the description text shows them.
+[[option]]
+id = 0x000904
+edid = "LS_Chance_Low_Uncivilized"
+stage = "R"
+kind = "numeric"
+name = "Site chance: low habitability, uncivilized"
+min = 5
+max = 90
+step = 5
+default = 25
+vanilla_lo = 8
+vanilla_hi = 8
+target = "PCM_BlockCreation_HabitabilityChance01_Low_Uncivilized"
+glob = 0x00119C
+
+[[option]]
+id = 0x000905
+edid = "LS_Chance_Medium_Uncivilized"
+stage = "R"
+kind = "numeric"
+name = "Site chance: medium habitability, uncivilized"
+min = 5
+max = 90
+step = 5
+default = 35
+vanilla_lo = 31
+vanilla_hi = 37
+target = "PCM_BlockCreation_HabitabilityChance02_Medium_Uncivilized"
+glob = 0x0011AA
+
+[[option]]
+id = 0x000906
+edid = "LS_Chance_High_Uncivilized"
+stage = "R"
+kind = "numeric"
+name = "Site chance: high habitability, uncivilized"
+min = 5
+max = 90
+step = 5
+default = 70
+vanilla_lo = 66
+vanilla_hi = 66
+target = "PCM_BlockCreation_HabitabilityChance03_High_Uncivilized"
+glob = 0x0011B4
+
+[[option]]
+id = 0x000907
+edid = "LS_Chance_Low_Civilized"
+stage = "R"
+kind = "numeric"
+name = "Site chance: low habitability, civilized"
+min = 5
+max = 90
+step = 5
+default = 35
+vanilla_lo = 26
+vanilla_hi = 26
+target = "PCM_BlockCreation_HabitabilityChance01_Low_Civilized"
+glob = 0x0011A2
+
+[[option]]
+id = 0x000908
+edid = "LS_Chance_Medium_Civilized"
+stage = "R"
+kind = "numeric"
+name = "Site chance: medium habitability, civilized"
+min = 5
+max = 90
+step = 5
+default = 60
+vanilla_lo = 51
+vanilla_hi = 64
+target = "PCM_BlockCreation_HabitabilityChance02_Medium_Civilized"
+glob = 0x0011A7
+
+[[option]]
+id = 0x000909
+edid = "LS_Chance_High_Civilized"
+stage = "R"
+kind = "numeric"
+name = "Site chance: high habitability, civilized"
+min = 5
+max = 90
+step = 5
+default = 85
+vanilla_lo = 81
+vanilla_hi = 81
+target = "PCM_BlockCreation_HabitabilityChance03_High_Civilized"
+glob = 0x0011AD
+
+[[option]]
+id = 0x00090A
+edid = "LS_Chance_Low_Settled"
+stage = "R"
+kind = "numeric"
+name = "Site chance: low habitability, settled system"
+min = 5
+max = 90
+step = 5
+default = 50
+vanilla_lo = 41
+vanilla_hi = 53
+target = "PCM_BlockCreation_HabitabilityChance01_Low_Settled"
+glob = 0x276752
+
+[[option]]
+id = 0x00090B
+edid = "LS_Chance_Medium_Settled"
+stage = "R"
+kind = "numeric"
+name = "Site chance: medium habitability, settled system"
+min = 5
+max = 90
+step = 5
+default = 75
+vanilla_lo = 73
+vanilla_hi = 91
+target = "PCM_BlockCreation_HabitabilityChance02_Medium_Settled"
+glob = 0x276751
+
+[[option]]
+id = 0x00090C
+edid = "LS_Chance_High_Settled"
+stage = "R"
+kind = "numeric"
+name = "Site chance: high habitability, settled system"
+min = 5
+max = 90
+step = 5
+default = 90
+vanilla_lo = 97
+vanilla_hi = 98
+target = "PCM_BlockCreation_HabitabilityChance03_High_Settled"
+glob = 0x2EDF20
+
+# Reserved, not shipped: no record is written until a settled level exists (a switch that does nothing is not shown).
+# It must stay a yes/no option forever.
+[[reserved]]
+id = 0x00090D
+edid = "LS_SettledBoost"
+kind = "bool"
+stage = "later"

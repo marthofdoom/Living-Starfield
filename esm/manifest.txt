@@ -1,0 +1,22 @@
+# local id, record type, editor id, option kind (numeric or bool = yes/no; - for a record that is not an option) and
+# the stage that added it, for every record in the last released LivingStarfield.esm (stage R). esm/verify.py: no
+# id may go missing or change type, editor id or kind (a save reads an option by its kind); a stage D build
+# skips the rows of stage R.
+000800 GLOB LS_CampaignA - D
+000801 GLOB LS_CampaignB - D
+000802 GLOB LS_CampaignC - D
+000803 GLOB LS_SaveSeq - D
+000804 GLOB LS_SaveKey - D
+000900 GPOG LS_Options - D
+000901 GPOF LS_Density_SitesPerBlock numeric D
+000902 GPOF LS_Spacing_Standard numeric D
+000903 GPOF LS_Spacing_POI numeric D
+000904 GPOF LS_Chance_Low_Uncivilized numeric R
+000905 GPOF LS_Chance_Medium_Uncivilized numeric R
+000906 GPOF LS_Chance_High_Uncivilized numeric R
+000907 GPOF LS_Chance_Low_Civilized numeric R
+000908 GPOF LS_Chance_Medium_Civilized numeric R
+000909 GPOF LS_Chance_High_Civilized numeric R
+00090A GPOF LS_Chance_Low_Settled numeric R
+00090B GPOF LS_Chance_Medium_Settled numeric R
+00090C GPOF LS_Chance_High_Settled numeric R

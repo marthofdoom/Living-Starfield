@@ -34,7 +34,7 @@ def index_plugin(path):
     return p, idx
 
 # independent expectation of the stored FLTV values (intended percent - 1)
-STORED = {0x119C: 24.0, 0x11AA: 34.0, 0x11B4: 49.0, 0x11A2: 34.0, 0x11A7: 59.0, 0x11AD: 69.0,
+STORED = {0x119C: 24.0, 0x11AA: 34.0, 0x11B4: 69.0, 0x11A2: 34.0, 0x11A7: 59.0, 0x11AD: 84.0,
           0x276752: 49.0, 0x276751: 74.0, 0x2EDF20: 89.0}
 
 def expected():
@@ -160,7 +160,7 @@ def simulation():
     print('\n== Exact simulation of the built file (away from a landing)')
     cnd, glob = load_world()
     states = [('uncivilized', 0, 0), ('civilized', 1, 0), ('settled near', 1, 1), ('settled far', 0, 1)]
-    cols = [('uncivilized', 25, 35, 50), ('civilized', 35, 60, 70), ('settled near', 50, 75, 90), ('settled far', 50, 75, 90)]
+    cols = [('uncivilized', 25, 35, 70), ('civilized', 35, 60, 85), ('settled near', 50, 75, 90), ('settled far', 50, 75, 90)]
     exp = {c[0]: c[1:] for c in cols}
     combos = [('Low only', {FID_LOW}, 0), ('Low+Medium', {FID_LOW, FID_MEDIUM}, 1), ('Medium only', {FID_MEDIUM}, 1),
               ('High+Medium', {FID_HIGH, FID_MEDIUM}, 2)]

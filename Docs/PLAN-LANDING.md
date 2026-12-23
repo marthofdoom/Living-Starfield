@@ -3,6 +3,8 @@
 Tier A. Planned by Fable; a fresh Opus codes it; another Opus reviews it. Base: branch `stage-dr`, HEAD 067ce93.
 Revision 2 (after the Opus 5.6 plan review): every finding was checked in the exe and applied; the changed places are
 1.1, 1.2, 1.3, 1.4, section 2, section 3 (new spots), 4.3, 4.4, 4.6, 4.7, 4.8, section 5, 6.1 and 6.3.
+After the code review (2026-12-22) five places were corrected to match the code: section 2 (the save's file is waited
+for), 4.3 (ranges 23-25), 4.6 (the call's frame gap, the marker, the number of walk steps), 6.1 P2 and P6.
 
 Goal: the automated density test (`Docs/PLAN-DENSITY-CHANCES.md` 6.3) reaches the surface of a never-landed procedural
 planet with no manual play and no prepared save. The dev DLL calls the game's own landing function. The release DLL does
@@ -159,7 +161,10 @@ a ship. The landing overlay itself is registered by 0x18B0920 from 0x77E350.
   (`LoadWatch` sees no request and no start stamp), so the run would never begin. New key `bBootstrap=1`:
   1. Start state `Boot`. Wait until the player is in the world (player and `[player+0xB0]` not null) for 10 s of
      frames with no gap over 1 s and `Pending() == 0`.
-  2. `save <sSave>` (`save LSDT_base`). State `BootSave`: 20 s and `Pending() == 0`.
+  2. `save <sSave>` (`save LSDT_base`). State `BootSave`: at least 20 s, `Pending() == 0`, and the
+     save's file `<My Games folder><sLocalSavePath>LSDT_base.sfs` (0x183A740; the save 0x183C942 and the console load
+     0xC8A664 both build the name there) is not empty, has another write time or size than before the line, and has not
+     changed for 5 s. Not so after 120 s: FAILED. Only the attributes are read; no handle is opened.
   3. `load <sSave>`, `g_awaiting = true`, state `Loading`. From here the existing machine runs unchanged: the load is
      seen, step 1 starts, `DT step ready`, the `sOnce` lines, the first spot.
 - **OBSERVED** (marth Loot Fix `_local/selftest-run15.log` 651-675): `save <name>` then `load <name>` through the
@@ -244,7 +249,7 @@ comment only. `HostTest`'s `callers()` must count `E8` and `E9` references alike
 `LookupFormByID` is the release row `kChecks[kFn_LookupFormByID]` (id 47401, 0x5DE3B0); take its address the way
 `DevSeats.cpp:200` takes the main thread id.
 
-### 4.3 Ranges to add to `kDevRanges` (`DevTable.cpp:31`; `kDevRangeCount` 3 -> 25)
+### 4.3 Ranges to add to `kDevRanges` (`DevTable.cpp:31`; `kDevRangeCount` 3 -> 28)
 
 Each proves one thing the call or a read relies on. Bytes as printed by `rows.py` from the exe.
 
@@ -272,6 +277,9 @@ Each proves one thing the call or a read relies on. Bytes as printed by `rows.py
 | 20 | the position is 100 x the cells from the origin | 51762 | 0x78D370 + 0xA7 | `8B 8C 24 B0 00 00 00 8B 94 24 B4 00 00 00 6B C1 64 48 8B CE C5 F0 57 C9 C5 F8 57 C0 C5 F2 2A C8 6B C2 64 C5 FA 11 0B C5 FA 2A C0 C5 FA 11 43 04` |
 | 21 | the clamp: min(8 x block, 2 x playable / 100) / 2 - range cells | 39355 | 0x3A5990 + 0x9F | `8B 05 DB 0D B0 05 44 8B 05 B4 0C B0 05 44 03 05 2D 0D B0 05 44 8B 5D 5F 44 8B 55 63 8D 0C 00 41 C1 E0 03 B8 1F 85 EB 51 F7 E1 41 8B C3 44 8B CA 99 41 C1 E9 05 45 3B C1 45 0F 42 C8 44 8B C0 44 33 C2 41 D1 E9 44 2B 4D 7F` |
 | 22 | the playable border: the same cells x 100 - 50, around the origin | 102678 | 0x1A33CB0 + 0x8B | `8B 0D CF 2A 47 04 03 C9 B8 1F 85 EB 51 F7 E1 C1 EA 05 44 8B 0D 9C 29 47 04 44 03 0D 15 2A 47 04 41 C1 E1 03 44 3B CA 41 0F 42 D1 D1 EA 8B C2 C5 F8 57 C0 C4 E1 FA 2A C0 C5 FA 59 0D 3D 0F 4D 03 C5 F2 5C 25 75 0E 4D 03` |
+| 23 | the save folder: My Games folder `[0x5FD4260]` (id 937452) + sLocalSavePath `[0x5904168]` (id 820576) | 98614 | 0x183A740 + 0x3C | `4C 8D 05 DD 9A 79 04 FF 15 07 62 20 02 4C 8B 05 D8 99 0C 04 BA 04 01 00 00 48 8B CB FF 15 4A 62 20 02` |
+| 24 | the console load names its file in the save folder | 67179 | 0xC8A5D0 + 0x94 | `E8 D7 00 BB 00` |
+| 25 | a save names its file in the save folder | 98623 | 0x183C830 + 0x112 | `E8 F9 DD FF FF` |
 
 Ranges 20-22 are what the walk bound of 4.6 (+-3,900) rests on. The coder prints all rows again with `rows.py`
 (extended with 16-22) and copies from its output, not from this table.
@@ -360,17 +368,20 @@ nested frame job is stopped by the frame gate; this is the second guard).
   the last 5 s. Ready for `iLandDelaySeconds` without a break: `LandPost(...)`, state `LandCall`. Not posted after
   120 s: FAILED, with the view.
 - `LandCall`: `LandTake(r)`. Nothing after 60 s: `LandCancel()`, FAILED ("the console drain seat did not run the
-  call", with `tries` and the off-main count). `r.ok == false`: FAILED with the reason. Else **`g_sawStall = false`**
-  (the blocking call itself makes a frame gap, which `AutoTick` `:219-222` has already counted as a loading screen)
-  and state `LandTravel`.
+  call", with `tries` and the off-main count). `r.ok == false`: FAILED with the reason. Else state
+  `LandTravel`. The blocking call itself makes a frame gap, which `AutoTick` has already counted as a loading screen. But
+  the next pass's player update comes before the frame job, so the loading screen can lie in that same gap: `g_sawStall`
+  stays true only if more than 1 s went by since the call returned (`LandResult::endedMs`), else it is cleared.
 - `LandTravel`: arrived when all of these hold: `!v.travelPending && v.inWorld && v.exterior && v.body == r.body &&
   Pending() == 0`; the origin equals `r.originAfter`; `|v.pos[0] - r.out.pos[0]| <= 300` and the same for y, when
-  `r.out.marker` is null (the no-ship path travels to `out.pos`, 0x17DF01D; with a marker the game travels to the
-  ship's or marker's own position, 0x17DEFBC, so then the distance is only logged); and (a gap over 1 s was seen since
+  `r.out.marker` is null (our request always carries `out.pos`, 0x17DF01D; the branch 0x17DEFBC is taken only for
+  `Land`'s marker handle argument, and we pass 0; a marker the game made, `out.marker`, goes into the request as a handle
+  whose effect on the arrival is not proven, so then the distance is only logged); and (a gap over 1 s was seen since
   `LandTravel` began and 10 s of frames passed since the last one, or 20 s passed with none). Then log
   `DT auto arrived` with the real position and the distance, and check the walk (next point). Not arrived after 300 s:
   FAILED, with the view and the distance.
-- **Walk bound, at arrival**: `sx = v.pos[0] + spot.x`, `sy = v.pos[1] + spot.y`, `n = walkMs / walkStepMs`,
+- **Walk bound, at arrival**: `sx = v.pos[0] + spot.x`, `sy = v.pos[1] + spot.y`, `n = walkMs / walkStepMs` rounded up
+  (the first step comes at once),
   `ex = sx + n * dx`, `ey = sy + n * dy`. If any of `|sx|`, `|sy|`, `|ex|`, `|ey|` is over 3,900: FAILED ("the walk
   would leave the playable area: start, end, limit"). Else `g_x = sx`, `g_y = sy`, `g_z0 = v.pos[2]`, `Place()` only
   if the offset is not 0 0, state `Settle`.
@@ -484,11 +495,11 @@ in another order. With `Land`:
 | # | Look for | Settles |
 |---|---|---|
 | P1 | `LS dev installed T5 console queue drain call (pass) at 0x1886327`, no `REFUSED` | the seat, no other plugin on it |
-| P2 | `DT auto boot`, `DT auto cmd save LSDT_base`, `DT auto cmd load LSDT_base`, `LS load armed`, `LS load seen=Loaded`, `DT step ready` | the bootstrap from `coc QASmoke` |
+| P2 | `DT auto boot`, `DT auto cmd save LSDT_base`, `DT auto boot saved size=` (the path in it is where the game really writes), `DT auto cmd load LSDT_base`, `LS load armed`, `LS load seen=Loaded`, `DT step ready` | the bootstrap from `coc QASmoke` |
 | P3 | `DT auto land call ... body=<not 0>` and `DT auto land done ok=1 cell=<not null> marker=0 travel=1 ms=` | form -> body id; **the first proof** that `Land` works from QASmoke as the first planet of a session; `marker=0`: no home ship, the no-ship path ran (`marker=1`: a home ship exists, section 5's A/B is void); how long the planet load holds the main thread |
 | P4 | `DT auto arrived spot=A ... exterior=1 body=<same> from.out=<within 300>`, then `DT block` and `DT site` lines | the arrival at the returned position; routes B, S, L as they really occur (L is expected on arrival, 1.5) |
 | P5 | spot A: `origin=0/232/204/0/8` and `pos=` x, y = -400, -200 within 100; the same at step 1 and step 2. B: `0/20/190/8/8`, -500, 600. C: `0/168/166/8/8`, -400, 200 | the coordinate port of section 3 (a larger difference: recompute the spots); repeatable to the unit after a load |
-| P6 | spots B and C: `body.before` = the body, `origin` changed, `travel=1`, a loading screen, arrival at the new `pos=` | a landing from the surface of the same body: the full unload and reload of 0x789FE9, not a false arrival at the old spot |
+| P6 | spots B and C: `body.before` = the body, `origin` changed, `travel=1`, a loading screen, arrival at the new `pos=` | a landing from the surface of the same body: the full unload and reload of 0x789FE9, not a false arrival at the old spot. `loading.screen=0` alone is no failure: a loading screen under 1 s is not seen, and the arrival then rests on the 20 s rule, the origin and the position |
 | P7 | second launch: `setini "bOnlyForShip:Landing" 0` in `sOnce`; `land done ... marker=1` | the overlay branch without a ship (two lambdas not read); then the A/B of section 5 |
 | P8 | `DT auto walk pos` and `DT auto walked`: real x, y follow the commanded ones; real z stays near the ground (no fall); no stop in the `DT frame` lines | `setpos x|y` on planet ground (z is not set by it; not read). If z runs away: add `tcl` to `sOnce` (no collision, so no fall; untested) and repeat |
 | P9 | `tries=` in `land call` | how often the drain point found the lock or a pending travel |

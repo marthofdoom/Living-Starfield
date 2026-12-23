@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Builds LivingStarfield.dll (release and the dev density-test DLL) with the local MSVC (msvc-wine) and
+# LivingStarfield.esm, and runs every check that needs no running game (Docs/PLAN-DENSITY-CHANCES.md 8.1).
+# Nothing is installed anywhere: the results stay in native/build/ and esm/build/.
+#
+# Set before running:
+#   MSVC_BIN   folder with cl/link/dumpbin from msvc-wine
+#   SF_EXE     Starfield.exe 1.16.244
+#   SF_LIB     versionlib-1-16-244-0.bin (Address Library)
+#   SF_ESM     Starfield.esm (default: Data/Starfield.esm next to SF_EXE)
+# Optional:
+#   MO2_LIST   the MO2 list folder (esm/verify.py: POI Cooldown's option layout, the overlap report)
+#   LS_STAGE   D or R (default R): which ESM is built and verified
+#   LS_DEV=0   skip the dev density-test DLL (built by default into build/msvc-dev, never shipped)
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+OUT=$HERE/build
+MSVC=${MSVC_BIN:?set MSVC_BIN}
+SF_EXE=${SF_EXE:?set SF_EXE}
+SF_LIB=${SF_LIB:?set SF_LIB}
+SF_ESM=${SF_ESM:-$(dirname "$SF_EXE")/Data/Starfield.esm}
+STAGE=${LS_STAGE:-R}
+DEV=${LS_DEV:-1}
+JOBS=4
+
+mkdir -p "$OUT/tmp"
+export TMPDIR=$OUT/tmp WINEDEBUG=-all PATH=$MSVC:$PATH
+
+echo "== guards"
+# Engine Fixes owns the Actor mask vtable slot. Only Patch.h may name it (to refuse it); HostTest checks against it.
+if grep -rniE '4CB9BE8|451614' "$HERE/src" --include='*.cpp' --include='*.h' | grep -v '^'"$HERE"'/src/dev/Patch.h:'; then
+	echo "FAIL the mask vtable slot is named outside Patch.h"; exit 1
+fi
+echo "ok   the mask vtable slot 0x4CB9BE8 is named only by its guard"
+# MIT only: the one third-party header is SFSE's PluginAPI.h.
+if grep -rhoE '#include *[<"][^>"]+[>"]' "$HERE/src" --include='*.cpp' --include='*.h' | sort -u \
+	| grep -vE '"(AddressLibrary|Apply|Checks|Dev|DevInternal|DevTable|FrameGate|Game|LoadWatch|Log|Options|PairWrite|Patch|PluginAPI|Ring|SettingLimits|Version)\.h"' \
+	| grep -vE '<[a-z_]+>|<(Windows|ShlObj|Psapi|intrin)\.h>'; then
+	echo "FAIL an include that is not ours, SFSE's PluginAPI.h, Windows or the C++ library"; exit 1
+fi
+echo "ok   includes: own files, SFSE PluginAPI.h (MIT), Windows and the C++ library only"
+if grep -rniE 'commonlib|/home/|/mnt/|marth@|C:\\\\Users' "$HERE/src" "$HERE/tests" "$HERE/CMakeLists.txt" "$ROOT/esm" "$ROOT/tools" "$ROOT/README.md" \
+	--include='*.cpp' --include='*.h' --include='*.py' --include='*.toml' --include='*.txt' --include='*.md'; then
+	echo "FAIL a CommonLib reference or a personal path in the sources"; exit 1
+fi
+echo "ok   no CommonLib reference and no local path in the sources"
+# The density test is reached from the release sources only through `#ifdef LS_DEV_DENSITYTEST` blocks (no #else, no
+# #ifndef, no `#if defined`), and nothing outside those blocks names the dev code.
+if grep -rn 'LS_DEV_DENSITYTEST' "$HERE/src" --exclude-dir=dev | grep -vE ':[0-9]+:#ifdef LS_DEV_DENSITYTEST$'; then
+	echo "FAIL the density-test macro is used other than as a plain #ifdef in the release sources"; exit 1
+fi
+STRIP=$OUT/pp/strip
+rm -rf "$OUT/pp"
+mkdir -p "$STRIP"
+cp -r "$HERE/src" "$STRIP/src"
+rm -rf "$STRIP/src/dev"
+ln -s "$HERE/third_party" "$STRIP/third_party"
+while IFS= read -r -d '' f; do
+	awk '
+		/^[ \t]*#[ \t]*ifdef[ \t]+LS_DEV_DENSITYTEST[ \t]*$/ { if (depth) bad = 1; depth = 1; nest = 0; next }
+		depth && /^[ \t]*#[ \t]*if/ { nest++; next }
+		depth && /^[ \t]*#[ \t]*(else|elif)/ { if (!nest) bad = 1; next }
+		depth && /^[ \t]*#[ \t]*endif/ { if (nest) { nest--; next } depth = 0; next }
+		depth { next }
+		{ print }
+		END { if (bad || depth) exit 1 }' "$f" > "$f.tmp" || { echo "FAIL unbalanced or #else density-test block in ${f##*/}"; exit 1; }
+	mv "$f.tmp" "$f"
+done < <(find "$STRIP/src" -type f \( -name '*.cpp' -o -name '*.h' \) -print0)
+if grep -rnE 'dev::|"Dev\.h"|DT |Patch' "$STRIP/src"; then
+	echo "FAIL a release source names the density test outside an #ifdef LS_DEV_DENSITYTEST block"; exit 1
+fi
+echo "ok   release sources reach the density test only inside #ifdef LS_DEV_DENSITYTEST blocks"
+
+echo "== ESM (stage $STAGE) and its checks against Starfield.esm"
+python3 -I "$ROOT/esm/generate.py" --stage "$STAGE" "$SF_ESM"
+python3 -I "$ROOT/esm/generate.py" --stage "$STAGE" "$SF_ESM" > /dev/null
+cp "$ROOT/esm/build/LivingStarfield.esm" "$OUT/tmp/esm.first"
+python3 -I "$ROOT/esm/generate.py" --stage "$STAGE" "$SF_ESM" > /dev/null
+cmp -s "$OUT/tmp/esm.first" "$ROOT/esm/build/LivingStarfield.esm" || { echo "FAIL two ESM builds differ"; exit 1; }
+echo "ok   two ESM builds are byte-identical"
+STARFIELD_ESM=$SF_ESM python3 -I "$ROOT/esm/verify.py" --stage "$STAGE" $([ -z "${MO2_LIST:-}" ] && echo --no-list) > "$OUT/esmverify.txt" \
+	|| { cat "$OUT/esmverify.txt"; exit 1; }
+grep -c '^PASS' "$OUT/esmverify.txt" | sed 's/^/ok   esm checks passed: /'
+grep -A100 '== Overlap report' "$OUT/esmverify.txt" || true
+
+echo "== offline checks against the exe"
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$HERE/src/core" -I"$HERE/src/frame" -I"$HERE/src/settings" -I"$HERE/src/dev" -I"$HERE/src/game" \
+	-o "$OUT/HostTest" "$HERE/tests/HostTest.cpp" "$HERE/src/core/AddressLibrary.cpp" "$HERE/src/core/Checks.cpp" "$HERE/src/dev/DevTable.cpp" \
+	"$HERE/src/dev/PatchBytes.cpp"
+"$OUT/HostTest" "$SF_EXE" "$SF_LIB" "$ROOT/esm/ids.toml" > "$OUT/hosttest.txt" || { cat "$OUT/hosttest.txt"; exit 1; }
+grep -c '^ok' "$OUT/hosttest.txt" | sed 's/^/ok   host test checks passed: /'
+tail -n 1 "$OUT/hosttest.txt"
+
+# Configures and builds one DLL. $1 = build folder, $2 = ON/OFF for the density test.
+build_dll() {
+	if [ ! -f "$1/build.ninja" ]; then
+		nice cmake -S "$HERE" -B "$1" -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl.exe > /dev/null
+	fi
+	nice cmake -S "$HERE" -B "$1" -DLS_DEV_DENSITYTEST="$2" > /dev/null
+	nice cmake --build "$1" -j "$JOBS"
+}
+
+# Loads a DLL into the stand-in for the game. $1 = build folder, $2 = log name.
+load_test() {
+	local RUN=$OUT/loadtest
+	rm -rf "$RUN"
+	mkdir -p "$RUN/Data/SFSE/Plugins" "$RUN/home"
+	cp "$1/LoadTest.exe" "$RUN/"
+	cp "$SF_LIB" "$RUN/Data/SFSE/Plugins/"  # a copy: the test writes a corrupted one for a while
+	(
+		export HOME=$RUN/home WINEPREFIX=$RUN/prefix WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree=d;mshtml=d"
+		unset DISPLAY WAYLAND_DISPLAY
+		timeout 900 wine "$RUN/LoadTest.exe" "Z:${1//\//\\}\\LivingStarfield.dll" "Z:${SF_EXE//\//\\}"
+	) | tee "$OUT/$2.txt" || true  # judged below, after the log is copied
+	WINEPREFIX=$RUN/prefix wineserver -w 2> /dev/null || true
+	find "$RUN" -name 'LivingStarfield.log' -exec cp {} "$OUT/$2.log" \;
+	rm -rf "$RUN/prefix"
+	grep -q 'LoadTest: 0 failure(s)' "$OUT/$2.txt" || { echo "FAIL load test"; exit 1; }
+	grep 'LS READY' "$OUT/$2.log"
+}
+
+# Exports and imports of a DLL. $1 = DLL, $2 = output file, $3 = 1 for the release rules.
+dll_check() {
+	dumpbin.exe /nologo /exports /imports "$1" | tr -d '\r' > "$2"
+	grep -q 'SFSEPlugin_Load' "$2" && grep -q 'SFSEPlugin_Version' "$2" || { echo "FAIL $1 does not export both SFSE entry points"; exit 1; }
+	if grep -iE '^ +[A-Za-z0-9_-]+\.dll$' "$2" | grep -viE '^ +(KERNEL32|SHELL32|ole32)\.dll$'; then
+		echo "FAIL unexpected import in $1"; exit 1
+	fi
+	# The static UCRT (libucrt.lib, winapi_thunks.obj) imports VirtualProtect, so the DLL's import table holds it whatever
+	# our code does. The release rule is that none of our own objects refers to it (no code of ours can change page rights).
+	if [ "$3" = 1 ] && grep -l 'VirtualProtect' "$(dirname "$1")"/CMakeFiles/LivingStarfield.dir/src/*.obj "$(dirname "$1")"/CMakeFiles/LivingStarfield.dir/src/*/*.obj; then
+		echo "FAIL a release object refers to VirtualProtect"; exit 1
+	fi
+	echo "ok   $(basename "$(dirname "$1")")/LivingStarfield.dll exports SFSEPlugin_Load and SFSEPlugin_Version; imports KERNEL32, SHELL32 and ole32 only$([ "$3" = 1 ] && echo "; no release object refers to VirtualProtect (only the static UCRT does)")"
+}
+
+# Occurrences of a string (ASCII or UTF-16) in a file. $1 = file, $2 = string.
+strings_in() {
+	python3 -I -c 'import sys; d = open(sys.argv[1], "rb").read(); s = sys.argv[2]; print(d.count(s.encode()) + d.count(s.encode("utf-16-le")))' "$1" "$2"
+}
+
+echo "== build (release)"
+build_dll "$OUT/msvc" OFF
+cp "$OUT/msvc/LivingStarfield.dll" "$OUT/tmp/release.first"
+rm -f "$OUT/msvc/LivingStarfield.dll" "$OUT/msvc/CMakeFiles/LivingStarfield.dir/src/"*.obj "$OUT/msvc/CMakeFiles/LivingStarfield.dir/src/"*/*.obj
+nice cmake --build "$OUT/msvc" -j "$JOBS" > /dev/null
+cmp -s "$OUT/tmp/release.first" "$OUT/msvc/LivingStarfield.dll" || { echo "FAIL two release builds differ (/Brepro)"; exit 1; }
+echo "ok   two release builds are byte-identical (/Brepro)"
+
+echo "== the release DLL holds nothing of the density test"
+want=$(printf '%s\n' src/Main.cpp.obj src/core/AddressLibrary.cpp.obj src/core/Checks.cpp.obj src/core/Log.cpp.obj src/settings/Apply.cpp.obj \
+	src/settings/Options.cpp.obj | sort)
+got=$(grep -oE 'CMakeFiles/LivingStarfield\.dir/[^ :|]+\.obj' "$OUT/msvc/build.ninja" | sed 's,CMakeFiles/LivingStarfield\.dir/,,' | sort -u)
+if [ "$want" != "$got" ] || echo "$got" | grep -q 'Patch' || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninja" \
+	|| ! grep -q '^LS_DEV_DENSITYTEST:BOOL=OFF$' "$OUT/msvc/CMakeCache.txt"; then
+	echo "FAIL the release target's sources or definitions changed:"; diff <(echo "$want") <(echo "$got") || true; exit 1
+fi
+echo "ok   release target: option OFF, the same $(echo "$want" | wc -l) sources, no Patch object, no density-test definition"
+# Every release translation unit, preprocessed without the define, equals the same sources with the blocks removed.
+RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/Log settings/Apply settings/Options"
+preprocess() {  # $1 = folder holding src/ and third_party/, rest = source names; output on stdout
+	local dir=$1; shift
+	(cd "$dir" && for n in "$@"; do echo "src/$n.cpp"; done | xargs cl.exe /nologo /EP /std:c++20 /utf-8 /EHsc \
+		/DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE /Isrc/core /Isrc/game /Isrc/frame /Isrc/settings /Ithird_party/sfse 2> /dev/null) \
+		| tr -d '\r' | grep -v '^[[:space:]]*$'
+}
+# shellcheck disable=SC2086
+preprocess "$HERE" $RELEASE_SOURCES > "$OUT/pp/release.i"
+# shellcheck disable=SC2086
+preprocess "$STRIP" $RELEASE_SOURCES > "$OUT/pp/stripped.i"
+if [ ! -s "$OUT/pp/release.i" ] || ! cmp -s "$OUT/pp/release.i" "$OUT/pp/stripped.i"; then
+	echo "FAIL release translation units change when the density-test blocks are removed"; diff "$OUT/pp/release.i" "$OUT/pp/stripped.i" | head -20; exit 1
+fi
+echo "ok   release translation units token-identical with and without the density-test blocks ($(wc -l < "$OUT/pp/release.i") lines)"
+for s in LS_DEV DT\ block DT\ auto DensityTest; do
+	if [ "$(strings_in "$OUT/msvc/LivingStarfield.dll" "$s")" != 0 ]; then
+		echo "FAIL the release DLL holds the string \"$s\""; exit 1
+	fi
+done
+echo "ok   the release DLL holds no \"LS_DEV\", \"DT block\", \"DT auto\" or \"DensityTest\" string (ASCII or UTF-16)"
+dll_check "$OUT/msvc/LivingStarfield.dll" "$OUT/dll.txt" 1
+
+echo "== load test (own Wine prefix and home, so its log stays in the build folder)"
+load_test "$OUT/msvc" loadtest
+grep -q 'patches=0 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=0"; exit 1; }
+
+if [ "$DEV" = 1 ]; then
+	echo "== build (dev density-test DLL, build/msvc-dev: never ship it)"
+	build_dll "$OUT/msvc-dev" ON
+	if [ "$(strings_in "$OUT/msvc-dev/LivingStarfield.dll" "DT block")" = 0 ]; then
+		echo "FAIL the dev DLL holds no density test (wrong configure?)"; exit 1
+	fi
+	dll_check "$OUT/msvc-dev/LivingStarfield.dll" "$OUT/dll-dev.txt" 0
+	echo "== load test of the dev DLL"
+	load_test "$OUT/msvc-dev" loadtest-dev
+	grep -q 'DEV BUILD (density test) - never ship' "$OUT/loadtest-dev.log" || { echo "FAIL the dev DLL's log does not say DEV BUILD"; exit 1; }
+fi
+
+echo "build.sh: every check passed (release build$([ "$DEV" = 1 ] && echo " and dev density-test build"), ESM stage $STAGE)"
+sha256sum "$OUT/msvc/LivingStarfield.dll"
+if [ "$DEV" = 1 ]; then
+	sha256sum "$OUT/msvc-dev/LivingStarfield.dll"
+fi
+sha256sum "$ROOT/esm/build/LivingStarfield.esm"

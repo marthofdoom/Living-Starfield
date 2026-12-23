@@ -1,0 +1,58 @@
+cmake_minimum_required(VERSION 3.24)
+project(LivingStarfield LANGUAGES CXX)
+
+# The density breaking-point test build (Docs/PLAN-DENSITY-CHANCES.md 6). Off in the release build; never shipped.
+option(LS_DEV_DENSITYTEST "Build the dev DLL with the density test observer seats compiled in" OFF)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+
+set(LS_WARNINGS "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/wd4324;/permissive-;/utf-8;/EHsc>")
+
+# The release links no patch code (build.sh fails if its object list names Patch*).
+add_library(LivingStarfield SHARED
+	src/Main.cpp
+	src/core/AddressLibrary.cpp
+	src/core/Checks.cpp
+	src/core/Log.cpp
+	src/settings/Apply.cpp
+	src/settings/Options.cpp
+)
+target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/settings)
+target_include_directories(LivingStarfield SYSTEM PRIVATE third_party/sfse)
+target_compile_definitions(LivingStarfield PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+target_compile_options(LivingStarfield PRIVATE ${LS_WARNINGS})
+target_link_libraries(LivingStarfield PRIVATE shell32 ole32)
+# Reproducible DLL: the same sources give the same bytes.
+target_compile_options(LivingStarfield PRIVATE /Brepro)
+target_link_options(LivingStarfield PRIVATE /Brepro)
+if(LS_DEV_DENSITYTEST)
+	target_sources(LivingStarfield PRIVATE
+		src/dev/AutoRun.cpp
+		src/dev/DensityTest.cpp
+		src/dev/DevSeats.cpp
+		src/dev/DevTable.cpp
+		src/dev/Landing.cpp
+		src/dev/PatchBytes.cpp
+		src/dev/PatchMemory.cpp
+		src/dev/SiteCheck.cpp
+	)
+	target_include_directories(LivingStarfield PRIVATE src/dev)
+	target_compile_definitions(LivingStarfield PRIVATE LS_DEV_DENSITYTEST=1 PSAPI_VERSION=2)
+endif()
+
+# Loads the finished DLL into a stand-in for the game. Linked away from the game's preferred address.
+add_executable(LoadTest tests/LoadTest.cpp)
+target_include_directories(LoadTest SYSTEM PRIVATE third_party/sfse)
+target_compile_definitions(LoadTest PRIVATE UNICODE _UNICODE NOMINMAX)
+target_compile_options(LoadTest PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/EHsc>")
+target_link_options(LoadTest PRIVATE /BASE:0x7F0000000 /DYNAMICBASE:NO)
+target_link_libraries(LoadTest PRIVATE shell32 ole32)
+if(LS_DEV_DENSITYTEST)
+	# The automated run and the landing request once more, inside the test: for a state the DLL never reaches by itself.
+	target_sources(LoadTest PRIVATE src/dev/AutoRun.cpp src/dev/Landing.cpp src/dev/SiteCheck.cpp)
+	target_include_directories(LoadTest PRIVATE src/core src/dev src/game src/frame src/settings)
+	target_compile_definitions(LoadTest PRIVATE LS_DEV_DENSITYTEST=1)
+endif()

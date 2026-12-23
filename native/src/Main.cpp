@@ -1,0 +1,332 @@
+// Living Starfield: the settings for site density and site chances (Docs/PLAN-DENSITY-CHANCES.md, stages D and R).
+//
+// SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp); the
+// release DLL patches nothing. At PostDataLoad it finds LivingStarfield.esm, checks again and registers one permanent
+// SFSE task. The task runs several times a frame on several threads; the frame job runs only on the engine main thread,
+// once per engine frame (FrameGate). It watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load
+// messages) and every 15th run, or at once after a load, polls the options and writes what differs (Apply.cpp).
+//
+// Why an SFSE task and not a seat of our own: marth Loot Fix owns the main-loop call site 0x1888504.
+// Lock order (plan 4.2): the job runs under SFSE's task mutex and calls LookupFormByID; it holds nothing across frames.
+#include "AddressLibrary.h"
+#include "Apply.h"
+#include "Checks.h"
+#include "FrameGate.h"
+#include "Game.h"
+#include "LoadWatch.h"
+#include "Log.h"
+#include "Options.h"
+#include "Version.h"
+#ifdef LS_DEV_DENSITYTEST
+#include "Dev.h"
+#endif
+
+#include <Windows.h>
+
+#include "PluginAPI.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace
+{
+	using namespace ls;
+
+	struct State
+	{
+		ImageView                library_image;
+		AddressLibrary           library;
+		std::uint8_t*            libraryData = nullptr;
+		const SFSETaskInterface* tasks = nullptr;
+		bool                     planned = false;  // Load passed; PostDataLoad registers the task
+		std::uint32_t            checks = 0;
+		std::uint32_t            patches = 0;
+	};
+	State g_state;
+
+	std::uintptr_t Base() { return reinterpret_cast<std::uintptr_t>(g_state.library_image.base); }
+
+	void LogLine(const char* line) { log::Line("LS %s", line); }
+
+	void FreeLibrary_()
+	{
+		if (g_state.libraryData) {
+			VirtualFree(g_state.libraryData, 0, MEM_RELEASE);
+			g_state.libraryData = nullptr;
+		}
+	}
+
+	bool Refuse(const char* reason)
+	{
+		log::Line("LS REFUSED %s: nothing is applied; the game runs as with LivingStarfield.esm alone", reason);
+		FreeLibrary_();
+		log::Close();
+		return false;
+	}
+
+	ImageView GameImage()
+	{
+		const auto* base = reinterpret_cast<const std::uint8_t*>(GetModuleHandleW(nullptr));
+		const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+		const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+		return { base, nt->OptionalHeader.SizeOfImage };
+	}
+
+	std::wstring GameFolder()
+	{
+		wchar_t     exe[MAX_PATH * 4];
+		const DWORD length = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
+		if (length == 0 || length == std::size(exe)) {
+			return {};
+		}
+		std::wstring path(exe, length);
+		path.resize(path.find_last_of(L"\\/") + 1);
+		return path;
+	}
+
+	std::uint8_t* ReadAddressLibrary(std::size_t& size)
+	{
+		const std::wstring path = GameFolder() + L"Data\\SFSE\\Plugins\\" + kAddressLibraryFile;
+		const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE) {
+			return nullptr;
+		}
+		LARGE_INTEGER bytes{};
+		std::uint8_t* data = nullptr;
+		if (GetFileSizeEx(file, &bytes) && bytes.QuadPart > 0 && bytes.QuadPart < 64 * 1024 * 1024) {
+			data = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, static_cast<SIZE_T>(bytes.QuadPart), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+			DWORD done = 0;
+			if (data && (!ReadFile(file, data, static_cast<DWORD>(bytes.QuadPart), &done, nullptr) || done != bytes.QuadPart)) {
+				VirtualFree(data, 0, MEM_RELEASE);
+				data = nullptr;
+			}
+			size = static_cast<std::size_t>(bytes.QuadPart);
+		}
+		CloseHandle(file);
+		return data;
+	}
+
+	template <class T>
+	T* Global(CheckIndex i)
+	{
+		return reinterpret_cast<T*>(Base() + kChecks[i].At());
+	}
+
+	// The five campaign globals: read for one log line, never written (stage 1 writes them).
+	void LogCampaign()
+	{
+		float v[5] = {};
+		for (std::uint32_t i = 0; i < 5; ++i) {
+			void* const form = options::g_engine.lookupForm((std::uint32_t{ options::g_engine.index } << 24) | (0x800 + i));
+			v[i] = form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Global ? game::LoadF(static_cast<std::uint8_t*>(form) + game::kGlobal_Value)
+			                                                                                     : -1.0f;
+		}
+		log::Line("LS campaign A=%g B=%g C=%g seq=%g key=%g", v[0], v[1], v[2], v[3], v[4]);
+	}
+
+	// ---------------------------------------------------------------- the frame job (main thread, gated)
+	swl::FrameGate g_gate;
+	swl::LoadWatch g_watch;
+	std::uint64_t  g_runs = 0;
+	std::uint64_t  g_lastRunMs = 0;
+	bool           g_stopped = false;
+	bool           g_notMainLogged = false;
+
+	void Job()
+	{
+		++g_runs;
+		const std::uint64_t now = GetTickCount64();
+		const std::uint64_t gap = g_lastRunMs ? now - g_lastRunMs : 0;
+		g_lastRunMs = now;
+
+		bool  forced = false;
+		auto* const manager = *Global<std::uint8_t*>(kData_SaveLoadManager);
+		if (manager) {
+			const std::uint32_t requests = game::Load32(manager + swl::kSaveLoad_Requests);
+			const std::uint64_t stamp = *reinterpret_cast<const volatile std::uint64_t*>(manager + swl::kSaveLoad_OpStart);
+			const swl::LoadSeen seen = swl::WatchLoad(g_watch, requests, stamp, gap);
+			if (seen == swl::LoadSeen::Requested) {
+				log::Line("LS load armed bits=%04X", requests);
+			} else if (swl::ClearsPending(seen)) {
+				log::Line("LS load seen=%s gap.ms=%llu stamp=%llu", seen == swl::LoadSeen::Loaded ? "Loaded" : "GapLoad", static_cast<unsigned long long>(gap),
+					static_cast<unsigned long long>(stamp));
+				forced = true;
+				apply::OnLoaded(g_runs, now);  // the forced poll below logs `LS pair hold why=load live max= min=` once
+				LogCampaign();
+			}
+#ifdef LS_DEV_DENSITYTEST
+			dev::OnLoadSeen(seen, now);
+#endif
+		}
+		const apply::DensityOverride* override_ = nullptr;
+		bool                          logFound = false;
+#ifdef LS_DEV_DENSITYTEST
+		dev::OnFrame(g_runs, now, *Global<std::uint32_t>(kData_EngineMainThread));
+		override_ = dev::Override();
+		logFound = dev::LogFound(now);
+#endif
+		if (g_runs == 1 || forced || g_runs % 15 == 0) {
+			const apply::Reason reason = g_runs == 1 ? apply::Reason::DataLoad : (forced ? apply::Reason::Load : apply::Reason::Poll);
+			const bool          onTarget = apply::Poll(reason, g_runs, now, g_watch.armed, override_, logFound);
+			(void)onTarget;
+#ifdef LS_DEV_DENSITYTEST
+			dev::AfterPoll(onTarget, now);
+#endif
+		}
+	}
+
+	struct FrameTask final : SFSETaskInterface::ITaskDelegate
+	{
+		// SFSE runs permanent tasks under its task mutex, on any thread that runs a command queue: the gate's state is
+		// only touched with that mutex held.
+		void Run() override
+		{
+			const std::uint32_t mainId = *Global<std::uint32_t>(kData_EngineMainThread);
+			const std::uint32_t frame = *Global<std::uint32_t>(kData_EngineFrame);
+			const std::uint32_t thread = GetCurrentThreadId();
+			if (g_gate.Step(mainId, thread, frame) != swl::FrameGate::Result::Run || g_stopped) {
+				return;
+			}
+			try {
+				Job();
+			} catch (...) {
+				g_stopped = true;
+				log::Line("LS !!!! the frame job failed (C++ exception): no more settings are applied until the game restarts");
+			}
+		}
+		void Destroy() override {}
+	};
+	FrameTask g_task;
+
+	void OnDataLoaded()
+	{
+		if (!g_state.planned) {
+			return;
+		}
+		g_state.planned = false;
+		void* const dataHandler = *Global<void*>(kData_DataHandler);
+		const auto  lookupFile = reinterpret_cast<game::LookupFileFn>(Base() + kChecks[kFn_LookupFileByName].At());
+		void* const file = dataHandler ? lookupFile(dataHandler, kEsmName) : nullptr;
+		const std::uint8_t index = file ? game::At<std::uint8_t>(file, game::kFile_CompileIndex) : game::kNotLoaded;
+		if (index == game::kNotLoaded) {
+			log::Line("LS REFUSED esm not loaded: %s is not active; nothing is applied", kEsmName);
+			FreeLibrary_();
+			return;
+		}
+		// Another plugin may have changed the code we rely on during its own load.
+		const std::uint32_t bad = VerifyAll(g_state.library, g_state.library_image, LogLine, true);
+#ifdef LS_DEV_DENSITYTEST
+		const bool devOk = dev::Verify(g_state.library, g_state.library_image, true);
+#endif
+		FreeLibrary_();
+		if (bad != 0) {
+			log::Line("LS REFUSED a check changed after this plugin loaded (see the line above): nothing is applied");
+			return;
+		}
+#ifdef LS_DEV_DENSITYTEST
+		if (devOk) {
+			g_state.patches = dev::Install();
+		} else {
+			dev::Disarm("a dev check failed at data load (see the line above)");  // no seat, and no console line from the automated run
+		}
+#endif
+		options::g_engine.index = index;
+		std::uint32_t options = 0;
+		for (std::uint32_t i = 0; i < limits::kOptionCount; ++i) {
+			float v = 0;
+			options += options::ReadOption(i, v) == options::Read::Ok;
+		}
+		LogCampaign();
+		g_state.tasks->AddTaskPermanent(&g_task);
+		log::Line("LS READY version=%s game=%u.%u.%u.%u checks=%u/%u patches=%u esm=%s index=%02X options=%u main.tid=%u", LS_VERSION_TEXT, kGameVersion[0],
+			kGameVersion[1], kGameVersion[2], kGameVersion[3], g_state.checks, g_state.checks, g_state.patches, kEsmName, index, options,
+			*Global<std::uint32_t>(kData_EngineMainThread));
+	}
+
+	void OnMessage(SFSEMessagingInterface::Message* message)
+	{
+		if (message && message->type == SFSEMessagingInterface::kMessage_PostDataLoad) {
+			OnDataLoaded();
+		}
+	}
+}
+
+extern "C" __declspec(dllexport) SFSEPluginVersionData SFSEPlugin_Version = {
+	SFSEPluginVersionData::kVersion,
+	ls::kPluginVersion,
+	LS_PLUGIN_NAME,
+	LS_PLUGIN_AUTHOR,
+	0,  // not address independent: exactly the version listed below, although the address library is used
+	0,  // not structure independent
+	{ ls::kGameVersionPacked, 0 },
+	0,
+	0,
+	0,
+};
+
+// Returns false only while nothing of ours is reachable from the game.
+extern "C" __declspec(dllexport) bool SFSEPlugin_Load(const SFSEInterface* sfse)
+{
+	FreeLibrary_();
+	g_state = State{};
+	if (!log::Open(L"LivingStarfield")) {
+		OutputDebugStringA("Living Starfield: cannot open its log file, not loading\n");
+		return false;
+	}
+	const std::uint32_t game = sfse->runtimeVersion;
+	log::Line("LS %s %s, SFSE %08X, game %u.%u.%u.%u (%08X)", LS_PLUGIN_NAME, LS_VERSION_TEXT, sfse->sfseVersion, game >> 24, (game >> 16) & 0xFF,
+		(game >> 4) & 0xFFF, game & 0xF, game);
+#ifdef LS_DEV_DENSITYTEST
+	log::Line("LS !!!! DEV BUILD (density test) - never ship: observer seats on block creation and CreateSite");
+#endif
+	if (game != kGameVersionPacked) {
+		return Refuse("wrong game version: built for 1.16.244.0 only");
+	}
+	std::size_t librarySize = 0;
+	g_state.libraryData = ReadAddressLibrary(librarySize);
+	if (!g_state.libraryData) {
+		return Refuse("address library: versionlib-1-16-244-0.bin is missing or unreadable");
+	}
+	if (const char* error = g_state.library.Load(g_state.libraryData, librarySize, kGameVersion)) {
+		char why[160];
+		std::snprintf(why, sizeof(why), "address library: %s", error);
+		return Refuse(why);
+	}
+	g_state.library_image = GameImage();
+	g_state.checks = static_cast<std::uint32_t>(kCheckCount) + static_cast<std::uint32_t>(kRangeCount);
+	const std::uint32_t bad = VerifyAll(g_state.library, g_state.library_image, LogLine, false);
+	if (bad != 0) {
+		return Refuse("a check failed (see the REFUSED line above)");
+	}
+	options::g_engine.base = Base();
+	options::g_engine.lookupForm = reinterpret_cast<game::LookupFormFn>(Base() + kChecks[kFn_LookupFormByID].At());
+
+	const PluginHandle handle = sfse->GetPluginHandle();
+	const auto*        messaging = static_cast<const SFSEMessagingInterface*>(sfse->QueryInterface(kInterface_Messaging));
+	g_state.tasks = static_cast<const SFSETaskInterface*>(sfse->QueryInterface(kInterface_Task));
+	if (!messaging || !g_state.tasks) {
+		return Refuse("SFSE gave no messaging or task interface");
+	}
+#ifdef LS_DEV_DENSITYTEST
+	const auto* trampoline = static_cast<const SFSETrampolineInterface*>(sfse->QueryInterface(kInterface_Trampoline));
+	if (dev::Verify(g_state.library, g_state.library_image, false)) {
+		dev::Plan(trampoline, handle, Base());
+	} else {
+		log::Line("LS dev REFUSED a dev seat check failed: no observer seat; the settings still apply");
+	}
+	dev::ReadIni(GameFolder(), Base());
+#endif
+	// From here on the DLL must stay loaded: the task (and in the dev build the branch pool) points into it.
+	HMODULE self = nullptr;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&SFSEPlugin_Load), &self)) {
+		return Refuse("the plugin could not pin itself in memory");
+	}
+	if (!messaging->RegisterListener(handle, "SFSE", OnMessage)) {
+		return Refuse("SFSE did not take the message listener");
+	}
+	g_state.planned = true;
+	log::Line("LS all %u checks passed; the task starts once the game data has loaded", g_state.checks);
+	return true;
+}

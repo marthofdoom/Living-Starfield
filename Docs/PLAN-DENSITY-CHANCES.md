@@ -88,7 +88,7 @@ Subrecord order: `EDID`, `NNAM` name, `DNAM` description, `TNAM` 1, `VNAM` defau
 | `LS_Density_SitesPerBlock` (N) | 4, 10, 1 | 10 | the real draw, "N-2 or N-1 per block"; N = 6 says "about vanilla (4 or 5; vanilla is always 4)" |
 | `LS_Spacing_Standard` | 300, 600, 50 | 300 | metres; 400 says vanilla |
 | `LS_Spacing_POI` | 300, 800, 50 | 400 | metres; 600 says vanilla |
-| 9 x chance | 5, 90, 5 | 25/35/50, 35/60/70, 50/75/90 | percent; description gives the vanilla real chance from `density/verify_sitechances.py` |
+| 9 x chance | 5, 90, 5 | 25/35/70, 35/60/85, 50/75/90 (High raised by marth 2026-12-22; were 50/70/90) | percent; description gives the vanilla real chance from `density/verify_sitechances.py` |
 
 - **The upper end of N and the lower ends of the two spacings are the tested breaking point (section 6).** Until that test has run the file ships the defaults as the limits on the dense side: N stops at 10, spacing at 300 and 400. The test then moves them outward. Lower N limit 4 (draws 2 or 3, about half of vanilla); the looser ends of spacing are the vanilla values or above.
 - Every min is a multiple of its step (finding 6).
@@ -159,7 +159,7 @@ Forms are looked up at every poll and never cached: whether a game reset frees a
 | `fPlanetContentMaxNewWorldspacesPerScan` | `f32 [0x5E8F1D0]` | 0.8 x N (M6) |
 | `PCM_BlockCreationMinDensity_Standard` 0x25ECD0 | `f32 [glob + 0x48]` | option |
 | `PCM_BlockCreationMinDensity_POI` 0x25ECD1 | same | option |
-| nine chance globals (ids in `PLAN-STARTER.md` 6.3) | same | `min(99, round(percent x boost)) - 1`, boost 1.0 in R |
+| nine chance globals (ids in `PLAN-STARTER.md` 6.3) | same | `min(99, round(percent x boost)) - 1`, a half rounds up (85 x 1.1 = 93.5 -> 94); boost 1.0 in R. At the later 1.1 the High defaults 70/85/90 give 77/94/99 (stored 76/93/98) |
 
 - With N = 10 and the default spacings and chances every target equals the ESM override, so the DLL writes nothing on a default setup, and a setup without the DLL behaves the same.
 - `uPlanetContentMinWorldspaceRequestsPoints` (0x5E8F190) is read, logged and required to be 0 (DATA: Starfield.esm sets 0). If it is not below 3 x N the points write is skipped and logged.
@@ -370,10 +370,10 @@ The full design is a separate plan. The repetition numbers of section 6 are its 
 ### 8.1 Offline (`build.sh`, no game)
 
 1. `HostTest`: every row of section 5 against the exe (id -> RVA -> bytes); the four dev seats' bytes and call targets; each registration stub names the expected string and object.
-2. `Limits`: every option at min, max, off step, out of range; N -> (N, N - 2, 3N, 0.8N) for every N in range; Min < Max for every N; chance 90 with boost 1.1 -> stored 98; no stored value of 99 or more.
+2. `Limits`: every option at min, max, off step, out of range; N -> (N, N - 2, 3N, 0.8N) for every N in range; Min < Max for every N; chance 90 with boost 1.1 -> stored 98, 85 -> 93 (93.5 rounds up), 70 -> 76; no stored value of 99 or more.
 3. `PairWrite`: a model with our stores, one reader's two loads, and the engine's own writes (reset: Max 3, Min 2; then the plugin values in record order, Max before Min and Min before Max both tried) placed at every point between our stores. For every ordered pair of N values: every state our store leaves has Min < Max, the reader never pairs Min >= Max across one of our stores, the target is reached, and an invalid start is repaired in one turn. Includes a target change during the wait, the armed-watch case, the hold of rule 8 (a reader holding a pre-reset Max never pairs it with our Min), and the repair order of rule 3 for every invalid start.
 4. `FrameGate`, `LoadWatch`: the tests of marth Loot Fix, unchanged.
-5. `esm/verify.py`: header flags 0x1, one master, record counts (D: 5 + 1 + 3 + 6; R: + 9 + 18), every id inside its range, no id of the previous build missing; the 24 overrides byte-equal to the records `density/generate.py` and `density/generate_sitechances.py` produce; `verify_sitechances.py`'s exact evaluation still gives 25/35/50, 35/60/70, 50/75/90; each `GPOF` equal field by field in order and sizes to the decoded POI Cooldown option; every `VORV` = min + i x step, every `VORN` = 0, min a multiple of step, default on a step; the four `GMST` and eleven `GLOB` defaults equal `Limits.h`'s targets for the default options; all eleven target `GLOB` records constant in Starfield.esm; the five campaign `GLOB` records not constant.
+5. `esm/verify.py`: header flags 0x1, one master, record counts (D: 5 + 1 + 3 + 6; R: + 9 + 18), every id inside its range, no id of the previous build missing; the 24 overrides byte-equal to the records `density/generate.py` and `density/generate_sitechances.py` produce; `verify_sitechances.py`'s exact evaluation still gives 25/35/70, 35/60/85, 50/75/90; each `GPOF` equal field by field in order and sizes to the decoded POI Cooldown option; every `VORV` = min + i x step, every `VORN` = 0, min a multiple of step, default on a step; the four `GMST` and eleven `GLOB` defaults equal `Limits.h`'s targets for the default options; all eleven target `GLOB` records constant in Starfield.esm; the five campaign `GLOB` records not constant.
 6. `LoadTest`: the DLL loads into the stand-in and prints `LS READY ... patches=0`; with a wrong address library it prints `LS REFUSED` and registers nothing.
 7. Release DLL: exports `SFSEPlugin_Load`, `SFSEPlugin_Version`; imports KERNEL32 only (plus SHELL32 and ole32 for the log folder); no `VirtualProtect` import; the string `LS_DEV` absent.
 8. Build guards as marth Loot Fix: includes, no CommonLib reference, no personal path, `/Brepro` twice gives the same DLL.

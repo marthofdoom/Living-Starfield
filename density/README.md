@@ -35,10 +35,10 @@ The roll is an integer 0-99 tested with `<=`, so a stored value N gives N+1 perc
 |---|---|---|---|
 | 01_Low_Uncivilized | 7 | 25 | 24 |
 | 02_Medium_Uncivilized | 30 | 35 | 34 |
-| 03_High_Uncivilized | 50 | 50 | 49 |
+| 03_High_Uncivilized | 50 | 70 | 69 |
 | 01_Low_Civilized | 25 | 35 | 34 |
 | 02_Medium_Civilized | 50 | 60 | 59 |
-| 03_High_Civilized | 60 | 70 | 69 |
+| 03_High_Civilized | 60 | 85 | 84 |
 | 01_Low_Settled | 35 | 50 | 49 |
 | 02_Medium_Settled | 60 | 75 | 74 |
 | 03_High_Settled | 75 | 90 | 89 |
@@ -56,8 +56,8 @@ CNDF (new conditions are appended at the end of each record, so the roll CTDA ke
 
 `verify_sitechances.py` also evaluates the decoded condition tree of the built file exactly (every roll enumerated,
 away from a landing) for each tier combination x (uncivilized, civilized, settled near, settled far) and requires
-25/35/50, 35/60/70, 50/75/90. Residual: a world that is Low and High but not Medium would roll both tiers (62.5% /
-80.5% / 95%); it is shown in the output as a diagnostic row and is not expected to occur.
+25/35/70, 35/60/85, 50/75/90. Residual: a world that is Low and High but not Medium would roll both tiers (77.5% /
+90.25% / 95%); it is shown in the output as a diagnostic row and is not expected to occur.
 
 The later runtime multiplier (up to 1.1 with settled level) must work on the intended percentage first, cap at 99,
 then subtract 1 to get the stored value.

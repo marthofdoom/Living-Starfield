@@ -15,10 +15,10 @@ gen = importlib.util.module_from_spec(_s); _s.loader.exec_module(gen)
 GLOB_CHANGES = [
     ('PCM_BlockCreation_HabitabilityChance01_Low_Uncivilized',    0x00119C,  7.0, 25),   # stored 24
     ('PCM_BlockCreation_HabitabilityChance02_Medium_Uncivilized', 0x0011AA, 30.0, 35),   # stored 34
-    ('PCM_BlockCreation_HabitabilityChance03_High_Uncivilized',   0x0011B4, 50.0, 50),   # stored 49
+    ('PCM_BlockCreation_HabitabilityChance03_High_Uncivilized',   0x0011B4, 50.0, 70),   # stored 69
     ('PCM_BlockCreation_HabitabilityChance01_Low_Civilized',      0x0011A2, 25.0, 35),   # stored 34
     ('PCM_BlockCreation_HabitabilityChance02_Medium_Civilized',   0x0011A7, 50.0, 60),   # stored 59
-    ('PCM_BlockCreation_HabitabilityChance03_High_Civilized',     0x0011AD, 60.0, 70),   # stored 69
+    ('PCM_BlockCreation_HabitabilityChance03_High_Civilized',     0x0011AD, 60.0, 85),   # stored 84
     ('PCM_BlockCreation_HabitabilityChance01_Low_Settled',        0x276752, 35.0, 50),   # stored 49
     ('PCM_BlockCreation_HabitabilityChance02_Medium_Settled',     0x276751, 60.0, 75),   # stored 74
     ('PCM_BlockCreation_HabitabilityChance03_High_Settled',       0x2EDF20, 75.0, 90),   # stored 89

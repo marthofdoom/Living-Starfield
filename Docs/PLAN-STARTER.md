@@ -291,7 +291,7 @@ M5 approved: the 24 override records of `LivingStarfield-Density.esm` and `Livin
 
 | Option | Steps (VORV) | Default | Vanilla |
 |---|---|---|---|
-| 9 x chance (low/medium/high x uncivilized/civilized/settled) | 5 to 90 by 5 (18 steps) | 25/35/50, 35/60/70, 50/75/90 | real 8/31/51, 26/51/61, 36/61/76 |
+| 9 x chance (low/medium/high x uncivilized/civilized/settled) | 5 to 90 by 5 (18 steps) | 25/35/70, 35/60/85, 50/75/90 (High raised by marth 2026-12-22) | real 8/31/51, 26/51/61, 36/61/76 |
 | Sites per block (N) | 4 to 10 by 1 until the breaking-point test moves the top | 10 (draws 8 or 9) | always 4 (2026-12-22: the settings are 4 and 5, and the game draws Min to Max - 1; N gives N - 2 or N - 1) |
 | Minimum spacing, standard | 300 to 600 by 50 | 300 | 400 |
 | Minimum spacing, points of interest | 300 to 800 by 50 | 400 | 600 |
@@ -309,7 +309,7 @@ No event sink is needed: a gated per-frame task reads the options every 15 frame
 
 One table `Limits.h`: per option min, max, step, default, target. Out of range or not on a step: use the nearest valid step, log once.
 
-- Chance: `effective = min(99, round(percent x boost))`, `stored = effective - 1`. `boost` is 1.0 in the starter (settled level does not exist yet) and at most 1.1 later; the function and its test ship now (90 x 1.1 -> 99 -> stored 98). Targets: `f32 [glob+0x48]` of the nine `PCM_BlockCreation_HabitabilityChance*` globals (Starfield.esm ids 0x00119C, 0x0011AA, 0x0011B4, 0x0011A2, 0x0011A7, 0x0011AD, 0x276752, 0x276751, 0x2EDF20; DATA, `density/generate_sitechances.py`). `HabitabilityRoll_Override` stays the literal 75.
+- Chance: `effective = min(99, round(percent x boost))`, `stored = effective - 1`. `boost` is 1.0 in the starter (settled level does not exist yet) and at most 1.1 later; the function and its test ship now (90 x 1.1 -> 99 -> stored 98; a half rounds up, 85 x 1.1 = 93.5 -> 94 -> stored 93). Targets: `f32 [glob+0x48]` of the nine `PCM_BlockCreation_HabitabilityChance*` globals (Starfield.esm ids 0x00119C, 0x0011AA, 0x0011B4, 0x0011A2, 0x0011A7, 0x0011AD, 0x276752, 0x276751, 0x2EDF20; DATA, `density/generate_sitechances.py`). `HabitabilityRoll_Override` stays the literal 75.
 - Spacing: `PCM_BlockCreationMinDensity_Standard` 0x25ECD0 and `_POI` 0x25ECD1, same store.
 - Sites per block N: setting values (object + 8; READ from the registration stubs):
 
