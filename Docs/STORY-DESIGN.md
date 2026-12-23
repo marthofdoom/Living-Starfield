@@ -386,7 +386,7 @@ Never faded: the builder's identity, and anything in a secret or sealed place un
 
 marth's ruling, encoded (A 4.14 rules 1 to 10, B 6.4):
 
-1. Militant holders who lose a site by force are dead. A survivor is the rare exception: at most one, and always with a role in the new chapter (captive, in hiding, fled, turned).
+1. Militant holders who lose a site by force are dead. A survivor is the rare exception: at most one, and always with a role in the new chapter (captive, in hiding, fled, turned). Prisoners and retreating troops that the war layer counts (`WAR-DESIGN.md` 5.2) are held or gone elsewhere: they come from the force in the system, never from this site's own people.
 2. The dead stay dead: never placed alive, no later text, never "seen".
 3. Only the same faction, on recapture, brings one or two people who knew the dead. Another faction has stances, not memories.
 4. Among soldiers and outlaws the tie is service: a comrade, or the commander who sent them. Family is rare there and commoner among civilian, settler and corporate holders. Weights are data (decision SD10).

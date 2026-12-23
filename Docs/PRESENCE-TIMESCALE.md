@@ -131,15 +131,15 @@ Every system holds these numbers, and the stage names are only **labels read fro
 | Peace returns, or does not | Who wins | Supply and morale | A lost fight, a cut line |
 
 **Rules of war**
-(World roles, the map display, troop effects and further truths of war: `WAR-DESIGN.md`.)
-1. **Supply** follows the grav lanes from the home hub. Friendly systems make the route cheaper (x0.55), hostile ones dearer (x2.6). Reach falls to 37% at a route cost of 9 parsecs.
-2. **Income and upkeep.** Each faction gains strength from home and from the wealth it holds. Troops far from home cost more. If upkeep exceeds income, the whole faction's supply drops.
-3. **Staff decisions** once per 24 universal hours: first reinforce, then answer calls or attack where the odds look good. Troops need travel time.
+(The full rules, all numbers, the map display and the effects on troops: `WAR-DESIGN.md` 3 and 5. This is the short form.)
+1. **Supply** follows the grav lanes from the home hub. Friendly systems make the route cheaper (x0.55), hostile ones dearer (x2.6). Reach falls to 37% at a route cost of 9 parsecs. Troops live on a stock that follows this with a delay of about three days.
+2. **Income and upkeep.** Each faction gains strength from home and from the wealth it holds. Troops far from home cost more, and worlds with a cut lane pay less. If upkeep plus the strength sent out exceeds income, the whole faction grows weaker (overstretch).
+3. **Staff decisions** once per 24 universal hours: first reinforce, then answer calls or attack where the odds look good. Troops need travel time. Staffs work from estimates: 15% error near home, 30% far away, and reports 2 hours old per lane hop.
 4. **Engagements:** each hour a contested system has a **4.8% chance** of one fight over one site, about one every 21 game hours.
-   Chance to win = A^1.4 / (A^1.4 + B^1.4), where A and B are strength x morale x supply. Larger sites are harder to take.
-5. **Losses:** the loser loses about 10% strength and 5 points of morale, the winner about 4.5%. A side leaves when it falls below 30% of the other or its morale breaks. Survivors return to the reserve.
+   Chance to win = A^1.4 / (A^1.4 + B^1.4), where A and B are strength x (0.4 + 0.6 x morale) x f(supply) x budget cover, with f(supply) = 0.35 + 0.65 x min(1, 1.5 x supply). Larger and long-held sites are harder to take. A won attack takes the site in 57% of cases.
+5. **Losses:** a lost fight costs about 8% of strength and 3 points of morale, a won one about 3%. After a lost fight a side may break: more likely when badly supplied, without reserves, surrounded, surprised or low in morale. It always leaves below 30% of the other's strength or 25% morale. With a way out 60% return to the reserve, without one 15%.
 6. **A system changes hands** when one side holds sites worth **60%** of its weight.
-7. The home systems of UC, Freestar and the Fleet can be besieged but not lost (as proposed in D8).
+7. The home systems of UC, Freestar and the Fleet hold by overwhelming force, not by a rule (see "Decided", 5). The simulation still keeps them fixed.
 
 **Site weights (ASSUMPTION)**
 
@@ -191,7 +191,7 @@ Play hours use 14 game hours each.
 | Tick | 1 hour | about 4 min |
 | Staff decision | 24 hours | 1.7 h |
 | Engagement in a contested system | every 21 hours on average | 1.5 h |
-| Troops arriving in reach | 6 hours, plus 10 for each fall in reach to 37% | 0.4 to 2 h |
+| Troops arriving in reach | 6 hours / supply | 0.4 to 3.5 h |
 | Mining growth (time constant) | 300 hours (12.5 days) | 21 h |
 | Settlers arriving | 360 hours (15 days) | 26 h |
 | Settlers leaving | 70 hours (3 days) | 5 h |
@@ -199,11 +199,13 @@ Play hours use 14 game hours each.
 | Morale recovery | 250 hours | 18 h |
 | Clean-up | one local day | see 4.2 |
 
-**Why these give about 140 hours.** 140 x 4.8% = about 7 fights. A side that loses five of them keeps about 0.9^5 = 59% of its strength from those alone. Pursuit losses, the fights it won and falling morale bring it near its breaking point. The simulation sets the exact figure.
+**Why these give about 140 hours.** 140 x 4.8% = about 7 fights. A side that loses five of them keeps about 0.92^5 = 66% of its strength from those alone. By then thin supply, low morale or a missing reserve has usually broken it: about three quarters of retreats come before the 30% limit. The simulation sets the exact figure.
 
 ## 6. Simulation
 `_local/research-tools/presence/`: `sim.py` (model), `cal.py` (fronts), `final.py` (all tests), `results.txt` (output).
 It uses the 120 real systems with their real positions and owners (READ). Lanes link each system to its nearest neighbours. Resources, sites, starting garrisons, extra starting holdings and the Ecliptic hub's position are random or ASSUMPTION. Main run: 24 galaxies x 120 days. The first 20 days are left out.
+
+**The tables below come from the first rule set.** With all rules of `WAR-DESIGN.md` 5 the pace is the same within the noise: 43% of fronts change hands, median 134 game hours, 3.1 play hours with the player (48 and 24 galaxies; `WAR-DESIGN.md` 5.6). Sections 6.3 and 6.4 were not run again.
 
 ### 6.1 Fronts without the player
 A front is a non-home system held by someone where two hostile powers meet. Pauses of up to 72 game hours count as the same front.
@@ -285,7 +287,10 @@ All are war and presence rates. None touches the clock.
 | Clean-up time | 1 local day | 0.5 to 3 | When a taken site is redecorated | ini |
 | Longest clean-up | 72 hours | 24 to 2,400 | Venus, Pluto, Alchiba V | ini |
 | Engagement chance per hour | 0.048 | 0.025 to 0.10 | Speed of fronts | ini |
-| Loser / winner losses | 10% / 4.5% | 5 to 20% | Fights to a decision | ini |
+| Loser / winner losses | 6% + pursuit 1.2% / 2.7% | 3 to 12% | Fights to a decision | ini |
+| Chance that a won attack takes the site | 57% | 40 to 90% | Speed of fronts | ini |
+| Break chance after a lost fight; factor for the holder | 1.7%; 0.8 | 1 to 5%; 0.3 to 1 | Length of fronts; share that change hands | ini |
+| Holder's bonus in orbit | 0.05 | 0 to 0.15 | Share that change hands (24-galaxy tests: 0 gave 54%, 0.1 gave 35%) | ini |
 | Share needed to change hands | 60% | 51 to 80% | Length of fronts, player hours | ini |
 | Site weights | 1 / 3 / 8 / 20 | | Worth of bigger bases | ini |
 | Supply reach | 9 pc | 5 to 15 | How far a faction can fight | ini |

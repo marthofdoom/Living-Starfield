@@ -1,6 +1,8 @@
 # Research: which truths of war we model, and how
 
-Status: research draft for marth, 23 December 2026. Feeds `WAR-DESIGN.md` section 5 (paste-ready text in section 5 below). Nothing here is built.
+Status: research, 23 December 2026, second version after marth's rulings. **The rules and numbers in force are in `WAR-DESIGN.md` sections 3 to 5; where this file differs, that one counts.** This file holds the evidence, the test results and the options. Nothing here is built.
+
+**marth's rulings applied:** Lite is not a limited simulation, so every rule is in both versions. Scouting by the player also helps the side they are pledged to. Prisoners exist as counts held elsewhere. Nothing that fits is left out unless leaving it out helps; the exclusions are in `WAR-DESIGN.md` 7.
 
 **Marks**
 - **CHECKED**: figure or finding looked up in this session (links in section 7; several only as a search summary, not the full text).
@@ -12,28 +14,34 @@ Status: research draft for marth, 23 December 2026. Feeds `WAR-DESIGN.md` sectio
 ## 1. Short version
 
 - The current model already has the most important truths: strength fades with distance, odds decide without guaranteeing, defenders have an edge, civilians flee fast and return slowly.
-- Six things in it are wrong or do nothing today (1.1). They should be fixed before anything is added.
-- Lite needs nine small rules. The full mod adds twelve more. The simulated parts keep the pace (section 4): a median of 136 to 137 game hours (about 10 play hours) without the player and 2.5 to 2.9 play hours with them.
-- **Ratios are real, durations are compressed.** A front here takes about 6 days; real campaigns take weeks to months. We keep historical proportions (odds, loss shares, days of supply against length of campaign) and shorten the calendar. Marlborough's sieges averaged 36 days (CHECKED); ours take about 11 if nobody attacks, fewer with fights.
+- Six things in it were wrong or did nothing (1.1). All are fixed in the rule set.
+- 26 truths are covered. With all rules on together the pace holds (section 4): 43% of unaided fronts change hands, median 134 game hours (9.6 play hours), 3.1 play hours with the player.
+- **Ratios are real, durations are compressed.** A front here takes about 6 days; real campaigns take weeks to months. We keep historical proportions (odds, loss shares, days of supply against length of campaign) and shorten the calendar. Marlborough's sieges averaged 36 days (CHECKED); ours take 11 to 15 if nobody attacks, fewer with fights.
 
-### 1.1 Problems in the current model
+### 1.1 Problems in the first model
 
 | # | Problem | Evidence | Fix |
 |---|---|---|---|
 | C1 | `WAR-DESIGN.md` 3 says odds use strength x morale x supply. The pace simulation never did that: supply and morale each have a floor | SIM: with plain multiplication only 23% of fronts change hands (42% now) and the median rises from 132 to 217 hours. At supply 0.41 an even fight falls to 22% instead of 40% | Use the simulation's formula (T1) and change the sentence in `WAR-DESIGN.md` |
-| C2 | A lost fight costs 19% of strength, not the "about 10%" in `PRESENCE-TIMESCALE.md` rule 5. The code adds a pursuit loss of 6% of the winner's strength | SIM, 48 galaxies. Real forces usually quit a battle below 10% casualties (McQuie, CHECKED) | Pursuit loss 6% to 2%: a lost fight then costs 13% |
+| C2 | A lost fight costs 19% of strength, not the "about 10%" in `PRESENCE-TIMESCALE.md` rule 5. The code adds a pursuit loss of 6% of the winner's strength | SIM, 48 galaxies. Real forces usually quit a battle below 10% casualties (McQuie, CHECKED) | Smaller losses all round: a lost fight costs 8%, a won attack takes the site in 57% of cases instead of 90%. Fights stay as frequent as before |
 | C3 | Sides leave because they are outnumbered (78%) or out of morale (22%). Nothing represents being flanked, cut off or out of reserves | McQuie: 64% of defeats came from enemy manoeuvre, 12% from firepower, 12% from having no reserves left (CHECKED) | Break check after each lost fight (T7) |
-| C4 | Overstretch never happens. Income always covers upkeep, so the faction supply value stays at 1.0 and reserves never run out | SIM: over budget 0% of days, reserve empty 0% of days. Upkeep x2 halves the active fronts, x3 nearly ends the war | Do not raise upkeep. Income arrives only from connected worlds (T18). Tune upkeep last and in small steps (try x1.2 first; not simulated) |
+| C4 | Overstretch never happens. Income always covers upkeep, so the faction supply value stays at 1.0 and reserves never run out | SIM: over budget 0% of days, reserve empty 0% of days. Upkeep x2 halves the active fronts, x3 nearly ends the war | Count the whole cost of war: upkeep plus the net strength sent out in the last ten days (T18). SIM: a faction is then overstretched on 31% of days, and the pace does not move |
 | C5 | "Morale -2 a day" below supply 0.3 does nothing: normal recovery at morale 0.5 is +3.4 a day | Arithmetic from the code (0.004 per hour towards 0.85) | Recovery stops below 0.3; then -5 a day, or -10 below 0.1 (T8) |
 | C6 | Every staff knows every enemy strength exactly and at once | Contradicts the in-game fact that no message crosses between systems faster than a ship (`RESEARCH-STORY-OPUS.md` 3) | Estimates with error and age (T11, T12) |
 
-Two conflicts with other documents:
-- **Prisoners.** `STORY-DESIGN.md` 8.3 says militant holders who lose a site by force are dead, with at most one survivor. The simulation returns 60% of a beaten force to the reserve. Both hold if we separate them: at the **site** taken by force the 8.3 rule applies; the 60% are the forces **elsewhere in the system** that get away. See T9.
-- **Mechs.** `DESIGN.md` Phase 4 sends "mechs or robots" to active war zones. The Armistice outlaws mechs (`RESEARCH-STORY.md`, lore table). For UC and Freestar this should read robots only.
+### 1.2 What the game says about the Armistice and prisoners
+
+Searched: all English text of the base game, Shattered Space, Terran Armada and the smaller add-ons, dialogue included (235,171 strings; 80 passages name an armistice).
+
+- **Terms named:** mechs and xenoweapons outlawed, the research sealed in the Armistice Archives, fleet sizes capped, "a vast reduction in standing forces", and the UC's active commanders put on trial (`UC_NA_CL_ArchivesScene`, `DialogueUCFactionNewAtlantis`). House Va'ruun is the third signatory.
+- **Prisoners: the Armistice says nothing.** But they exist in the game. SysDef's brig on the Vigilance is "for captured pirates and prisoners of war". Its chief: "the rules for P.O.W.'s technically don't apply to pirates. It's more of an ethical line we have to be mindful of" (`DialogueUCVigilance`). Another SysDef officer expects "a prisoner trade with the Freestar Collective" (`CFSD01`).
+- **For us:** rules for prisoners of war exist, though not from the Armistice. UC and Freestar hold captured outlaws humanely, with no duty to exchange them. A formal trade is known only between UC and Freestar, so outlaw prisoners come back by ransom, deals, rescue or escape.
+
+Fixed in the other documents: `DESIGN.md` Phase 4 no longer sends mechs. `STORY-DESIGN.md` 8.3 now says that counted prisoners and retreating troops come from the force in the system, never from the site's own people.
 
 ## 2. The truths
 
-Each entry: what is real, what we have, the rule, what the player sees, the event. Event types are listed with their values in section 3.2.
+Each entry: what is real, what the first model had ("Now"), the rule, what the player sees, the event. Numbers in force: `WAR-DESIGN.md` 5. Event types and values: `WAR-DESIGN.md` 4.
 
 ### A. Supply and reach
 
@@ -50,9 +58,7 @@ Each entry: what is real, what we have, the rule, what the player sees, the even
 | 0.1 | 0.45 | 24% | do not arrive below 0.12 |
 | 0 | 0.35 | 19% | none |
 
-The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down to about 0.3. Keep one of the two.
-
-- The defender counts in `WAR-DESIGN.md` 3 (-10%, -25%, -40%) almost equal `f(s)`. Use `f(s)` for the count too, so the player meets exactly the weakness the odds describe. In a live fight the thinner garrison **is** the penalty; do not also weaken it by a hidden factor.
+- The defender counts first planned (-10%, -25%, -40%) almost equal `f(s)`. Use `f(s)` for the count too, so the player meets exactly the weakness the odds describe. In a live fight the thinner garrison **is** the penalty; do not also weaken it by a hidden factor.
 - Player: numbers of guards, gear and med packs. Event: `supply_changed`.
 
 **T2. Armies live on stocks, so a cut line bites late.** A US brigade is organised for about three days of supply (CHECKED).
@@ -73,8 +79,8 @@ The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down
 
 **T5. Blockade and siege.** Blockades leak: most Confederate blockade runs succeeded, about 75 to 80% over the war by common estimates, falling late (CHECKED, sources disagree).
 - Now: "0 = cut off" exists in the table only.
-- Rule: orbit control O (T15) scales the flow: `flow x (1 - 0.8 x max(0, 2O - 1))`. It never reaches zero. A cut-off garrison follows T2 and T8: from full stock it is under 0.3 after 3.6 days and under 0.1 after 6.9, and its morale falls from 0.8 to breaking after about 11 days in all. Every lost fight shortens that. A home hub has ten days of stock (240 h) and its own production.
-- An attacker with odds of 0.8 to 1.5 who can cut every lane besieges instead of assaulting.
+- Rule: above 0.6 of the orbit (T15) the enemy cuts the flow, down to 20% at 1.0. It never reaches zero. A garrison with a completely cut lane follows T2 and T8: from full stock it is under 0.3 after 3.6 days and under 0.1 after 6.9, and its morale falls from 0.8 to breaking after about 11 days in all; under a leaky blockade about 15. Every lost fight shortens that. A home hub has ten days of stock (240 h) and its own production.
+- An attacker with 0.7 to 1.5 times the holder's strength and more than 0.55 of the orbit besieges instead of assaulting: 40% of the usual fights.
 - Player: rationing texts, a garrison that offers terms, relief as an operation. Events: `siege_start`, `siege_relieved`, `siege_ended`.
 
 ### B. The fight
@@ -87,24 +93,24 @@ The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down
 | Model | 44% | 58% | 68% | 79% |
 
 - Lanchester: the square law (modern aimed fire) and the linear law (hand-to-hand, area fire) would be exponents 2 and 1. Fitted to Kursk and the Ardennes, neither fits well (Lucas and Turkes, CHECKED). 1.4 lies between them and is defensible.
-- Rule to add (full): **entrenchment.** The bonus is multiplied by 0.85 for the first day after a takeover, rising to 1.15 after ten days. SIM: pace unchanged.
-- Rule to add (full): **unequal odds, unequal losses.** With q = winner's strength / loser's, the loser's loss is multiplied by q^0.25 and the winner's divided by it, limited to 0.5 to 2. That lies between losses in proportion and losses in equal number.
+- Rule: **entrenchment.** The bonus is multiplied by 0.85 for the first day after a takeover, rising to 1.15 after ten days. SIM: pace unchanged.
+- Rule: **unequal odds, unequal losses.** With q = winner's strength / loser's, the loser's loss is multiplied by q^0.25 and the winner's divided by it, limited to 0.5 to 2. That lies between losses in proportion and losses in equal number.
 - Player: a freshly taken site has open approaches; an old one has barricades and turrets. Events: `site_fortified`, and the odds stored on `engagement`.
 
 **T7. Units break before they are destroyed, usually by manoeuvre.** McQuie, 52 battles from 1941 to 1982: envelopment, encirclement or penetration 33%, a neighbour withdrawing 13%, no reserves 12%, casualties 10%, surprise 8%; most quit below 10% losses (CHECKED). Clark 1954 and Dupuy's 1988 study agree that casualties alone seldom cause it.
 - Now: wrong emphasis (C3).
-- Rule: after each lost fight the loser leaves with chance `p x (1 + 2 [supply < 0.3] + 2 [no reserve] + 3 [no way out: every neighbouring system hostile] + 2 [surprised] + 2 x max(0, 0.6 - M) / 0.35)`. p is 3.5%, times 0.35 for the side that holds the system. The old limits (30% of the enemy's strength, morale 0.25) stay as a backstop. SIM: breaks then end 45% of contests in the Lite set and 35% in the full set.
+- Rule: after each lost fight the loser leaves with chance `p x (1 + 2 [supply < 0.3] + 2 [no reserve] + 3 [no way out: every neighbouring system hostile] + 2 [surprised] + 2 x max(0, 0.6 - M) / 0.35)`. p is 1.7%, times 0.8 for the side that holds the system. The old limits (30% of the enemy's strength, morale 0.25) stay as a backstop. SIM: such breaks end 48% of contests, collapsed morale 28%, being outnumbered 24%.
 - Killing a named commander costs the garrison 10 points of morale; loss of leadership is often named as a cause.
 - Player: defenders who fall back or give up with half their people alive. Events: `force_broke` with its cause, `withdrew`, `commander_killed`.
 
 **T8. Morale needs supply, rest and success.** Fighting power falls after long unrelieved combat; WWII studies put it at roughly 60 to 240 days depending on intensity (CHECKED, secondary sources).
 - Now: morale moves with wins, losses and the faction's budget. Rest is missing.
-- Rule: in a contested system below supply 0.3 recovery stops and morale falls 5 points a day; below 0.1, 10 points. Full mod: recovery runs at a quarter speed for 24 h after a fight.
+- Rule: in a contested system below supply 0.3 recovery stops and morale falls 5 points a day; below 0.1, 10 points. Recovery runs at a quarter speed for 24 h after a fight.
 - Player: tired barks, neglected sites, more wounded. Event: `morale_low`.
 
 **T9. Defeat becomes disaster in the retreat; prisoners are taken when there is no way out.** Clausewitz, book IV on pursuit (KNOWN).
 - Now: 60% of survivors always return.
-- Rule: with a way out 60% return, 10% are captured, the rest scatter; with none, 15% return, 50% are captured. Scattered men join the local spacers at half strength. Prisoners are a **count** held elsewhere, exchanged or freed after 5 to 10 days. A taken site keeps the rule of `STORY-DESIGN.md` 8.3.
+- Rule: with a way out 60% return, 10% are captured, the rest scatter; with none, 15% return, 50% are captured. Scattered men join the local spacers at half strength. Prisoners are a **count** held elsewhere; after 5 to 10 days half of them return (1.2). A taken site keeps the rule of `STORY-DESIGN.md` 8.3.
 - Player: a brig scene, an exchange, a rescue job. Events: `prisoners_taken`, `prisoners_released`.
 
 **T10. Surprise is strong and short.** Dupuy's factors run from 1.10 (minor) to about 2.2 (complete), fading by a third a day over three days. He set them by judgement (CHECKED).
@@ -117,16 +123,16 @@ The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down
 **T11. Fog of war.** Clausewitz, book I (KNOWN). Lawrence's work suggests the main value of information is not being surprised oneself (CHECKED).
 - Now: perfect knowledge (C6).
 - Rule: each staff estimate of enemy strength is multiplied by a random log-normal error, sigma `0.15 x (2 - s)`: 15% near home, 30% at the end of reach. **Do not go higher:** SIM with 30 to 60% froze the war (24% of fronts changed hands, median 213 h).
-- Player: the starmap shows ranges and age ("about 40 to 60, reported 3 days ago"). Scouting a system gives its exact figures for 72 h and lowers the pledged side's error. Events: `intel_report`, `misjudged_attack`.
+- Player: the starmap shows ranges and age ("about 40 to 60, reported 3 days ago"). Scouting a system gives its exact figures for 72 h and gives the side they are pledged to the same exact figures (marth). Events: `intel_report`, `misjudged_attack`.
 
 **T12. Command is slow; orders arrive old.** Van Creveld, *Command in War* (KNOWN). Here it is also lore: news travels by ship.
 - Now: staffs decide daily, which already gives a rhythm. Keep it.
-- Rule: a staff sees each system as it was 2 h per lane hop ago, 72 h if the system is cut off. Losing a headquarters allows one new operation a day instead of three for ten days.
-- Player: a relief that arrives after the site fell; orders for a garrison that is gone. Events: `order_late`, `hq_lost`.
+- Rule: a staff sees each system as it was 2 h per lane hop ago, 72 h if the system is cut off.
+- Player: a relief that arrives after the site fell; orders for a garrison that is gone. Event: `order_late`.
 
 **T13. Concentration, and interior lines.** Jomini (KNOWN).
 - Now: concentration is modelled (attack only at 1.5 to 1, three operations a day, priority by value). Interior lines are not: all help comes from the hub.
-- Rule: a faction may move up to 30% of the strength above garrison need (T14) from a quiet friendly system within three hops, arriving in 3 h + 4 h per hop. The donor is really weaker meanwhile.
+- Rule: at most twice per staff day a faction moves 30% of the strength above garrison need (T14) from a quiet friendly system within three hops to one under pressure, arriving in 3 h + 4 h per hop. Quiet means no fight and no hostile neighbour. The donor is really weaker. SIM: without these limits factions made 10 to 12 shifts a day, stripped their borders, and the median fell to about 70 hours.
 - Player: patrols disappear from a quiet system because the front called; raiders notice. Events: `reinforcement_sent` with its origin, `garrison_thinned`.
 
 **T14. Holding ground costs troops.** Quinlivan 1995: about 20 security troops per 1,000 people for stabilisation, 1 to 4 for ordinary policing. Later work disputes a fixed ratio (CHECKED).
@@ -138,8 +144,8 @@ The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down
 
 **T15. Whoever holds the sky decides who gets reinforced.** Air superiority has the same role; Strangle again shows movement as the main effect (CHECKED).
 - Now: not modelled.
-- Rule: orbit control O per system, 0 to 1, from the ship part of both strengths. Ground strength x `(1 + 0.25 x (2O - 1))`, so 0.75 to 1.25. Below 0.5 reinforcements take twice as long; below 0.25 none land.
-- **Lite:** no fleets. O is 0.5 unless the player clears the enemy ships in orbit; then it is 0.75 for their side for 48 h.
+- Rule: orbit share O per system, 0 to 1, from the ship part of both strengths, with 0.05 for the holder (its batteries). Ground strength x `(1 + 0.15 x (2O - 1))`. Below 0.4 reinforcements take twice as long; below 0.2 they turn back. If the player clears the enemy ships, their side has at least 0.75 for 48 h.
+- SIM: the stronger first version (0.25, thresholds 0.5 and 0.25, no holder's bonus) made blockades feed on themselves: together with the other rules 67% of fronts changed hands in a median of 68 hours. The holder's bonus is the best control for how many fronts change hands.
 - Player: winning the space fight visibly helps below. Events: `orbit_won`, `landing_refused`.
 
 **T16. Terrain and climate fight too.** Non-battle deaths were about a fifth of US deaths in Iraq and Afghanistan; in older wars disease killed more than combat (CHECKED). Both sides suffer; the badly supplied side suffers more.
@@ -157,8 +163,8 @@ The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down
 
 **T18. Wars are won by the side that can pay longer.** Harrison: "Ultimately, economics determined the outcome" of WWII, after Axis skill had failed to win it early (CHECKED).
 - Now: income, upkeep and reserves exist, but blockaded worlds still pay (C4).
-- Rule: a world's income counts x `min(1, 1.5 s)`. In the simulation the wealth part is raised by 35% to keep totals. A cut world is lost to the economy before it is lost on the map.
-- Player: this is the measured "why" on the map. Event: `income_lost`.
+- Rule: budget cover S is income divided by upkeep **plus** the net strength sent out over ten days, so fighting beyond one's means has a price (C4). A world's income counts x `min(1, 1.5 s)`. In the simulation the wealth part is raised by 35% to keep totals. A cut world is lost to the economy before it is lost on the map.
+- Player: this is the measured "why" on the map. Events: `income_lost`, `overstretched`.
 
 **T19. War weariness.** Mueller 1971: public support fell with the logarithm of total casualties (CHECKED; disputed by Gartner and Segura).
 - Now: not modelled. DESIGN's desperation is related but works the other way: it makes a side bolder.
@@ -176,156 +182,140 @@ The code's own arrival formula, 6 - 10 ln(`s`) hours, gives nearly the same down
 - Player: deserters as spacers with a past; a guard post one man short. Event: `desertion`.
 
 **T22. Deterrence.** Huth and Russett 1984: success goes with a favourable **local** balance and close ties (CHECKED; later work differs).
-- Now: modelled well enough. Attackers need 1.5 to 1 against what is there, not against the faction. The estimate error makes it fail sometimes, as in life. No new rule.
-- Full mod: before attacking, a staff subtracts its own exposed neighbours: priority x 0.7 if a hostile neighbour outmatches one of them. Event: `attack_called_off`.
+- Now: mostly there. Attackers need 1.5 to 1 against what is there, not against the faction. The estimate error makes it fail sometimes, as in life.
+- Rule: an attack's priority counts x 0.7 if one of the attacker's own systems next to the target could be overrun. Event: `attack_called_off`.
 
 **T23. Hired soldiers fight for pay.** Machiavelli on mercenaries (KNOWN). In the game Ecliptic is a mercenary company.
 - Now: Ecliptic behaves like the Fleet.
-- Rule (full): Ecliptic breaks at p x1.5 but 75% get away. A desperate authority may hire it at one front for 20 days for 15% of daily income. If its budget cover falls below 0.5, the contract ends.
+- Rule: Ecliptic breaks at p x1.5 but 75% get away. A desperate authority may hire it at one front for 20 days for 15% of daily income. If its budget cover falls below 0.5, the contract ends.
 - Player: Ecliptic guards at a UC site, then gone. Events: `contract_signed`, `contract_ended`.
 
 **T24. Denial.** Retreating armies destroy what they cannot keep (KNOWN: Russia 1812, 1941).
 - Now: not modelled.
-- Rule (full): on an orderly withdrawal, 30% chance per depot or production site that it is left damaged. It gives no income until repaired. Not on civilian sites.
+- Rule: on an orderly withdrawal, 30% chance per depot or production site that it is left damaged. It gives no income until repaired. Not on civilian sites.
 - Player: the site condition the layout system already supports. Event: `site_denied`.
 
-### Dropped
+**T25. Only so many can fight in one place.** Force-to-space ratios are an old staff problem; mass has diminishing returns on narrow ground (KNOWN).
+- Now: not modelled. First dropped, back in after marth's ruling.
+- Rule: strength that counts fully in one fight is 3, 5, 9 or 16 by site size; anything above counts half.
+- Player: a small outpost can hold out against a big force for a while. The number of fighters a site can hold is limited by the game anyway. No event of its own.
 
-- **Attrition against manoeuvre as a chosen style:** already the result of T5, T7 and T13.
-- **Frontage limits, technology races, conscription, epidemics, propaganda, strategic bombing:** wrong scale, invisible to the player, or not supported by the lore.
-- **UC and Freestar as one command:** coalition friction is real, but a small effect. Keep them as separate staffs.
+**T26. A threatened state mobilises.** Both sides did in the great wars, at the price of later exhaustion (KNOWN).
+- Now: not modelled. First dropped as conscription, back in as recruiting: the UC already offers citizenship for service in the Vanguard.
+- Rule: a faction that lost a fifth of its systems within 30 days gets 25% more income for 30 days, at most every 60; then weariness rises.
+- Player: recruiting drives, more volunteers on patrol. Event: `mobilised`.
 
-## 3. Ranking
+### Re-check of the first "dropped" list
 
-### 3.1 Value against cost
+| Element | Now |
+|---|---|
+| Frontage, conscription | In (T25, T26) |
+| Attrition against manoeuvre | Already the result of T5, T7 and T13 |
+| Friction between UC and Freestar | Already there: their forces in one system never add up in a fight |
+| Epidemics, propaganda | Shown through non-battle losses (T16) and the news tone (T19), not as systems of their own |
+| Technology race, bombardment of worlds | Out, with reasons in `WAR-DESIGN.md` 7 |
 
-Value: how much it changes outcomes or what the player sees, 1 to 5. Cost: S is a line or two and one number, M needs new state or a selection step, L needs game content or a new system.
+## 3. Order of building
 
-| Rank | Truth | Value | Cost | Release |
-|---|---|---|---|---|
-| 1 | T1 one supply factor `f(s)` | 5 | S | **Lite** |
-| 2 | T7 break check, smaller pursuit loss | 5 | S | **Lite** |
-| 3 | T2 stocks | 5 | S | **Lite** |
-| 4 | T8 morale when cut off | 4 | S | **Lite** |
-| 5 | T11 estimate error and age | 4 | S | **Lite** |
-| 6 | T18 income only from connected worlds | 4 | S | **Lite** |
-| 7 | T3 pause after conquest | 4 | S | **Lite** |
-| 8 | T15 orbit control by the player | 4 | S to M | **Lite**; fleets in full (L) |
-| 9 | T9 outcome of a retreat, as counts | 3 | S | **Lite** (counts); scenes in full |
-| - | T6 odds formula, T12 daily staff, T22 deterrence | 5 | none | Already there |
-| 10 | T17 refugees arrive somewhere | 4 | M | Full, first |
-| 11 | T4 raids and convoys | 5 | M to L | Full. Lite may count the player destroying a supply ship as a hit |
-| 12 | T5 siege as a choice | 4 | M | Full. In Lite sieges happen by themselves through T2 and T8 |
-| 13 | T12 report delay | 3 | M | Full |
-| 14 | T16 environment | 3 | S | Full |
-| 15 | T6 entrenchment and unequal losses | 3 | S | Full |
-| 16 | T19 weariness | 3 | S | Full |
-| 17 | T13 and T14 interior lines, garrison need | 3 | M | Full |
-| 18 | T10 surprise | 3 | S | Full |
-| 19 | T20, T21 replacements, desertion | 2 | S | Full |
-| 20 | T24 denial | 3 | M | Full, after site conditions work |
-| 21 | T23 mercenary contracts | 3 | M | Full |
+Every rule goes into both versions. This is only the order. Value: how much it changes outcomes or what the player sees, 1 to 5. Cost: S is a line or two and one number, M needs new state or a selection step, L needs game content or a new system.
 
-### 3.2 Events for the story layer
-
-They add to `STORY-DESIGN.md` 2.3 and `WAR-DESIGN.md` 4 and fit the 16-byte event (type, day, actor, target, two causes, two values). Actor is the faction. The site log takes those that touch the site or its holder. Every event names its cause event, so a text can say why.
-
-| Event | Values | Who knows |
-|---|---|---|
-| `supply_changed`, `stock_low` | level before and after, in tenths | open at the site |
-| `rationing_start`, `rationing_end` | days of stock; item class | open |
-| `lane_cut`, `lane_restored` | lane; cause (lost world, raid, blockade) | command, until a ship arrives |
-| `shipment_late`, `shipment_lost`, `convoy_started` | days late; share lost | command; the site knows only "late" |
-| `offensive_stalled`, `depot_gained`, `depot_lost` | system; days until ready | open |
-| `siege_start`, `siege_relieved`, `siege_ended` | days; how it ended (stormed, terms, relieved, withdrew) | open |
-| `engagement` | estimated odds; losses on each side | open |
-| `surprise_attack`, `misjudged_attack` | expected and real strength | attacker's command |
-| `force_broke`, `withdrew` | cause (cut off, no reserve, surprised, flanked, losses, low morale); share left | open |
-| `commander_killed`, `hq_lost` | person or site | open |
-| `prisoners_taken`, `prisoners_released` | count; days held | open |
-| `reinforcement_sent`, `reinforcement_arrived`, `replacements_arrived` | origin; count | sender, then site |
-| `order_late`, `garrison_thinned` | hours old; count | command |
-| `orbit_won`, `orbit_lost`, `landing_refused` | hours held | open |
-| `site_fortified`, `site_denied` | level; damage | open |
-| `morale_low`, `nonbattle_losses`, `desertion` | level; count | open; desertion secret until roll-call |
-| `evacuation`, `refugees_arrived` | count; origin or destination | open |
-| `income_lost`, `war_weariness_rose`, `contract_signed`, `contract_ended`, `attack_called_off` | share; days | faction level, for news and command texts |
-
-Knowledge rule: an event reaches another system only after the delay in T12. A cut-off garrison may write "the relief is coming" up to three days after the relief was destroyed. That is the best story value in this list, and it needs nothing but the time stamp.
+| Order | Truth | Value | Cost |
+|---|---|---|---|
+| 1 | T1 one supply factor | 5 | S |
+| 2 | T7 break check, T6 smaller losses | 5 | S |
+| 3 | T2 stocks | 5 | S |
+| 4 | T8 morale when cut off, rest | 4 | S |
+| 5 | T11 estimates and age, T12 report delay | 4 | S to M |
+| 6 | T18 income by lane, cost of war | 4 | S |
+| 7 | T3 pause after conquest | 4 | S |
+| 8 | T15 orbit share | 5 | M |
+| 9 | T5 siege | 4 | M |
+| 10 | T4 raids and convoys | 5 | M; meeting the ships in space L |
+| 11 | T17 refugees | 4 | M |
+| 12 | T9 retreat and prisoners as counts | 3 | S; scenes L |
+| 13 | T13, T14 interior lines, garrison need | 3 | M |
+| 14 | T6 entrenchment, losses by odds; T25 room to fight | 3 | S |
+| 15 | T16 environment | 3 | S |
+| 16 | T19 weariness, T26 mobilisation | 3 | S |
+| 17 | T10 surprise, T20 replacements, T21 desertion, T22 exposed neighbours | 3 | S |
+| 18 | T24 denial | 3 | M, after site conditions work |
+| 19 | T23 Ecliptic contracts | 3 | M |
 
 ## 4. Pace check
 
-SIM, 48 galaxies x 120 days, first 20 days left out, same fronts as `PRESENCE-TIMESCALE.md` 6.1. The medians have a wide spread; differences below about 20 hours are noise.
+SIM, 48 galaxies x 120 days unless noted, first 20 days left out. Chance error is about 2 points on the share and 10 to 20 hours on the median (twice that with 24 galaxies).
 
-| Setting | Fronts changing hands | Median hours (25% / 75%) | Holder changes per day | Strength lost per lost fight |
-|---|---|---|---|---|
-| Current model | 42% | 132 (60 / 308) | 0.63 | 19% |
-| Plain strength x morale x supply | 23% | 217 (135 / 470) | 0.58 | 19% |
-| Estimate error 30 to 60% alone | 24% | 213 (87 / 472) | 0.57 | 20% |
-| **Lite set** | 40% | **136** (60 / 280) | 0.78 | 13% |
-| **Full set** | 36% | **137** (66 / 298) | 0.72 | 14% |
+| Setting | Fronts changing hands | Median hours (25% / 75%) | Strength lost per lost fight |
+|---|---|---|---|
+| First model | 42% | 132 (60 / 308) | 19% |
+| Plain strength x morale x supply | 23% | 217 (135 / 470) | 19% |
+| Estimate error 30 to 60% alone | 24% | 213 (87 / 472) | 20% |
+| All rules, first numbers (6 galaxies) | 67% | 68 (35 / 116) | 15% |
+| All rules, tuned, big rare fights (2.9% per hour) | 40% | 142 (66 / 313) | 14% |
+| **All rules, tuned, chosen** (4.8% per hour) | **43%** | **134** (68 / 340) | **8%** |
 
-**With the player** (they help one side as in `PRESENCE-TIMESCALE.md` 6.2; 8 galaxies each):
+The last two have the same pace. The chosen one keeps the fight frequency the player meets (one per 21 game hours at a front) and matches the evidence that most forces quit a battle below 10% losses.
 
-| Setting | Cases | Won within 3 h, alone | Won within 3 h, with the player | Median when their side starts under 20% |
-|---|---|---|---|---|
-| Current model | 61 | 5% | 62% | 2.9 h |
-| **Lite set** | 83 | 10% | 69% | **2.9 h** |
-| **Full set** | 69 | 17% | 70% | **2.5 h** |
+**With the player**, 24 galaxies. They clear the orbit first (10 minutes, again after 48 h) and then take sites as in `PRESENCE-TIMESCALE.md` 6.2. A killed commander costs 10 points of morale.
 
-The target was 42 game hours, about 3 play hours. The full set is slightly fast with the player; the in-game slider for player impact covers it.
+| Setting | Cases | Won within 3 h, alone | Won within 3 h, with the player | Within 10 h, with the player | Median when their side starts under 20% |
+|---|---|---|---|---|---|
+| First model | 211 | 14% | 73% | 98% | 2.6 h |
+| **All rules, chosen** | 234 | 13% | 60% | 98% | **3.1 h** (145 cases) |
 
-**Settings to carry over.** Common to both: stock 72 h, conquest pause 72 h, pursuit loss 2%, estimate error 0.15, supply morale as T8, income by lane.
+**One rule switched off** (24 galaxies, from the "big rare fights" setting: 40%, 142 h):
 
-| | Lite | Full |
+| Off | Fronts changing hands | Median hours |
 |---|---|---|
-| Engagement chance per hour (now 0.048) | 0.063 | 0.055 |
-| Break chance p; factor for the holder | 3.5%; 0.35 | 3.0%; 0.30 |
-| Also on | - | Entrenchment, unequal losses, surprise, replacements, desertion, weariness, rest, environment, orbit |
+| Raids | 46% | 156 |
+| Orbit | 40% | 217 |
+| Interior lines | 36% | 151 |
+| Report delay | 41% | 124 |
+| Room to fight | 43% | 145 |
+| Ecliptic contracts | 42% | 139 |
+| Siege | 44% | 155 |
 
-**Not simulated:** T4, T5 as a choice, T12 delay, T13, T14, T17 arrivals, T23, T24, prisoners. Orbit was simulated as chance, not as ships. H was drawn at random (average 1.3; the real average is about 0.6). T9 with "no way out" ran only on its own (42% change hands, median 102 h, so probably somewhat faster); it is not in the two sets. Each of these needs a pace run before it is switched on. T4 and T13 are the likeliest to move the pace.
+Only orbit clearly drives the pace. The others are within chance and add variety, not speed.
 
-**Still limits of the model**
-- The reserves still never run dry, so exhaustion shows in single systems, not in whole factions. That is acceptable for Lite. In the full mod, taking a home system should need it (marth's ruling 5), so upkeep and T18 must be tuned together there.
-- A home hub under T5 falls only after its production worlds are lost, its ten days of stock are gone and it is beaten. This fits "significant loss of supply lines and very successful strategy". Not simulated.
+**Constants that changed from the first model**
 
-## 5. Text for WAR-DESIGN.md section 5
+| Constant | First | Chosen |
+|---|---|---|
+| Engagement chance per hour | 0.048 | 0.048 |
+| Loser / winner loss per fight | 10% / 4.5% | 6% / 2.7% |
+| Pursuit loss (share of the winner's strength) | 6% | 1.2% |
+| Morale, loser / winner | -5 / +2 points | -3 / +1.2 |
+| A won attack takes the site | 90% | 57% |
+| Break chance p; factor for the holder | none | 1.7%; 0.8 |
+| Budget cover | income / upkeep | income / (upkeep + net strength sent out, 10-day average) |
+| Upkeep, income, reach, odds wanted, 60% rule | | unchanged |
 
-```markdown
-## 5. Other truths of war
+All other constants belong to new rules and are in `WAR-DESIGN.md` 5.
 
-Source and evidence: `RESEARCH-WAR-TRUTHS.md`. Ratios are historical; durations are shortened to the war's pace. Starting values, tuned with the pace.
+**Not simulated:** the fall of a home system (homes are fixed in the runs); the player scouting, raiding and escorting; the full-mod features of `WAR-DESIGN.md` 6. Sections 6.3 and 6.4 of `PRESENCE-TIMESCALE.md` (what a player sees, the presence cycle) were not run again with the new rules.
 
-**Correction to section 3.** Fighting strength is `X x (0.4 + 0.6 M) x f(s) x (0.7 + 0.3 S)`: strength, morale, supply, budget cover, with `f(s) = 0.35 + 0.65 x min(1, 1.5 s)`. The number of defenders at a site uses the same `f(s)`. In a live fight the thinner garrison is the whole penalty. Below supply 0.3 in a contested system morale stops recovering and falls 5 points a day, below 0.1 by 10.
+## 5. What Lite may have less of (options for marth, not decided)
 
-**In Lite**
-1. **Stocks.** Troops live on a stock that follows the lane, 72 h down and 24 h up. A cut lane delays reinforcements at once and weakens troops over days.
-2. **Pause after conquest.** A taken system does not shorten the supply lane for 72 h.
-3. **Breaking.** After a lost fight the loser may leave: 3.5% (x0.35 for the holder), more if badly supplied, without reserves, with no way out, surprised or low in morale. In the simulation nearly half of all defeats are such breaks. A lost fight costs about 13% of strength.
-4. **Retreat.** With a way out 60% return to the reserve and 10% are captured; without, 15% and 50%. At a site taken by force `STORY-DESIGN.md` 8.3 applies.
-5. **Fog of war.** Staffs decide on estimates with 15% error near home, 30% far away. The map shows ranges and their age. Scouting by the player gives exact figures for 72 h.
-6. **Economy.** A world pays only as far as its lane is open.
-7. **Orbit.** Clearing the enemy's ships gives the player's side +12% ground strength for 48 h.
-8. **Odds.** Unchanged: `A^1.4 / (A^1.4 + B^1.4)`, defender bonus 1.09 to 1.40 by site size. 3 to 1 wins about 79%, 1 to 1 about 44%.
+The model is seeds against the live generator: the same rules, a finite stock of checked content against unlimited generated content. All counts are first ideas.
 
-**In the full mod, added one at a time, each with a pace run:** refugees who arrive somewhere, raids and convoys, siege as a choice, report delay (2 h per hop), environment, entrenchment, losses by odds, weariness, interior lines and garrison need, surprise, replacements, desertion, denial, Ecliptic contracts, fleets.
+| # | Part | Lite | Full mod |
+|---|---|---|---|
+| L1 | **Starting wars** | A table of certified starting galaxies (say 100,000 seeds), each run in and checked offline: no faction crushed, several live fronts, no quest system in the way | Any seed, checked while it runs |
+| L2 | **Commanders and units** | A fixed pool (say 2,000) of pre-built commanders and named units with names, traits and voice group | Generated without end, with careers that carry over |
+| L3 | **Battle and convoy set-ups** | Certified set-ups per site type and size: who lands where, which ships, which escort (say 300) | Composed live from the real forces and the real ground |
+| L4 | **War texts** | A fixed bank per event type | A bank that grows, later the voiced content |
+| L5 | **Open-ended features** | None | Squad command, stations, juggernauts, settlements, cities (`WAR-DESIGN.md` 6) |
+| L6 | Cap on open fronts, or on stored history | Possible | None |
 
-**Pace settings.** Engagement chance 0.063 per hour in Lite, 0.055 in the full mod.
-
-**Events.** The table in `RESEARCH-WAR-TRUTHS.md` 3.2 adds to section 4. Each event names its cause. News reaches another system only by ship, so a text may be wrong because it is old.
-```
+**Recommended:** L1 to L5. L1 is the closest match to the seed table and also protects against bad starts. **Not L6:** a cap on fronts changes who wins, which makes it a limited simulation again. About 4 to 5 fronts are open at once, so it would rarely matter and still be wrong when it does. History should have the same limit in both versions, set by save size.
 
 ## 6. Unsettled
 
-1. The ship share of each faction's strength (T15) and the lane hop times (T12) are ASSUMPTION.
+1. The ship part of each faction's strength (T15), the 2 hours per lane hop (T12) and the fight capacities (T25) are ASSUMPTION.
 2. Whether planet keywords can be read for any body at run time, or must be exported into our table. Exporting is safe.
 3. Player time per site is still not measured, so the 3 hours remain an estimate.
-4. How Mueller, Quinlivan and Blackett are quoted here comes from summaries. Dupuy's posture table was not found; only his range is used.
-5. The defender bonus may be too weak for the largest sites (1.40, against Dupuy's 1.3 to over 3). Entrenchment brings it to 1.6. Left alone because the pace fits.
-
-**For marth**
-- a. Should scouting by the player also help the side they are pledged to, or only show them the figures? Proposed: both.
-- b. Are prisoners as counts, held elsewhere, acceptable beside the rule that a site's losers are dead? Proposed: yes.
+4. Mueller, Quinlivan and Blackett are quoted from summaries. Dupuy's posture table was not found; only his range is used.
+5. `PRESENCE-TIMESCALE.md`, "Decided" 5, gives home systems a different rule in Lite and in the full mod. `WAR-DESIGN.md` 5.5 now uses one rule for both, following marth's newer ruling. The old text is left as it was; marth should confirm.
 
 ## 7. Sources
 
@@ -348,6 +338,8 @@ Looked up in this session:
 - Desertion: [Encyclopedia Virginia](https://encyclopediavirginia.org/entries/desertion-confederate-during-the-civil-war/)
 - Deterrence: [Huth and Russett 1984](https://www.cambridge.org/core/journals/world-politics/article/what-makes-deterrence-work-cases-from-1900-to-1980/2D43BBCBFCAAE73A523BC8CAAEC2E38F)
 
-From memory: Clausewitz, Jomini, Machiavelli, van Creveld (*Supplying War*, *Command in War*), WWII replacement studies.
+Game text: English string files of the installed game, quest names as given in 1.2.
 
-Simulation copy and outputs: `/mnt/scratch/living-starfield/war-truths/` (`war2.py` rules, `test4.py` settings, `r1.txt` to `r6.txt`, `p1.txt`, `p2.txt`, `pk.py` planet keywords).
+From memory: Clausewitz, Jomini, Machiavelli, van Creveld (*Supplying War*, *Command in War*), WWII replacement studies, force-to-space ratios, mobilisation in the world wars.
+
+Simulation copy and outputs: `/mnt/scratch/living-starfield/war-truths/`. `war5.py` is the model with all rules, `final_constants.json` the chosen constants, `test5.py` and `ptest5.py` the two tests (setting `S4` in `vars5.py`), `h1.txt` and `h2.txt` their results. `st.py` searches the game text, `pk.py` counts planet keywords.
