@@ -1,11 +1,15 @@
 #include "Thunks.h"
 
+#include "Game.h"
+#include "LoadGuard.h"
 #include "Log.h"
 #include "Ring.h"
+#include "SaveSeats.h"
 
 #include <Windows.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 
 namespace ls::seats
@@ -20,19 +24,42 @@ namespace ls::seats
 			std::uint32_t tid = 0;
 			Word          argument = 0;
 			Word          result = 0;
+			std::uint32_t site = 0;           // P1 to P7: form id of the instance worldspace, 0 = none
+			double        position[2] = {};  // P1 to P4, P7: longitude, latitude (radians)
 		};
 
 		Word                    g_original[kSeatCount];
+		std::atomic<bool>       g_live[kGroupCount];
 		std::atomic<bool>       g_observe{ false };
 		std::atomic<CreateFn>   g_created{ nullptr };
 		Ring<SeatEvent, 4096>   g_events;
 		std::uint64_t           g_dropsLogged = 0;
 
-		void Note(SeatIndex seat, Word argument, Word result)
+		constexpr bool TakesForm(std::uint32_t seat) { return seat == kP5 || seat == kP6; }  // CanRemove
+		constexpr bool TakesRecord(std::uint32_t seat) { return seat >= kP1 && seat <= kP7 && !TakesForm(seat); }  // RemoveOne
+
+		template <SeatIndex Seat>
+		bool Live()
 		{
-			if (g_observe.load(std::memory_order_relaxed)) {
-				g_events.Push({ seat, GetCurrentThreadId(), argument, result });
+			constexpr GroupIndex group = GroupOf(Seat);
+			return g_live[group].load(std::memory_order_acquire);
+		}
+
+		// Before the call: RemoveOne clears the record's form, and CanRemove's form may be gone afterwards.
+		SeatEvent Seen(SeatIndex seat, Word argument)
+		{
+			SeatEvent e;
+			e.seat = seat;
+			e.tid = GetCurrentThreadId();
+			e.argument = argument;
+			const void* form = TakesForm(seat) ? reinterpret_cast<const void*>(argument) : nullptr;
+			if (TakesRecord(seat) && argument) {
+				const auto* const record = reinterpret_cast<const std::uint8_t*>(argument);
+				std::memcpy(e.position, record + game::kSite_Position, sizeof(e.position));
+				form = game::At<const void*>(record, game::kSite_Form);
 			}
+			e.site = form ? game::At<std::uint32_t>(form, game::kForm_Id) : 0;
+			return e;
 		}
 
 		std::uint64_t Qpc()
@@ -47,9 +74,43 @@ namespace ls::seats
 		template <SeatIndex Seat, class... Rest>
 		Word PassThunk(Word first, Rest... rest)
 		{
-			const Word result = reinterpret_cast<Word (*)(Word, Rest...)>(g_original[Seat])(first, rest...);
-			Note(Seat, first, result);
-			return result;
+			const auto original = reinterpret_cast<Word (*)(Word, Rest...)>(g_original[Seat]);
+			if (!Live<Seat>() || !g_observe.load(std::memory_order_relaxed)) {
+				return original(first, rest...);
+			}
+			SeatEvent e = Seen(Seat, first);
+			e.result = original(first, rest...);
+			g_events.Push(e);
+			return e.result;
+		}
+
+		// The three of group S-save.
+		template <SeatIndex Seat>
+		bool SaveWork()
+		{
+			return Live<Seat>() && !g_observe.load(std::memory_order_relaxed);
+		}
+		Word SaveThunk(Word manager)
+		{
+			if (!SaveWork<kSV1>()) {
+				return PassThunk<kSV1>(manager);
+			}
+			save::OnSave();
+			return reinterpret_cast<Word (*)(Word)>(g_original[kSV1])(manager);
+		}
+		Word ReadSaveThunk(Word a, Word b, Word c, Word d)
+		{
+			if (!SaveWork<kLD2>()) {
+				return PassThunk<kLD2>(a, b, c, d);
+			}
+			return save::GuardedLoad(reinterpret_cast<save::LoadReadFn>(g_original[kLD2]), &save::OnLoad, &save::OnLoadFailed, a, b, c, d);
+		}
+		Word AfterLoadThunk(Word manager, Word flag)
+		{
+			if (!SaveWork<kLD1>()) {
+				return PassThunk<kLD1>(manager, flag);
+			}
+			return save::FinishedLoad(reinterpret_cast<Word (*)(Word, Word)>(g_original[kLD1]), &save::OnLoadDone, manager, flag);
 		}
 
 		// CreateSite, 11 pointer-sized arguments (it reads its 5th to 11th from the stack and no float register at entry:
@@ -58,11 +119,22 @@ namespace ls::seats
 		Word CreateThunk(Word a1, Word a2, Word a3, Word a4, Word a5, Word a6, Word a7, Word a8, Word a9, Word a10, Word a11)
 		{
 			const auto original = reinterpret_cast<Word (*)(Word, Word, Word, Word, Word, Word, Word, Word, Word, Word, Word)>(g_original[Seat]);
-			const CreateFn created = g_created.load(std::memory_order_acquire);
-			if (!created) {
-				const Word result = original(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
-				Note(Seat, a1, result);
+			const bool     live = Live<Seat>();
+			const CreateFn created = live ? g_created.load(std::memory_order_acquire) : nullptr;
+			const bool     observe = live && g_observe.load(std::memory_order_relaxed);
+			SeatEvent      seen;
+			if (observe) {
+				seen = Seen(Seat, a1);
+			}
+			const auto note = [&](Word result) {
+				if (observe) {
+					seen.result = result;
+					g_events.Push(seen);
+				}
 				return result;
+			};
+			if (!created) {
+				return note(original(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11));
 			}
 			SiteCreated e;
 			e.route = Route;
@@ -84,8 +156,7 @@ namespace ls::seats
 				e.resultKind = result ? 1 : 0;
 			}
 			created(e);
-			Note(Seat, a1, result);
-			return result;
+			return note(result);
 		}
 	}
 
@@ -93,10 +164,10 @@ namespace ls::seats
 	void* ThunkOf(SeatIndex seat)
 	{
 		switch (seat) {
-		case kSV1: return reinterpret_cast<void*>(&PassThunk<kSV1>);                    // rcx
-		case kLD2: return reinterpret_cast<void*>(&PassThunk<kLD2, Word, Word, Word>);  // rcx, rdx, r8b, r9b -> al
-		case kLD1: return reinterpret_cast<void*>(&PassThunk<kLD1, Word>);              // rcx, dl
-		case kP1: return reinterpret_cast<void*>(&PassThunk<kP1>);                      // rcx the site record -> al
+		case kSV1: return reinterpret_cast<void*>(&SaveThunk);       // rcx
+		case kLD2: return reinterpret_cast<void*>(&ReadSaveThunk);  // rcx, rdx, r8b, r9b -> al
+		case kLD1: return reinterpret_cast<void*>(&AfterLoadThunk);  // rcx, dl
+		case kP1: return reinterpret_cast<void*>(&PassThunk<kP1>);  // rcx the site record -> al
 		case kP2: return reinterpret_cast<void*>(&PassThunk<kP2>);
 		case kP3: return reinterpret_cast<void*>(&PassThunk<kP3>);
 		case kP4: return reinterpret_cast<void*>(&PassThunk<kP4>);
@@ -112,6 +183,9 @@ namespace ls::seats
 
 	void ResetThunks(std::uintptr_t base)
 	{
+		for (auto& live : g_live) {
+			live.store(false, std::memory_order_release);
+		}
 		g_observe.store(false, std::memory_order_relaxed);
 		g_created.store(nullptr, std::memory_order_relaxed);
 		g_events.Reset();
@@ -122,14 +196,22 @@ namespace ls::seats
 	}
 
 	void SubscribeCreate(CreateFn subscriber) { g_created.store(subscriber, std::memory_order_release); }
+	void SetLive(GroupIndex group, bool live) { g_live[group].store(live, std::memory_order_release); }
 	void SetObserve(bool on) { g_observe.store(on, std::memory_order_relaxed); }
+	bool Observing() { return g_observe.load(std::memory_order_relaxed); }
 
 	void LogObserved(std::uint32_t mainThreadId)
 	{
 		SeatEvent e;
 		while (g_events.Pop(e)) {
-			log::Line("LS seat %s tid=%u main=%u arg=%llX result=%llX", kSeats[e.seat].name, e.tid, e.tid == mainThreadId ? 1u : 0u,
-				static_cast<unsigned long long>(e.argument), static_cast<unsigned long long>(e.result));
+			char site[80] = "";
+			if (TakesRecord(e.seat)) {
+				std::snprintf(site, sizeof(site), " site=%08X lon=%.6f lat=%.6f", e.site, e.position[0], e.position[1]);
+			} else if (TakesForm(e.seat)) {
+				std::snprintf(site, sizeof(site), " site=%08X", e.site);
+			}
+			log::Line("LS seat %s tid=%u main=%u arg=%llX result=%llX%s", kSeats[e.seat].name, e.tid, e.tid == mainThreadId ? 1u : 0u,
+				static_cast<unsigned long long>(e.argument), static_cast<unsigned long long>(e.result), site);
 		}
 		if (const std::uint64_t dropped = g_events.Dropped(); dropped != g_dropsLogged) {
 			g_dropsLogged = dropped;

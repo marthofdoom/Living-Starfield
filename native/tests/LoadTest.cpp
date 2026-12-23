@@ -12,8 +12,10 @@
 // LANDING.md 4.8): a small model of the game (console queue, saves and loads, the player, the planet state, Land) behind
 // the real DLL, on a faked GetTickCount64, so a run of many minutes takes seconds.
 //
+// The per-save file through the seats SV1, LD2 and LD1, for both DLLs: LoadTestSave.h.
+//
 // The DLL keeps its state for the life of a process, so the program starts itself once per scenario:
-//   LoadTest <dll> <exe>             all: "main", then for a dev DLL every landing scenario
+//   LoadTest <dll> <exe>             all: "main", the save scenarios, then for a dev DLL every landing scenario
 //   LoadTest <dll> <exe> <scenario>  one, in this process
 #include <Windows.h>
 #include <ShlObj.h>
@@ -25,6 +27,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -420,10 +423,15 @@ namespace
 	VirtualProtectFn g_realProtect = nullptr;
 	std::uintptr_t   g_refuseAt = 0;  // VirtualProtect fails for any range touching [g_refuseAt, g_refuseAt + 5)
 	std::uint32_t    g_refused = 0;
+	bool             g_refuseGroupAfter = false;  // after the first refusal also for the seats of S-save: no undo works
 	BOOL WINAPI      FakeVirtualProtect(LPVOID address, SIZE_T size, DWORD protect, PDWORD old)
 	{
 		const auto at = reinterpret_cast<std::uintptr_t>(address);
-		if (g_refuseAt && at < g_refuseAt + 5 && g_refuseAt < at + size) {
+		bool       refuse = g_refuseAt && at < g_refuseAt + 5 && g_refuseAt < at + size;
+		for (int i = 0; i < 3 && g_refuseAt && g_refuseGroupAfter && g_refused; ++i) {
+			refuse |= at < kBase + kRelease[i].at + 5 && kBase + kRelease[i].at < at + size;
+		}
+		if (refuse) {
 			++g_refused;
 			SetLastError(ERROR_ACCESS_DENIED);
 			return FALSE;
@@ -1743,7 +1751,7 @@ namespace
 		std::uint8_t* const image = Image();
 		WriteIni(std::string(kSteps) + kAuto);
 		const std::uint32_t at[] = { 0x1886327, 0x1886328, 0x17DEC70, 0x7791D0, 0xC68FBF, 0x17DEE48, 0x17DEF2D, 0x17DEFBC, 0x17DF155, 0x17DF199, 0x78B077, 0x22CC3E0, 0x18B1B52,
-			0x1F18950, 0x77927F, 0x96ECFF, 0x77FCA4, 0x1A20411, 0x17C68BD, 0x17DEEB0, 0x17DEF75, 0x78B52D, 0x96EFD5, 0x78D417, 0x3A5A2F, 0x1A33D3B, 0x183A780, 0xC8A665, 0x183C943,
+			0x1F18950, 0x77927F, 0x96ECFF, 0x77FCA4, 0x1A20411, 0x17C68BD, 0x17DEEB0, 0x17DEF75, 0x78B52D, 0x96EFD5, 0x78D417, 0x3A5A2F, 0x1A33D3B, 0xC8A665,
 			0x78D371, 0x585CB1, 0xB1E191, 0xAD3521, 0x2075F01, 0xAD55C3, 0x18ABA74, 0xAD0693, 0x141CE3F, 0x78D448, 0x1EA3384, 0x585D2F, 0x5857DA, 0xB1E329, 0xAD3441, 0xAD3582,
 			0x2075F1D };
 		int                 refused = 0;
@@ -1861,6 +1869,8 @@ namespace
 	};
 }
 
+#include "LoadTestSave.h"
+
 static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 {
 	const std::wstring plugins = TestFolder() + L"Data\\SFSE\\Plugins\\";
@@ -1944,13 +1954,13 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	// The seat groups, one refused at a time: nothing of that group is written, the others are, the settings task still runs.
 	{
 		const auto run = [&](const Wrong& wrong) { return SeatCycle(dll, load, sfse, image, pristine, wrong); };
-		const auto loud = [](int group, const char* why) { return Logged((std::string("LS !!!! seat group ") + kGroupName[group] + " is not installed: " + why).c_str()); };
+		const auto loud = [](int group, const char* why) { return Logged((std::string("LS !!!! seat group ") + kGroupName[group] + ": not installed: " + why).c_str()); };
 		int        atLoad = 0, atDataLoad = 0;
 		for (const ReleaseSeat& seat : kRelease) {
-			const std::string   refused = std::string("REFUSED  ") + seat.name + " ";
+			const std::string   refused = std::string(seat.name) + " ";
 			const std::uint32_t want = Expected(seat.group, dev);
 			for (std::uint32_t b = 0; b < 5; ++b) {
-				const bool ok = run({ seat.at + b, 0, 0 }) == want && PatchesLine(want) && loud(seat.group, refused.c_str()) && Logged("], expected [E8 ");
+				const bool ok = run({ seat.at + b, 0, 0 }) == want && PatchesLine(want) && loud(seat.group, refused.c_str()) && Logged("], expected [E8 ") && !Logged("LS REFUSED");
 				atLoad += ok;
 				if (!ok) {
 					std::printf("     %s byte %u changed before load: not as expected\n", seat.name, b);
@@ -1968,7 +1978,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			const std::uint32_t want = Expected(g, dev);
 			char                what[160];
 			std::snprintf(what, sizeof(what), "seats: %s: its last seat cannot be written: its earlier seats are undone, the other groups stay", kGroupName[g]);
-			Check(run({ 0, 0, kGroupLast[g] }) == want && PatchesLine(want) && loud(g, "a seat could not be written") && Logged("LS could not write seat ") &&
+			Check(run({ 0, 0, kGroupLast[g] }) == want && PatchesLine(want) && loud(g, "a seat could not be written") && Logged((std::string("LS !!!! seat group ") + kGroupName[g] + ": could not write seat ").c_str()) &&
 			          !Logged("could not undo seat"),
 				what);
 		}
@@ -1983,7 +1993,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			// into the game.
 			Check(run({ 0, 0x20034E0 + 0x1E + 5, 0 }) == kAllRelease && Logged("LS dev REFUSED a dev check failed at data load") && PatchesLine(kAllRelease),
 				"dev: a dev range changed before data load: no dev seat, no console route, the release seats and the settings task still there");
-			Check(run({ 0, 0, kGroupLast[3] }) == Expected(3, true) && Logged("LS could not write seat T4 CreateSite call (landing), undoing the earlier ones") &&
+			Check(run({ 0, 0, kGroupLast[3] }) == Expected(3, true) && Logged("LS !!!! seat group S-create: could not write seat T4 CreateSite call (landing), undoing the earlier ones") &&
 			          Logged("LS dev REFUSED the CreateSite seats T2 to T4 are not installed"),
 				"dev: without T2 to T4 none of its own seats is installed either, Disarm (no console route)");
 			Check(run({ 0, 0, kDevOwn[2] }) == kAllRelease && Logged("LS dev could not write seat T5") && Logged("LS dev REFUSED an observer seat could not be written") &&
@@ -2001,12 +2011,12 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	}
 	// --- accepted: READY with every seat ---
 	g_listener = nullptr;
-	Check(load(&sfse) && g_listener && Logged("LS all 26 checks passed"), "load: all 26 checks passed (12 functions and globals, 14 ranges)");
+	Check(load(&sfse) && g_listener && Logged("LS all 29 checks passed"), "load: all 29 checks passed (13 functions and globals, 16 ranges)");
 	Redirects(image, true);
 	DataLoaded();
 	Redirects(image, false);
 	char ready[200];
-	std::snprintf(ready, sizeof(ready), "LS READY version=0.1.0 game=1.16.244.0 checks=26/26 patches=%u esm=LivingStarfield.esm index=42 options=12",
+	std::snprintf(ready, sizeof(ready), "LS READY version=0.1.0 game=1.16.244.0 checks=29/29 patches=%u esm=LivingStarfield.esm index=42 options=12",
 		dev ? 16u : 13u);
 	Check(g_task && Logged(ready), ready);
 	Check(Logged("LS campaign A=0 B=0 C=0 seq=0 key=0"), "the campaign globals are read and logged");
@@ -2137,6 +2147,11 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	{
 		using One = std::uintptr_t (*)(std::uintptr_t);
 		using Four = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+		alignas(16) std::uint8_t siteForm[0x40]{}, site[0x40]{};  // a record of the site manager, for the observed P seats
+		Put<std::uint32_t>(siteForm, 0x28, 0xFF000123);
+		Put<double>(site, 0, 0.5);
+		Put<double>(site, 8, -0.25);
+		Put<void*>(site, 0x10, siteForm);
 		Frame(image);  // the observed calls so far are logged
 		g_calls.clear();
 		bool ok = true;
@@ -2150,7 +2165,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			      g_calls.back() == Call{ kAfterLoad, 0x6111222233334444, 0x6222222233334401, 0, 0 };
 			for (int i = 3; i < 10; ++i) {  // P1 to P7; P5 and P6 may get a null form
 				const std::uint32_t callee = kRelease[i].name[1] == '5' || kRelease[i].name[1] == '6' ? kCanRemove : kRemoveOne;
-				for (const std::uintptr_t argument : { std::uintptr_t{ 0x7111222233334400 } + i, std::uintptr_t{ 0 } }) {
+				for (const std::uintptr_t argument : { reinterpret_cast<std::uintptr_t>(callee == kCanRemove ? siteForm : site), std::uintptr_t{ 0 } }) {
 					ok &= reinterpret_cast<One>(Through(kRelease[i].at))(argument) == answer && g_calls.back() == Call{ callee, argument, 0, 0, 0 };
 					++n;
 				}
@@ -2184,8 +2199,10 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 		char seen[120];
 		std::snprintf(seen, sizeof(seen), "LS seat SV1 SaveGame part 1 call tid=%lu main=1 arg=1111222233334444 result=ABCDEF0123456701", GetCurrentThreadId());
 		// 2 x (3 + 14) calls, 3 sites; the thrown one has no result to log.
-		const bool observed = Logged(seen) && Count("LS seat P7 RemoveOne call (R3) tid=") == 4 && Count("LS seat T4 CreateSite call (landing) tid=") == 1 && !Logged("events dropped");
-		Check(dev ? observed && Logged("DT ini observe=1") : !Logged("LS seat "), dev ? "dev: observe mode logs each call through a seat with its thread, argument and result" : "release: observe mode is off, no LS seat line");
+		const bool observed = Logged(seen) && Count("LS seat P7 RemoveOne call (R3) tid=") == 4 &&
+		                      Count(" site=FF000123 lon=0.500000 lat=-0.250000") == 10 && Count(" site=FF000123") == 14 && Count(" site=00000000") == 14 && !Logged("LS save s") &&
+		                      !Logged("LS campaign new") && Count("LS seat T4 CreateSite call (landing) tid=") == 1 && !Logged("events dropped");
+		Check(dev ? observed && Logged("DT ini observe=1") : !Logged("LS seat "), dev ? "dev: observe mode logs each call through a seat with its thread, argument, result and site; no save work" : "release: observe mode is off, no LS seat line");
 	}
 	Redirects(image, false);
 
@@ -2232,11 +2249,17 @@ int wmain(int argc, wchar_t** argv)
 		if (name == L"main") {
 			RunMain(argv[1], argv[2]);
 		} else {
-			const auto s = std::find_if(std::begin(kScenarios), std::end(kScenarios), [&](const Scenario& x) { return name == x.name; });
-			if (s == std::end(kScenarios) || !Begin(argv[1], argv[2])) {
+			void (*run)() = nullptr;
+			for (const Scenario& x : kScenarios) {
+				run = name == x.name ? x.run : run;
+			}
+			for (const SaveScenario& x : kSaveScenarios) {
+				run = name == x.name ? x.run : run;
+			}
+			if (!run || !Begin(argv[1], argv[2])) {
 				Check(false, "scenario: unknown, or the DLL or the game file could not be set up");
 			} else {
-				s->run();
+				run();
 				Check(g_pairValid, "Min stayed below Max all along");
 			}
 			DeleteFileW((TestFolder() + L"Data\\SFSE\\Plugins\\LivingStarfield-test.ini").c_str());
@@ -2249,13 +2272,20 @@ int wmain(int argc, wchar_t** argv)
 	const std::wstring log = logs + L"LivingStarfield.log", mainLog = TestFolder() + L"main.txt";
 	int                failures = RunChild(argv, L"main");
 	CopyFileW(log.c_str(), mainLog.c_str(), FALSE);
-	if (Logged("DEV BUILD")) {
-		for (const Scenario& s : kScenarios) {
-			failures += RunChild(argv, s.name);
-			CopyFileW(log.c_str(), (TestFolder() + s.name + L".txt").c_str(), FALSE);
-		}
-		CopyFileW(mainLog.c_str(), log.c_str(), FALSE);  // build.sh judges the main scenario's log
+	const bool dev = Logged("DEV BUILD");
+	const auto child = [&](const wchar_t* name) {
+		failures += RunChild(argv, name);
+		CopyFileW(log.c_str(), (TestFolder() + name + L".txt").c_str(), FALSE);
+	};
+	for (const SaveScenario& s : kSaveScenarios) {
+		child(s.name);
 	}
+	for (const Scenario& s : kScenarios) {
+		if (dev) {
+			child(s.name);
+		}
+	}
+	CopyFileW(mainLog.c_str(), log.c_str(), FALSE);  // build.sh judges the main scenario's log
 	std::printf("LoadTest: %d failure(s)\n", failures);
 	return failures != 0;
 }

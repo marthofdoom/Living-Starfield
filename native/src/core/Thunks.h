@@ -1,14 +1,19 @@
 #pragma once
 #include "SeatTable.h"
 
-// The thunks behind the seats of SeatTable.h. In this stage (W2) every thunk calls its original with every argument and
-// returns its result unchanged. They run on any thread, some of them under the site manager's write lock: no lock, no
-// allocation, no log line, no call into the engine or SFSE.
+// The thunks behind the seats of SeatTable.h. Every thunk calls its original once with every argument and returns its
+// result unchanged. In this stage (W3) only those of group S-save do more: SV1 writes the per-save file before the
+// original, LD2 and LD1 count the load (save/SaveSeats.h). The others run on any thread, some of them under the site
+// manager's write lock: no lock, no allocation, no log line, no call into the engine or SFSE.
 namespace ls::seats
 {
 	// Before any seat is written: where the originals are; no subscriber, observe mode off.
 	void  ResetThunks(std::uintptr_t base);
 	void* ThunkOf(SeatIndex seat);  // null for a seat without one
+
+	// Set after the last seat of a group is written and read back, clear before any seat of it is undone. A thunk of a group
+	// that is not live calls its original and does nothing else: of a half-written group some seats lead here.
+	void SetLive(GroupIndex group, bool live);
 
 	// One finished CreateSite call (T2 to T4).
 	struct SiteCreated
@@ -26,8 +31,10 @@ namespace ls::seats
 	using CreateFn = void (*)(const SiteCreated& event);
 	void SubscribeCreate(CreateFn subscriber);
 
-	// Observe mode (off unless the dev build's test ini asks for it): every call through a seat also leaves an event;
-	// LogObserved, called in the frame job, writes them as `LS seat` lines.
+	// Observe mode (off unless the dev build's test ini asks for it): every thunk calls its original, does none of its own
+	// work, and leaves an event; LogObserved, called in the frame job, writes them as `LS seat` lines. P1 to P7 carry the
+	// site: the form id of its instance worldspace, and for P1 to P4 and P7 its longitude and latitude.
 	void SetObserve(bool on);
+	bool Observing();
 	void LogObserved(std::uint32_t mainThreadId);
 }

@@ -51,6 +51,18 @@ namespace ls::game
 	// TESFile: compile index u8 +0x218, 0xFF = not loaded (Game.IsPluginInstalled; marth Loot Fix Game.h)
 	inline constexpr std::size_t  kFile_CompileIndex = 0x218;
 	inline constexpr std::uint8_t kNotLoaded = 0xFF;
+	inline constexpr std::size_t  kFile_Name = 0x38;    // char[], as LookupFileByName compares it (0x59846D)
+	inline constexpr std::size_t  kFile_Flags = 0x1B8;  // u32: 0x100 small, 0x400 medium (0x5B78CF)
+
+	// Data handler [0x5FD9B28]: the loaded files by kind, what FileOfId takes (0x4997E9)
+	inline constexpr std::size_t kData_FilesByKind = 0x1580;
+
+	// Calendar [0x5FDCDF8], null while the game resets: +0x30 the global GameDaysPassed (0x182BD55)
+	inline constexpr std::size_t kCalendar_DaysPassed = 0x30;
+
+	// Site record of the site manager: longitude and latitude f64 +0x00, +0x08 (radians), the instance worldspace +0x10
+	inline constexpr std::size_t kSite_Position = 0x0;
+	inline constexpr std::size_t kSite_Form = 0x10;
 
 	// Setting object (SettingT<GameSettingCollection>): vtable +0, value +8 (u32 or f32), default +0x10, name +0x18
 	inline constexpr std::size_t kSetting_Vtable = 0x0;
@@ -59,7 +71,10 @@ namespace ls::game
 
 	// Save/load manager [0x5E6D6E8]: request word +0x50, last start +0x950 (frame/LoadWatch.h)
 
-	// Engine functions the release calls. Nothing else is called.
+	// Engine functions the release calls (and those of the player message: core/Notice.h). Nothing else is called.
 	using LookupFormFn = void* (*)(std::uint32_t id);                     // 0x5DE3B0, id 47401
 	using LookupFileFn = void* (*)(void* dataHandler, const char* name);  // 0x598430, id 46372
+	using FileOfIdFn = void* (*)(void* filesByKind, std::uint32_t id);    // 0x5B62A0, id 1015183
+	using LocalToRuntimeFn = void (*)(void* file, std::uint32_t* id);     // 0x5B78C0, id 1015184
+	using ResetRunningFn = bool (*)();                                    // 0x187FDD0, id 99355
 }

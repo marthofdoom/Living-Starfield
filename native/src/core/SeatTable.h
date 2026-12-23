@@ -1,5 +1,6 @@
 #pragma once
 #include "Checks.h"
+#include "GroupRows.h"
 
 // The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3 and 10.1), as table rows. No OS calls: the
 // plugin verifies them on the mapped game, HostTest on the file on disk. Every seat is a 5-byte E8 rel32 whose rel32 is
@@ -40,6 +41,7 @@ namespace ls::seats
 		std::uint32_t first;
 		std::uint32_t count;
 		GroupIndex    needs;  // the group that must be installed first; itself = none
+		const RowSet* rows;   // what the group's thunks rely on beside the seats; null = nothing
 	};
 
 	inline constexpr Seat kSeats[kSeatCount] = {
@@ -59,9 +61,18 @@ namespace ls::seats
 	};
 
 	inline constexpr Group kGroups[kGroupCount] = {
-		{ "S-save", kSV1, 3, kGroup_Save },
-		{ "S-sites", kP1, 6, kGroup_Sites },
-		{ "S-sites P7", kP7, 1, kGroup_Sites },
-		{ "S-create", kT2, 3, kGroup_Create },
+		{ "S-save", kSV1, 3, kGroup_Save, &kSaveSet },
+		{ "S-sites", kP1, 6, kGroup_Sites, nullptr },
+		{ "S-sites P7", kP7, 1, kGroup_Sites, nullptr },
+		{ "S-create", kT2, 3, kGroup_Create, nullptr },
 	};
+
+	constexpr GroupIndex GroupOf(SeatIndex seat)
+	{
+		std::uint32_t g = 0;
+		while (seat < kGroups[g].first || seat >= kGroups[g].first + kGroups[g].count) {
+			++g;
+		}
+		return static_cast<GroupIndex>(g);
+	}
 }

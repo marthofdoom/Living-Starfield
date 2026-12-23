@@ -81,6 +81,19 @@ namespace ls::apply
 
 	std::uint32_t OptionsFound() { return g_found; }
 
+	std::string OptionsText()
+	{
+		std::string out;
+		for (std::uint32_t i = 0; i < kOptionCount; ++i) {
+			char line[80];
+			if (g_haveLast[i]) {
+				std::snprintf(line, sizeof(line), "%s=%g\n", kOptions[i].edid, static_cast<double>(g_lastOption[i]));
+				out += line;
+			}
+		}
+		return out;
+	}
+
 	void OnLoaded(std::uint64_t frame, std::uint64_t ms) { g_pair.OnLoad(frame, ms); }
 
 	bool Poll(Reason reason, std::uint64_t frame, std::uint64_t ms, bool armed, const DensityOverride* ov, bool logFound)

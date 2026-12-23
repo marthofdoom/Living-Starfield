@@ -320,7 +320,7 @@ Size with a full ledger and every body of the installed game (DATA: 1,726 body r
 | Other PC, cloud sync, restored backup without our folder | Same as missing. The README says to copy the `LivingStarfield` folder with the saves |
 | Globals all zero, and no load ended since the last reconcile (the main menu, a new game, a game reset) | A new game: new campaign (4.3), precise from the start. One log line at K6b shows that a new game runs no LD2 |
 | Globals all zero right after a load (a save from before the plugin) | New campaign from that point, with **backfill owed** set: sites discovered before us are entered before anything may be deleted (6.4) |
-| DLL absent for a session | Saves then keep the globals of the last file. On the next load with the DLL the file exists but `GameDaysPassed` in its header is behind the save's: detected, header flag 2 and **backfill owed** set, ledger kept, spine catches up the missing hours (7.4) |
+| DLL absent for a session | Saves then keep the globals of the last file. On the next load with the DLL the file exists but `GameDaysPassed` in its header is behind the save's (by more than 15 game minutes, as built: the first frame after a load reads a clock that has moved a little): detected, header flag 2 and **backfill owed** set, ledger kept, spine catches up the missing hours (7.4) |
 | New Game Plus | INFERRED: the globals return to 0, so a new campaign starts (marth: reset by default). Check K6 |
 
 ### 3.6 Retention (M7)
@@ -413,7 +413,7 @@ The review `_local/REVIEW-W1-W2.md` found no SEV-1 and no SEV-2 in the seat base
 | 5 | `LS REFUSED` is printed for one bad seat of a group | `native/src/core/Seats.cpp:34`; the text comes from `core/Checks.cpp:28-59` | `LS REFUSED` means, everywhere, that the whole plugin stands down (`Main.cpp:68`, `:220`, `:230`); `_local/research-tools/watch-density.sh:9` ends a run on it. Every line about a seat of a group starts `LS !!!! seat group <name>:`; the check text loses the leading word `REFUSED` on that path. `HostTest` fails if any group path can print `LS REFUSED` |
 | 6 | Observe mode logs the address of the site record, not the site | `native/src/core/Thunks.cpp:31-36` | For P1 to P4 and P7 the thunk reads **before** the call: `form = [o + 0x10]`, `id = form ? u32 [form + 0x28] : 0`, and the 16 position bytes at `o + 0x00` (`RemoveOne` clears `o + 0x10`, so nothing can be read after). For P5 and P6 the argument is the form: `id = form ? u32 [form + 0x28] : 0`. The event carries id, longitude and latitude. The guards of stage W4 (5.2) read the same fields the same way. Check K4 needs it |
 
-Also carried from that review: `bcrypt` is linked in W3 (first use: the campaign id); `factions.toml` belongs to W5; `Docs/PLAN-DENSITY-CHANCES.md:107`, `:195`, `:377` still say the release has no patch code and are corrected when W3 is committed.
+Also carried from that review: `bcrypt` is linked in W3 (first use: the campaign id); `factions.toml` belongs to W5; `Docs/PLAN-DENSITY-CHANCES.md:107`, `:195`, `:377` said the release had no patch code and were corrected with W3.
 
 ---
 
@@ -720,7 +720,7 @@ Lanes (nearest neighbours) are computed from those distances when the tables are
 
 ### 7.3 The store
 
-`WRLD` (one record, 64 bytes): `tick_hour` u32 (last universal hour processed), `start_hour` u32, `sim_version` u16 (0 in this plan), `run_in_done` u8, `seed` u64 (FNV-1a 64 of the 9 campaign bytes: recoverable from the save alone), random generator state 2 x u64, the three pace values in force (f32), reserved.
+`WRLD` (one record, 64 bytes): `tick_hour` u32 (last universal hour processed), `start_hour` u32, `sim_version` u16 (0 in this plan), `run_in_done` u8, `seed` u64 (FNV-1a 64 of the 9 campaign bytes: recoverable from the save alone), random generator state 2 x u64, the three pace values in force (f32), reserved. Offsets as built (W3): `tick_hour` +0, `start_hour` +4, `sim_version` +8, `run_in_done` +10, `seed` +16, random generator +24 and +32, pace +40, +44, +48, the rest 0.
 
 `BODY` (56 bytes, **one per planet or moon of every real system, made at campaign start**; marth 2026-12-22: world state is per planet or moon):
 
@@ -843,6 +843,8 @@ native/data/        factions.toml
 native/tests/       golden/*.lsv; HostTest and LoadTest grow
 ```
 
+W3 as built: `core/GroupRows.*` (the check rows a group needs beside its seats, 10.1), `core/Notice.*`; `save/Session.*` (the state machine of 4.2 and 4.3, no OS call), `save/LoadGuard.h` (the LD2 and LD1 guards), `save/Files.h` (what the files need from a file system) with `save/SaveFiles.*` behind it, `save/FormDisk.*`, `save/SaveSeats.*` (what the thunks and the frame job call, the worker thread). Tests: `tests/HostTestSave.cpp`, `tests/HostTestSeats.cpp`, `tests/LoadTestSave.h`; the golden files are written by `HostTest ... tests/golden write`.
+
 Rules: no OS calls in `ProtectedSet`, `Ledger`, `Identity`, `CoSaveRead/Write` byte code, `Store`, `Clock`, `Tick`, `Tunables`; they run in `HostTest` on Linux. One file per mechanism, none over about 400 lines.
 
 Added to that layout since: `native/src/core/Notice.*` (10.3, W3), `native/src/sites/Touch.cpp` (visited poll, examined), `sites/Limit.cpp` (6.5), `sites/Backfill.cpp` (6.4), `sites/MapView.*` and `sites/Travel.cpp` (W7), `native/src/travel/TravelTime.cpp` and `travel/Charge.h` (W8; `Charge.h` holds the rule of 16.2 with no OS or engine call and runs in `HostTest`), `native/data/mission_bodies.toml`. W2 as built keeps the seat table in `core/SeatTable.h` and the thunks in `core/Thunks.*`; later stages add their thunks there or in their own folder and register them through `ThunkOf`.
@@ -934,7 +936,7 @@ Each stage is one coding task for a fresh Opus agent with an Opus review. Stages
 |---|---|---|---|
 | **W1 ESM** | done, 7627b3e | | |
 | **W2 Seat base** | done, 13de458: 13 pass-through seats in the release DLL | | |
-| **W3 Per-save file** | (a) The six points of 4.5: `core/Notice.*` (10.3), the per-group `live` flag and the per-seat undo, the `__try/__finally` LD2 guard, `next_id` in `esm/generate.py` with its `verify.py` check, the log wording, site id and position in the observe thunks. (b) `save/*`: format 1 reader and writer, `save/FormDisk.h` (3.3), golden file, retention, bcrypt; campaign id; `PreSave`, `PreLoad`, `LoadDone`; the state machine of 4.2 and 4.3 with an empty state (`PLUG`, `OPTS`, `WRLD` header only); "no write while a load is open" (section 8) | W2 | every case of 3.5 passes in `HostTest` and `LoadTest`, with the failed load and the load that raises an access violation; the six rows of 4.5 each have their test; `Range` rows of 3.3 |
+| **W3 Per-save file** | done. (a) The six points of 4.5: `core/Notice.*` (10.3), the per-group `live` flag and the per-seat undo, the `__try/__finally` LD2 guard, `next_id` in `esm/generate.py` with its `verify.py` check, the log wording, site id and position in the observe thunks. (b) `save/*`: format 1 reader and writer, `save/FormDisk.h` (3.3), golden file, retention, bcrypt; campaign id; `PreSave`, `PreLoad`, `LoadDone`; the state machine of 4.2 and 4.3 with an empty state (`PLUG`, `OPTS`, `WRLD` header only); "no write while a load is open" (section 8) | W2 | every case of 3.5 passes in `HostTest` and `LoadTest`, with the failed load and the load that raises an access violation; the six rows of 4.5 each have their test; `Range` rows of 3.3 |
 | **W4 Ledger and protection** | `sites/*`: protected set, guards, create observers, marker queue, **two sinks** (discovered, examined), the three touches, `SITE` (with `marker_category`), `SITS`, `PEND`, `UNDR`, `TOMB`, reconcile, the backfill walk of 6.4, the limit, the count limit | W3 | 12.1 items 3 to 6 |
 | **W5 Spine** | `spine/*`: body and system tables from the engine calls of 7.2, built in the frame job; store, clock, tick driver, tunables, factions (`factions.toml`), mission bodies with the quest test of 7.7, `BODY`, `BDFC`, `SYST`, `FACT`, `EVNT`, the band global | W3 | 12.1 items 7, 8 |
 | **W6 Run and freeze** | one automated session (12.2) on the dev build, then on the release; fixes; then golden file V1 frozen, upgrade test, DLL-absent test | W1 to W5; marth's go for the launch | every K check answered; `STATUS` and `GAME-FACTS` updated |

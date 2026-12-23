@@ -58,6 +58,14 @@ namespace ls::limits
 	inline constexpr std::uint64_t kPairWaitFrames = 120;
 	inline constexpr std::uint64_t kPairWaitMs = 2000;
 
+	// Retention of the per-save files (PLAN-STARTER.md 3.6), per campaign: the newest files and every file younger than the
+	// days stay; the rest goes to trash\, and from there only what is beyond the newest and older than the days is deleted.
+	inline constexpr std::uint32_t kKeepFiles = 400, kKeepDays = 30;
+	inline constexpr std::uint32_t kTrashKeepFiles = 400, kTrashKeepDays = 365;
+	// A loaded save whose clock is ahead of its file by more than this was made without the DLL. Below it is what the clock
+	// moves between the load and the first frame, and what a float of days can hold.
+	inline constexpr double kDllAbsentDays = 15.0 / (24 * 60);
+
 	// A store that has to be made again this often within kFightWindowMs means another writer: logged once per target.
 	inline constexpr std::uint32_t kFightRewrites = 5;
 	inline constexpr std::uint64_t kFightWindowMs = 60000;

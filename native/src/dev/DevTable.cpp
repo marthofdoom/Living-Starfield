@@ -22,9 +22,6 @@ namespace ls::dev
 		{ "player pointer", Kind::CheckData, 922868, 0x5F43230, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "null cell handle", Kind::CheckData, 944502, 0x61FAEB0, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "planet content manager pointer", Kind::CheckData, 938329, 0x61E1D80, 0x0, { 0 }, 0, 0, 0x0 },
-		// Where the bootstrap save goes (the automated run waits for its file). As marth Loot Fix's self-test reads it.
-		{ "My Games folder", Kind::CheckData, 937452, 0x5FD4260, 0x0, { 0 }, 0, 0, 0x0 },
-		{ "sLocalSavePath value", Kind::CheckData, 820576, 0x5904168, 0x0, { 0 }, 0, 0, 0x0 },
 		// The site check: where a created site is, and whether its objects are loaded (SiteCheck.cpp).
 		{ "place a longitude and latitude on the planet", Kind::CheckCode, 51762, 0x78D370, 0x0, { 0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C }, 8, 0, 0x0 },
 		{ "walk over the attached cells", Kind::CheckCode, 46103, 0x585CB0, 0x0, { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08, 0x48 }, 8, 0, 0x0 },
@@ -131,14 +128,8 @@ namespace ls::dev
 		0x47, 0x04, 0x41, 0xC1, 0xE1, 0x03, 0x44, 0x3B, 0xCA, 0x41, 0x0F, 0x42, 0xD1, 0xD1, 0xEA,
 		0x8B, 0xC2, 0xC5, 0xF8, 0x57, 0xC0, 0xC4, 0xE1, 0xFA, 0x2A, 0xC0, 0xC5, 0xFA, 0x59, 0x0D,
 		0x3D, 0x0F, 0x4D, 0x03, 0xC5, 0xF2, 0x5C, 0x25, 0x75, 0x0E, 0x4D, 0x03 };
-	// 0x183A77C: the save folder: lea r8, [0x5FD4260]; call [strcpy_s]; mov r8, [0x5904168]; mov edx, 0x104; mov rcx, rbx;
-	// call [strcat_s]. It is UTF-8 (0x183A7BB: code page 65001). MO2's profile saves set sLocalSavePath=__MO_Saves\.
-	constexpr std::uint8_t kSaveFolder[] = { 0x4C, 0x8D, 0x05, 0xDD, 0x9A, 0x79, 0x04, 0xFF, 0x15, 0x07, 0x62, 0x20, 0x02, 0x4C, 0x8B,
-		0x05, 0xD8, 0x99, 0x0C, 0x04, 0xBA, 0x04, 0x01, 0x00, 0x00, 0x48, 0x8B, 0xCB, 0xFF, 0x15,
-		0x4A, 0x62, 0x20, 0x02 };
-	// 0xC8A664: the console load names its file in that folder. 0x183C942: so does every save.
+	// 0xC8A664: the console load names its file in the save folder (GroupRows.cpp), as every save does.
 	constexpr std::uint8_t kLoadUsesSaveFolder[] = { 0xE8, 0xD7, 0x00, 0xBB, 0x00 };
-	constexpr std::uint8_t kSaveUsesSaveFolder[] = { 0xE8, 0xF9, 0xDD, 0xFF, 0xFF };
 
 	// The site check (SiteCheck.cpp).
 	// 0xAD55C2: "Lat%s%i%06iLon%s%i%06i" of the double at +8 (its sign and degrees), then of the one at +0.
@@ -229,9 +220,7 @@ namespace ls::dev
 		{ "the position is 100 x the cells from the origin", 51762, 0x78D370, 0xA7, sizeof(kPositionCells), kPositionCells },
 		{ "the clamp of a landing position around the origin", 39355, 0x3A5990, 0x9F, sizeof(kLandClamp), kLandClamp },
 		{ "the playable border around the origin", 102678, 0x1A33CB0, 0x8B, sizeof(kPlayableBorder), kPlayableBorder },
-		{ "the save folder: My Games folder + sLocalSavePath", 98614, 0x183A740, 0x3C, sizeof(kSaveFolder), kSaveFolder },
 		{ "the console load names its file in the save folder", 67179, 0xC8A5D0, 0x94, sizeof(kLoadUsesSaveFolder), kLoadUsesSaveFolder },
-		{ "a save names its file in the save folder", 98623, 0x183C830, 0x112, sizeof(kSaveUsesSaveFolder), kSaveUsesSaveFolder },
 		{ "a site is named by its latitude +8 and longitude +0", 62370, 0xAD55B0, 0x12, sizeof(kSiteName), kSiteName },
 		{ "CreateSite passes its 16 bytes to the instance maker", 99802, 0x18AB8D0, 0x1A3, sizeof(kSiteMakesInstance), kSiteMakesInstance },
 		{ "the instance maker names the instance by them", 62317, 0xAD0650, 0x42, sizeof(kInstanceNamed), kInstanceNamed },

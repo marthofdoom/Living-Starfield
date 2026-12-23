@@ -1,16 +1,21 @@
-// Living Starfield: the settings for site density and site chances (Docs/PLAN-DENSITY-CHANCES.md, stages D and R).
+// Living Starfield: the settings for site density and site chances (Docs/PLAN-DENSITY-CHANCES.md, stages D and R), and the
+// per-save file of the campaign (Docs/PLAN-STARTER.md, stage W3).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
 // verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 13 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
-// permanent SFSE task. In this stage (W2) every seat's thunk only calls the original.
+// permanent SFSE task. In this stage (W3) the seats of group S-save write a file at every save and count the loads
+// (save/SaveSeats.h); the thunks of the other groups only call their originals.
 //
 // The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
-// engine frame (FrameGate). It watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load
-// messages) and every 15th run, or at once after a load, polls the options and writes what differs (Apply.cpp).
+// engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset on a worker. It
+// watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load messages; the seats of S-save are the
+// cross-check), brings the campaign's state in step with the save, sends player messages (Notice), and every 15th run, or
+// at once after a load, polls the options and writes what differs (Apply.cpp).
 //
 // Why an SFSE task and not a seat of our own: marth Loot Fix owns the main-loop call site 0x1888504.
-// Lock order (plan 4.2): the job runs under SFSE's task mutex and calls LookupFormByID; it holds nothing across frames.
+// Lock order (plans 4.2 and 8): SFSE's task mutex, then the state lock of save/Session.h, then the file gate; the job
+// holds nothing across frames.
 #include "AddressLibrary.h"
 #include "Apply.h"
 #include "Checks.h"
@@ -18,7 +23,9 @@
 #include "Game.h"
 #include "LoadWatch.h"
 #include "Log.h"
+#include "Notice.h"
 #include "Options.h"
+#include "SaveSeats.h"
 #include "Seats.h"
 #include "Thunks.h"
 #include "Version.h"
@@ -119,35 +126,61 @@ namespace
 		return reinterpret_cast<T*>(Base() + kChecks[i].At());
 	}
 
-	// The five campaign globals: read for one log line, never written (stage 1 writes them).
-	void LogCampaign()
-	{
-		float v[5] = {};
-		for (std::uint32_t i = 0; i < 5; ++i) {
-			void* const form = options::g_engine.lookupForm((std::uint32_t{ options::g_engine.index } << 24) | (0x800 + i));
-			v[i] = form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Global ? game::LoadF(static_cast<std::uint8_t*>(form) + game::kGlobal_Value)
-			                                                                                     : -1.0f;
-		}
-		log::Line("LS campaign A=%g B=%g C=%g seq=%g key=%g", v[0], v[1], v[2], v[3], v[4]);
-	}
-
 	// ---------------------------------------------------------------- the frame job (main thread, gated)
 	swl::FrameGate g_gate;
 	swl::LoadWatch g_watch;
 	std::uint64_t  g_runs = 0;
 	std::uint64_t  g_lastRunMs = 0;
 	bool           g_stopped = false;
-	bool           g_notMainLogged = false;
+	bool           g_resetSeen = false;
+	std::uint32_t  g_watchLoads = 0;      // loads LoadWatch has seen: a player message is said again after each
+	std::uint32_t  g_seatLoads = 0;       // loads the seat LD2 has counted, up to the last run
+	std::int32_t   g_loadBalance = 0;     // runs in which only LoadWatch saw a load (above 0) or only LD2 (below 0)
+	std::uint64_t  g_unevenSince = 0;     // the run in which that began
+
+	// Two detectors see every load: LoadWatch without a patch, and the seat LD2. They may see it a few runs apart, and two
+	// loads between two runs are one to LoadWatch.
+	void CompareLoads(bool watchSaw)
+	{
+		constexpr std::uint64_t kRuns = 300;
+		const std::uint32_t     loads = save::LoadsStarted();
+		const std::int32_t      before = g_loadBalance;
+		g_loadBalance += (watchSaw ? 1 : 0) - (loads != g_seatLoads ? 1 : 0);
+		g_seatLoads = loads;
+		if (g_loadBalance == 0 || before == 0) {
+			g_unevenSince = g_runs;
+		} else if (g_runs - g_unevenSince > kRuns) {
+			log::Line("LS !!!! load seen by one detector only: %s", g_loadBalance > 0 ? "the load watch, not the seat LD2" : "the seat LD2, not the load watch");
+			g_loadBalance = 0;
+		}
+	}
 
 	void Job()
 	{
+		// While a load is open the state belongs to the load worker. While a posted reset runs, a worker takes the calendar,
+		// the galaxy and the site tables apart; the engine asks the same function before its own frame work (0x1885D77).
+		// Before anything else, the options poll included (Docs/PLAN-STARTER.md 4.3 step 1).
+		if (save::LoadOpen()) {
+			return;
+		}
+		if (reinterpret_cast<game::ResetRunningFn>(Base() + kChecks[kFn_ResetRunning].At())()) {
+			g_resetSeen = true;
+			return;
+		}
+		if (g_resetSeen) {
+			g_resetSeen = false;
+			log::Line("LS a game reset has ended");
+		}
 		++g_runs;
 		const std::uint64_t now = GetTickCount64();
 		const std::uint64_t gap = g_lastRunMs ? now - g_lastRunMs : 0;
 		g_lastRunMs = now;
 
-		seats::LogObserved(*Global<std::uint32_t>(kData_EngineMainThread));
-		bool  forced = false;
+		const std::uint32_t mainThread = *Global<std::uint32_t>(kData_EngineMainThread);
+		seats::LogObserved(mainThread);
+		save::LogEvents(mainThread);
+		const bool  saving = seats::Installed(seats::kGroup_Save) && !seats::Observing();
+		bool        forced = false;
 		auto* const manager = *Global<std::uint8_t*>(kData_SaveLoadManager);
 		if (manager) {
 			const std::uint32_t requests = game::Load32(manager + swl::kSaveLoad_Requests);
@@ -159,13 +192,21 @@ namespace
 				log::Line("LS load seen=%s gap.ms=%llu stamp=%llu", seen == swl::LoadSeen::Loaded ? "Loaded" : "GapLoad", static_cast<unsigned long long>(gap),
 					static_cast<unsigned long long>(stamp));
 				forced = true;
+				++g_watchLoads;
 				apply::OnLoaded(g_runs, now);  // the forced poll below logs `LS pair hold why=load live max= min=` once
-				LogCampaign();
+				save::LogCampaign();
+			}
+			if (saving) {
+				CompareLoads(swl::ClearsPending(seen));
 			}
 #ifdef LS_DEV_DENSITYTEST
 			dev::OnLoadSeen(seen, now);
 #endif
 		}
+		if (saving) {
+			save::Frame();
+		}
+		notice::Frame(g_watchLoads);
 		const apply::DensityOverride* override_ = nullptr;
 		bool                          logFound = false;
 #ifdef LS_DEV_DENSITYTEST
@@ -177,6 +218,7 @@ namespace
 			const apply::Reason reason = g_runs == 1 ? apply::Reason::DataLoad : (forced ? apply::Reason::Load : apply::Reason::Poll);
 			const bool          onTarget = apply::Poll(reason, g_runs, now, g_watch.armed, override_, logFound);
 			(void)onTarget;
+			save::SetOptions(apply::OptionsText());
 #ifdef LS_DEV_DENSITYTEST
 			dev::AfterPoll(onTarget, now);
 #endif
@@ -206,6 +248,28 @@ namespace
 	};
 	FrameTask g_task;
 
+	// The player message's five addresses are a group of their own: without them there is no message, nothing else changes.
+	void SetNoticeRoute()
+	{
+		const bool good = VerifySet(kNoticeSet, g_state.library, g_state.library_image, [](bool ok, const char* line) {
+			if (!ok) {
+				log::Line("LS !!!! no player message can be shown: %s", seats::WithoutRefused(line));
+			}
+		});
+		if (!good) {
+			return;
+		}
+		const auto     at = [](NoticeRow row) { return Base() + kNoticeRows[row].At(); };
+		notice::Route route;
+		route.makeString = reinterpret_cast<decltype(route.makeString)>(at(kFn_MakeString));
+		route.source = reinterpret_cast<decltype(route.source)>(at(kFn_NoticeSource));
+		route.send = reinterpret_cast<decltype(route.send)>(at(kFn_SendEvent));
+		route.release = reinterpret_cast<decltype(route.release)>(at(kFn_ReleaseString));
+		route.vtable = reinterpret_cast<const void*>(at(kData_NoticeVtable));
+		route.player = reinterpret_cast<void* const*>(at(kData_PlayerPointer));
+		notice::SetRoute(route);
+	}
+
 	void OnDataLoaded()
 	{
 		if (!g_state.planned) {
@@ -231,7 +295,15 @@ namespace
 			FreeLibrary_();
 			return;
 		}
+		const char* why = "";
+		if (!save::Start(Base(), options::g_engine.lookupForm, index, why)) {
+			seats::Refuse(seats::kGroup_Save, (std::string("the global ") + why + " of " + kEsmName + " is not there").c_str());
+		}
 		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
+		if (seats::Installed(seats::kGroup_Save)) {
+			save::Open();
+		}
+		SetNoticeRoute();
 		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST
 		if (devOk) {
@@ -246,7 +318,7 @@ namespace
 			float v = 0;
 			options += options::ReadOption(i, v) == options::Read::Ok;
 		}
-		LogCampaign();
+		save::LogCampaign();
 		g_state.tasks->AddTaskPermanent(&g_task);
 		log::Line("LS READY version=%s game=%u.%u.%u.%u checks=%u/%u patches=%u esm=%s index=%02X options=%u main.tid=%u", LS_VERSION_TEXT, kGameVersion[0],
 			kGameVersion[1], kGameVersion[2], kGameVersion[3], g_state.checks, g_state.checks, g_state.patches, kEsmName, index, options,
@@ -317,6 +389,7 @@ extern "C" __declspec(dllexport) bool SFSEPlugin_Load(const SFSEInterface* sfse)
 	if (!messaging || !g_state.tasks) {
 		return Refuse("SFSE gave no messaging or task interface");
 	}
+	notice::Reset();
 	const auto* trampoline = static_cast<const SFSETrampolineInterface*>(sfse->QueryInterface(kInterface_Trampoline));
 	seats::Plan(g_state.library, g_state.library_image, trampoline, handle);
 #ifdef LS_DEV_DENSITYTEST

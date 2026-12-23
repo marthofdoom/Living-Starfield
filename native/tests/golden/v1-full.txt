@@ -1,0 +1,11 @@
+campaign=010203040506070809
+format=1 flags=11 seq=42 key=123456 from=41/ABCDEF
+hour=5001 days=208.375000 game=01100F40 plugin=00010000 utc=1767225600000
+PLUG count=2
+  Starfield.esm
+  LivingStarfield.esm
+WRLD tick=5000 start=12 sim=3 runin=1 seed=1122334455667788 random=0102030405060708/1112131415161718 pace=0.5/1/2
+OPTS LS_Density_SitesPerBlock=10
+LS_Spacing_Standard=300
+
+dropped=0

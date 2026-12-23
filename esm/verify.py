@@ -145,6 +145,8 @@ def verify(stage, use_list):
     check(blocks == RESERVED_BLOCKS and all(rng(lo) and rng(lo) == rng(hi) for lo, hi in blocks) and all(a[1] < b[0] for a, b in zip(blocks, blocks[1:])),
           'the %d reserved blocks of PLAN-STARTER.md 2.2: in order, disjoint, each inside one range' % len(RESERVED_BLOCKS))
     check(not [i for i in list(byid) + allids for lo, hi in blocks if lo <= i <= hi], 'no id, shipped or reserved, lies in a reserved block')
+    next_id = struct.unpack('<fII', hedr)[2]
+    check(next_id == 0x100000 == 1 + max(allids + [hi for lo, hi in blocks]), 'HEDR next object id %X: 1 + the highest id used or reserved, blocks included' % next_id)
     if os.path.exists(MANIFEST):
         # columns: id, type, editor id, kind (numeric | bool | -), stage that added it (D | R | W)
         prev = [l.split() for l in open(MANIFEST) if l.strip() and not l.startswith('#')]

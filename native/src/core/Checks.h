@@ -51,7 +51,9 @@ namespace ls
 		std::uint32_t       size = 0;
 	};
 
-	// Write one readable line either way and change nothing.
+	// Write one readable line either way and change nothing. A failure's line starts with kRefused; that word belongs to the
+	// main table, whose failure stands the plugin down. A group's line is printed without it (seats::WithoutRefused).
+	inline constexpr char kRefused[] = "REFUSED  ";
 	bool VerifySeat(const Seat& seat, const AddressLibrary& library, const ImageView& image, char* line, std::size_t lineSize);
 	bool VerifyRange(const Range& range, const AddressLibrary& library, const ImageView& image, char* line, std::size_t lineSize);
 
@@ -60,6 +62,7 @@ namespace ls
 		kFn_LookupFormByID = 0,
 		kFn_LookupFileByName,
 		kFn_OptionSetter,  // layout witness of BGSGameplayOption (kind +0x7C); never called
+		kFn_ResetRunning,  // the frame job asks it first in every run: is the game being reset on a worker?
 		kData_DataHandler,
 		kData_EngineMainThread,
 		kData_EngineFrame,
@@ -88,6 +91,8 @@ namespace ls
 		kRange_ConsoleLoadRequest,
 		kRange_LoadStartStamp,
 		kRange_SaveStartStamp,
+		kRange_ResetState,
+		kRange_PassAsksReset,
 		kRangeCount
 	};
 

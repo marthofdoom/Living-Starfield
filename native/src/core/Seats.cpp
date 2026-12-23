@@ -1,14 +1,18 @@
 #include "Seats.h"
 
 #include "Log.h"
+#include "Notice.h"
 #include "Patch.h"
 #include "Thunks.h"
 
 #include <cstring>
+#include <string>
 
 namespace ls::seats
 {
 	static_assert(sizeof(Planned::original) == patch::kPatchSize && kJumpSize >= patch::kAbsoluteJumpSize);
+
+	const char* WithoutRefused(const char* line) { return std::strncmp(line, kRefused, sizeof(kRefused) - 1) == 0 ? line + sizeof(kRefused) - 1 : line; }
 
 	namespace
 	{
@@ -21,23 +25,36 @@ namespace ls::seats
 		State   g_state[kGroupCount];
 		Planned g_planned[kSeatCount];
 
-		// Every seat of the group; the first failure in one loud line with what was expected and what was found.
-		bool VerifyGroup(const Group& group, const AddressLibrary& library, const ImageView& image, bool quiet)
+		void NotInstalled(std::uint32_t group, const char* why)
 		{
-			bool good = true;
-			char line[400];
-			for (std::uint32_t i = group.first; i < group.first + group.count; ++i) {
-				const bool ok = VerifySeat(kSeats[i], library, image, line, sizeof(line));
+			log::Line("LS !!!! seat group %s: not installed: %s", kGroups[group].name, WithoutRefused(why));
+			notice::Raise(static_cast<notice::Fault>(notice::kFault_GroupSave + group));
+		}
+
+		// Every seat and row of the group; the first failure in one loud line with what was expected and what was found.
+		bool VerifyGroup(std::uint32_t index, const AddressLibrary& library, const ImageView& image, bool quiet)
+		{
+			const Group& group = kGroups[index];
+			bool         good = true;
+			const auto   each = [&](bool ok, const char* line) {
 				if (!ok && good) {
-					log::Line("LS !!!! seat group %s is not installed: %s", group.name, line);
-				} else if (!ok || !quiet) {
+					NotInstalled(index, line);
+				} else if (!ok) {
+					log::Line("LS !!!! seat group %s: %s", group.name, WithoutRefused(line));
+				} else if (!quiet) {
 					log::Line("LS %s", line);
 				}
 				good &= ok;
+			};
+			const RowSet seats{ kSeats + group.first, group.count, nullptr, 0 };
+			VerifySet(seats, library, image, each);
+			if (group.rows) {
+				VerifySet(*group.rows, library, image, each);
 			}
 			return good;
 		}
 	}
+	static_assert(static_cast<std::uint32_t>(notice::kFault_NoSeats) - notice::kFault_GroupSave == kGroupCount);
 
 	std::uint8_t* AllocateJumps(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uint32_t count)
 	{
@@ -66,16 +83,19 @@ namespace ls::seats
 		return nullptr;
 	}
 
-	bool WriteSeats(const char* tag, const Seat* seats, const Planned* planned, std::uint32_t count, std::uintptr_t base)
+	bool WriteSeats(const char* tag, const char* failTag, const Seat* seats, const Planned* planned, std::uint32_t count, std::uintptr_t base)
 	{
 		for (std::uint32_t i = 0; i < count; ++i) {
-			const Planned& w = planned[i];
-			if (patch::ReplaceBytes(w.at, w.original, w.replacement, patch::kPatchSize, base)) {
+			if (patch::ReplaceBytes(planned[i].at, planned[i].original, planned[i].replacement, patch::kPatchSize, base)) {
 				continue;
 			}
-			log::Line("%s could not write seat %s, undoing the earlier ones", tag, seats[i].name);
-			for (std::uint32_t j = i; j-- > 0;) {
+			log::Line("%s could not write seat %s, undoing the earlier ones", failTag, seats[i].name);
+			for (std::uint32_t j = i + 1; j-- > 0;) {
 				const Planned& u = planned[j];
+				// Seat i itself: ReplaceBytes also fails when it has stored and then finds other bytes than it wrote.
+				if (j == i && std::memcmp(u.at, u.replacement, patch::kPatchSize) != 0) {
+					continue;
+				}
 				if (!patch::ReplaceBytes(u.at, u.replacement, u.original, patch::kPatchSize, base)) {
 					log::Line("%s !!!! could not undo seat %s: quit and restart the game", tag, seats[j].name);
 				}
@@ -98,14 +118,15 @@ namespace ls::seats
 		std::uint8_t* const jumps = AllocateJumps(trampoline, handle, kSeatCount);
 		if (!jumps) {
 			log::Line("LS !!!! no seat group is installed: SFSE's branch pool is full or not writable");
+			notice::Raise(notice::kFault_NoSeats);
 			return;
 		}
 		for (std::uint32_t g = 0; g < kGroupCount; ++g) {
 			const Group& group = kGroups[g];
-			bool         good = VerifyGroup(group, library, image, false);
+			bool         good = VerifyGroup(g, library, image, false);
 			for (std::uint32_t i = group.first; good && i < group.first + group.count; ++i) {
 				if (const char* why = PlanSeat(kSeats[i], ThunkOf(static_cast<SeatIndex>(i)), jumps + i * kJumpSize, base, g_planned[i])) {
-					log::Line("LS !!!! seat group %s is not installed: %s: %s", group.name, kSeats[i].name, why);
+					NotInstalled(g, (std::string(kSeats[i].name) + ": " + why).c_str());
 					good = false;
 				}
 			}
@@ -123,20 +144,32 @@ namespace ls::seats
 			}
 			g_state[g] = State::Off;
 			if (group.needs != g && g_state[group.needs] != State::Installed) {
-				log::Line("LS !!!! seat group %s is not installed: it needs %s", group.name, kGroups[group.needs].name);
+				NotInstalled(g, (std::string("it needs ") + kGroups[group.needs].name).c_str());
 				continue;
 			}
-			if (!VerifyGroup(group, library, image, true)) {
+			if (!VerifyGroup(g, library, image, true)) {
 				continue;
 			}
-			if (!WriteSeats("LS", kSeats + group.first, g_planned + group.first, group.count, reinterpret_cast<std::uintptr_t>(image.base))) {
-				log::Line("LS !!!! seat group %s is not installed: a seat could not be written (see the line above)", group.name);
+			// Off from ResetThunks until the last seat is written and read back: a thunk of a half-written group, or of one
+			// that could not be undone, only calls its original.
+			const std::string failTag = std::string("LS !!!! seat group ") + group.name + ":";
+			if (!WriteSeats("LS", failTag.c_str(), kSeats + group.first, g_planned + group.first, group.count, reinterpret_cast<std::uintptr_t>(image.base))) {
+				NotInstalled(g, "a seat could not be written (see the line above)");
 				continue;
 			}
+			SetLive(static_cast<GroupIndex>(g), true);
 			g_state[g] = State::Installed;
 			installed += group.count;
 		}
 		return installed;
+	}
+
+	void Refuse(GroupIndex group, const char* why)
+	{
+		if (g_state[group] == State::Ready) {
+			g_state[group] = State::Off;
+			NotInstalled(group, why);
+		}
 	}
 
 	bool Installed(GroupIndex group) { return g_state[group] == State::Installed; }

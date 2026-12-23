@@ -1,0 +1,7 @@
+campaign=000000000000000000
+format=1 flags=4 seq=0 key=000000 from=0/000000
+hour=0 days=0.000000 game=00000000 plugin=00000000 utc=0
+PLUG count=0
+WRLD tick=0 start=0 sim=0 runin=0 seed=0000000000000000 random=0000000000000000/0000000000000000 pace=0/0/0
+OPTS 
+dropped=0

@@ -2,11 +2,14 @@
 // Checks every row of Checks.cpp, of SeatTable.h and of the dev build's DevTable.cpp against Starfield.exe and the address library with the plugin's own code, and tests
 // the plain logic: SettingLimits.h (against esm/ids.toml), PairWrite.h (a model with a reader and the engine's own
 // writes), the fight counter, and the FrameGate and LoadWatch tests of marth Loot Fix, unchanged.
-#include "AddressLibrary.h"
+// The group rules are in HostTestSeats.cpp, the per-save file in HostTestSave.cpp.
+#include "HostTest.h"
+
 #include "Apply.h"
 #include "Checks.h"
 #include "DevTable.h"
 #include "FrameGate.h"
+#include "GroupRows.h"
 #include "LoadWatch.h"
 #include "PairWrite.h"
 #include "Patch.h"
@@ -28,7 +31,7 @@ using namespace swl;
 
 static int g_failures = 0;
 
-static void Check(bool ok, const char* what)
+void Check(bool ok, const char* what)
 {
 	std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
 	g_failures += !ok;
@@ -52,7 +55,8 @@ static T Get(const std::vector<std::uint8_t>& data, std::size_t offset)
 
 // ---------------------------------------------------------------- the exe
 
-static std::vector<std::uint8_t> g_image;
+std::vector<std::uint8_t>        g_image, g_libBytes;
+AddressLibrary                   g_library;
 static std::uint32_t             g_textStart = 0, g_textEnd = 0;
 
 static std::uint32_t Rel32Target(std::uint32_t at, std::uint32_t length)
@@ -222,6 +226,8 @@ static void TestExe(const char* exePath, const char* libPath)
 	AddressLibrary library;
 	const char*    error = library.Load(lib.data(), lib.size(), kGameVersion);
 	Check(!error, error ? error : "address library loads (format 5, 1.16.244.0)");
+	g_libBytes = lib;
+	g_library.Load(g_libBytes.data(), g_libBytes.size(), kGameVersion);
 
 	char line[400];
 	for (const Seat& seat : kChecks) {
@@ -285,7 +291,7 @@ static void TestExe(const char* exePath, const char* libPath)
 		"cow -> Land -> the planet setter -> the write lock; Land -> the travel request; the drain runs on the console object");
 	// The bootstrap save's file: <My Games folder><sLocalSavePath><name>.sfs, for the save (0x183C830) and for the console's
 	// load (0xC8A5D0) alike.
-	Check(Rel32Target(0x183A77C, 7) == row(dev::kData_MyGamesFolder) && Rel32Target(0x183A789, 7) == row(dev::kData_LocalSavePath) &&
+	Check(Rel32Target(0x183A77C, 7) == kSaveRows[kData_MyGamesFolder].At() && Rel32Target(0x183A789, 7) == kSaveRows[kData_LocalSavePath].At() &&
 	          Rel32Target(0x183C942, 5) == 0x183A740 && Rel32Target(0xC8A664, 5) == 0x183A740 && Rel32Target(0x183C925, 7) == 0x4CAEF14 &&
 	          std::strcmp(reinterpret_cast<const char*>(g_image.data() + 0x4CAEF14), ".sfs") == 0,
 		"a save and the console load both name <My Games folder><sLocalSavePath><name>.sfs from the rows' addresses");
@@ -922,8 +928,9 @@ static void TestLoadWatch()
 
 int main(int argc, char** argv)
 {
-	if (argc != 4) {
-		std::puts("usage: HostTest <Starfield.exe> <versionlib-1-16-244-0.bin> <esm/ids.toml>");
+	const bool write = argc == 6 && std::strcmp(argv[5], "write") == 0;  // once per file format, by hand: the golden files
+	if (argc != 5 && !write) {
+		std::puts("usage: HostTest <Starfield.exe> <versionlib-1-16-244-0.bin> <esm/ids.toml> <tests/golden> [write]");
 		return 2;
 	}
 	TestExe(argv[1], argv[2]);
@@ -933,6 +940,8 @@ int main(int argc, char** argv)
 	TestFight();
 	TestFrameGate();
 	TestLoadWatch();
+	TestSeatGroups();
+	TestSave(argv[4], write);
 	std::printf("HostTest: %d failure(s)\n", g_failures);
 	return g_failures != 0;
 }

@@ -148,7 +148,8 @@ def build(stage, starfield=None):
         groups += b'GRUP' + struct.pack('<I', 24 + len(content)) + g.encode() + struct.pack('<IHHI', 0, 0, 0, 0) + content
     n_records = sum(len(v) for v in recs.values()) + len(present)   # the header counts groups too
     used = [g['id'] for g in t['glob']] + [grp['id']] + [o['id'] for o in t['option']] + [r['id'] for r in t.get('reserved', [])]
-    next_id = max(used) + 1
+    # Above every id in use and every reserved block, so the Creation Kit never hands out an id that is spoken for.
+    next_id = 1 + max(used + [r['ids'][1] for r in t.get('reserved_range', [])])
     tes4_body = (DG.sub(b'HEDR', struct.pack('<fII', DG.HEDR_VERSION, n_records, next_id))
                  + DG.sub(b'CNAM', z(AUTHOR))
                  + DG.sub(b'SNAM', z(DESC))

@@ -104,7 +104,7 @@ native/
   build.sh, CMakeLists.txt     as marth Loot Fix: msvc-wine, /W4 /WX, /Brepro, static CRT
   third_party/sfse/PluginAPI.h
   src/core/      AddressLibrary.*, Log.*, Version.h          copied from marth Loot Fix, namespace `ls`
-  src/core/      Checks.h, Checks.cpp                        the table of section 5; no patch code
+  src/core/      Checks.h, Checks.cpp                        the table of section 5 (since `PLAN-STARTER.md` W2 the release also has the seat groups of core/Seats.cpp)
   src/game/      Game.h                                      offsets of section 9 only
   src/frame/     FrameGate.h, LoadWatch.h                    copied unchanged from marth Loot Fix
   src/settings/  Limits.h, Options.h, Options.cpp, Apply.h, Apply.cpp, PairWrite.h
@@ -118,7 +118,7 @@ tools/
   density_report.py            reads the test log, prints the table of section 6.4
 ```
 
-Rules: `Limits.h`, `Apply` arithmetic, `PairWrite.h`, `FrameGate.h`, `LoadWatch.h` have no OS calls and run in `HostTest` on Linux. No file over about 400 lines. The release DLL links no patch code: `build.sh` fails if the release object list names `Patch*`.
+Rules: `Limits.h`, `Apply` arithmetic, `PairWrite.h`, `FrameGate.h`, `LoadWatch.h` have no OS calls and run in `HostTest` on Linux. No file over about 400 lines. The release DLL linked no patch code in this plan's stages; since `PLAN-STARTER.md` W2 it writes the 13 seats of that plan, and `build.sh` checks that only `core/PatchMemory.cpp` names `VirtualProtect` and only `core/Seats.cpp` calls `ReplaceBytes`.
 
 ---
 
@@ -192,7 +192,7 @@ Residual, stated plainly: land generated inside a load call, before the first fr
 ### 4.5 Log lines (file `Documents\My Games\Starfield\SFSE\Logs\LivingStarfield.log`)
 
 ```
-LS READY version=0.1.0 game=1.16.244.0 checks=<n>/<n> patches=0 esm=LivingStarfield.esm index=<hh> options=<3|12> main.tid=<id>
+LS READY version=0.1.0 game=1.16.244.0 checks=<n>/<n> patches=13 esm=LivingStarfield.esm index=<hh> options=<3|12> main.tid=<id>
 LS REFUSED <check name>: expected <bytes> found <bytes>
 LS campaign A=<v> B=<v> C=<v> seq=<v> key=<v>
 LS load armed bits=<hex>                                   the watch saw a load request (edge), frame of the request
@@ -374,7 +374,7 @@ The full design is a separate plan. The repetition numbers of section 6 are its 
 3. `PairWrite`: a model with our stores, one reader's two loads, and the engine's own writes (reset: Max 3, Min 2; then the plugin values in record order, Max before Min and Min before Max both tried) placed at every point between our stores. For every ordered pair of N values: every state our store leaves has Min < Max, the reader never pairs Min >= Max across one of our stores, the target is reached, and an invalid start is repaired in one turn. Includes a target change during the wait, the armed-watch case, the hold of rule 8 (a reader holding a pre-reset Max never pairs it with our Min), and the repair order of rule 3 for every invalid start.
 4. `FrameGate`, `LoadWatch`: the tests of marth Loot Fix, unchanged.
 5. `esm/verify.py`: header flags 0x1, one master, record counts (D: 5 + 1 + 3 + 6; R: + 9 + 18), every id inside its range, no id of the previous build missing; the 24 overrides byte-equal to the records `density/generate.py` and `density/generate_sitechances.py` produce; `verify_sitechances.py`'s exact evaluation still gives 25/35/70, 35/60/85, 50/75/90; each `GPOF` equal field by field in order and sizes to the decoded POI Cooldown option; every `VORV` = min + i x step, every `VORN` = 0, min a multiple of step, default on a step; the four `GMST` and eleven `GLOB` defaults equal `Limits.h`'s targets for the default options; all eleven target `GLOB` records constant in Starfield.esm; the five campaign `GLOB` records not constant.
-6. `LoadTest`: the DLL loads into the stand-in and prints `LS READY ... patches=0`; with a wrong address library it prints `LS REFUSED` and registers nothing.
+6. `LoadTest`: the DLL loads into the stand-in and prints `LS READY ... patches=13` (0 before `PLAN-STARTER.md` W2); with a wrong address library it prints `LS REFUSED` and registers nothing.
 7. Release DLL: exports `SFSEPlugin_Load`, `SFSEPlugin_Version`; imports KERNEL32 only (plus SHELL32 and ole32 for the log folder); no `VirtualProtect` import; the string `LS_DEV` absent.
 8. Build guards as marth Loot Fix: includes, no CommonLib reference, no personal path, `/Brepro` twice gives the same DLL.
 

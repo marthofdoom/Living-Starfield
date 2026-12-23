@@ -1,0 +1,649 @@
+#pragma once
+// Part of LoadTest.cpp: the per-save file through the finished DLL's own seats, release and dev (Docs/PLAN-STARTER.md 3.5,
+// 4.2 to 4.5, 12.1 item 9). A small model of the engine's save and load stands behind SV1, LD2 and LD1: a save keeps the
+// five campaign globals as they are when its original runs, a load puts them back. What the DLL did is seen in the files,
+// the globals, the player messages and the log.
+namespace
+{
+	using Kept = std::array<float, 5>;  // what a save holds of the five globals
+	constexpr Kept kNothing = {};       // a save from before the plugin
+	alignas(16) std::uint8_t g_calendar[0x40], g_daysPassed[0x60];
+	constexpr std::uint32_t  kCalendar = 0x5FDCDF8, kResetState = 0x5FB5608, kWaitSlot = 0x3A3F1C8;
+	constexpr std::uint32_t  kMakeString = 0x28CBA80, kNoticeSource = 0x14915A0, kSendEvent = 0x22C9300, kReleaseString = 0x28CAEA0, kNoticeVtable = 0x4C7E350;
+
+	Kept Campaign() { return { Global(11), Global(12), Global(13), Global(14), Global(15) }; }
+	void SetCampaign(const Kept& v)
+	{
+		for (int i = 0; i < 5; ++i) {
+			Put<float>(g_globals[11 + i], 0x48, v[static_cast<std::size_t>(i)]);
+		}
+	}
+
+	// --- the engine's part ---
+	enum class Reader
+	{
+		Good,
+		False,
+		Cpp,
+		AccessViolation,
+	} g_reader = Reader::Good;
+	Kept g_saved{}, g_toLoad{}, g_seenByReader{};
+	int  g_saves = 0, g_reads = 0, g_afterLoads = 0;
+	std::uintptr_t ModelSave(std::uintptr_t)
+	{
+		++g_saves;
+		g_saved = Campaign();
+		return 0x11;
+	}
+	std::uintptr_t ModelRead(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t)
+	{
+		++g_reads;
+		g_seenByReader = Campaign();
+		SetCampaign({ 77, 77, 77, 77, 77 });  // half way through
+		switch (g_reader) {
+		case Reader::False: return 0xFFFFFFFFFFFFFF00;
+		case Reader::Cpp: throw 1234;
+		case Reader::AccessViolation: *reinterpret_cast<volatile int*>(8) = 1; break;
+		default: break;
+		}
+		SetCampaign(g_toLoad);
+		return 0x101;
+	}
+	std::uintptr_t ModelAfterLoad(std::uintptr_t, std::uintptr_t)
+	{
+		++g_afterLoads;
+		return 0x22;
+	}
+
+	using OneFn = std::uintptr_t (*)(std::uintptr_t);
+	using FourFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
+	Kept Save()  // 0x183C830, on a thread of its own, as a menu save
+	{
+		std::thread([] { reinterpret_cast<OneFn>(Through(kRelease[0].at))(1); }).join();
+		return g_saved;
+	}
+	// 0x1841610: the reader; only when it says true the after-load work.
+	void LoadCalls()
+	{
+		if (reinterpret_cast<FourFn>(Through(kRelease[1].at))(1, 2, 3, 4) & 0xFF) {
+			reinterpret_cast<TwoFn>(Through(kRelease[2].at))(1, 1);
+		}
+	}
+	bool LoadCallsCaught()  // the outer handler of the engine; no object to unwind here
+	{
+		__try {
+			LoadCalls();
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			return true;
+		}
+		return false;
+	}
+	void EndOfLoad()  // what the load watch looks at
+	{
+		Put<std::uint64_t>(g_manager, 0x950, Get<std::uint64_t>(g_manager, 0x950) + 1000);
+		g_clock += 3000;
+	}
+	void Load(const Kept& values, Reader how = Reader::Good)
+	{
+		g_toLoad = values;
+		g_reader = how;
+		std::thread([] { LoadCalls(); }).join();
+		EndOfLoad();
+		g_reader = Reader::Good;
+	}
+	void Frames(int n)
+	{
+		for (int i = 0; i < n; ++i) {
+			g_clock += 16;
+			Frame(Image());
+		}
+	}
+
+	// --- the player message ---
+	std::vector<std::string> g_messages;
+	int                      g_badMessages = 0, g_stringsReleased = 0;
+	void*                    FakeMakeString(void** slot, const char* text, bool keepCase)
+	{
+		g_badMessages += !keepCase || *slot != nullptr;
+		*slot = const_cast<char*>(text);
+		return slot;
+	}
+	void* FakeNoticeSource() { return g_console; }
+	void  FakeSendEvent(void* source, void** carrier)
+	{
+		auto* const event = static_cast<std::uint8_t*>(carrier[1]);
+		g_badMessages += source != g_console || carrier[2] != source || carrier[0] != Image() + kNoticeVtable || Get<std::uint16_t>(event, 0x10) != 1 ||
+		                 Get<void*>(event, 8) != nullptr || GetCurrentThreadId() != Get<std::uint32_t>(Image(), kMainThreadId);
+		g_messages.emplace_back(Get<const char*>(event, 0));
+	}
+	void FakeReleaseString(void** slot)
+	{
+		++g_stringsReleased;
+		*slot = nullptr;
+	}
+
+	// --- the files ---
+	std::wstring Root() { return TestFolder() + L"__MO_Saves\\LivingStarfield\\"; }
+	std::vector<std::string> Names(const std::wstring& folder, bool folders = false)
+	{
+		std::vector<std::string> out;
+		WIN32_FIND_DATAW         data;
+		const HANDLE             find = FindFirstFileW((folder + L"*").c_str(), &data);
+		if (find == INVALID_HANDLE_VALUE) {
+			return out;
+		}
+		do {
+			std::string name;
+			for (const wchar_t* c = data.cFileName; *c; ++c) {
+				name += static_cast<char>(*c);
+			}
+			if (((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == folders && name[0] != '.') {
+				out.push_back(name);
+			}
+		} while (FindNextFileW(find, &data));
+		FindClose(find);
+		std::sort(out.begin(), out.end());
+		return out;
+	}
+	void DeleteTree(const std::wstring& folder)
+	{
+		for (const std::string& f : Names(folder)) {
+			DeleteFileW((folder + std::wstring(f.begin(), f.end())).c_str());
+		}
+		for (const std::string& f : Names(folder, true)) {
+			DeleteTree(folder + std::wstring(f.begin(), f.end()) + L"\\");
+		}
+		RemoveDirectoryW(folder.substr(0, folder.size() - 1).c_str());
+	}
+	std::wstring FolderOf(const Kept& v)
+	{
+		std::wstring out;
+		for (std::size_t i = 0; i < 9; ++i) {
+			wchar_t text[4];
+			swprintf_s(text, L"%02X", (static_cast<std::uint32_t>(v[i / 3]) >> (i % 3 * 8)) & 0xFF);
+			out += text;
+		}
+		return Root() + out + L"\\";
+	}
+	std::wstring NameOf(const Kept& v)
+	{
+		wchar_t text[32];
+		swprintf_s(text, L"s%08u-%06X.lsv", static_cast<std::uint32_t>(v[3]), static_cast<std::uint32_t>(v[4]));
+		return text;
+	}
+	std::wstring FileOf(const Kept& v) { return FolderOf(v) + NameOf(v); }
+	bool         Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+	std::uint32_t Crc(const std::uint8_t* data, std::size_t size)
+	{
+		std::uint32_t c = ~0u;
+		for (std::size_t i = 0; i < size; ++i) {
+			c ^= data[i];
+			for (int k = 0; k < 8; ++k) {
+				c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+			}
+		}
+		return ~c;
+	}
+	// The file this save names is there, whole, and says so itself.
+	bool GoodFile(const Kept& v, std::uint8_t flagsWant, std::uint8_t flagsMask = 0xFF)
+	{
+		const auto   b = ReadAll(FileOf(v));
+		std::uint8_t campaign[9];
+		for (std::size_t i = 0; i < 9; ++i) {
+			campaign[i] = static_cast<std::uint8_t>(static_cast<std::uint32_t>(v[i / 3]) >> (i % 3 * 8));
+		}
+		return b.size() > 72 && std::memcmp(b.data(), "LSSV", 4) == 0 && Get<std::uint32_t>(b.data(), 68) == Crc(b.data(), 68) && std::memcmp(b.data() + 12, campaign, 9) == 0 &&
+		       Get<std::uint32_t>(b.data(), 24) == static_cast<std::uint32_t>(v[3]) && Get<std::uint32_t>(b.data(), 28) == static_cast<std::uint32_t>(v[4]) &&
+		       (b[21] & flagsMask) == flagsWant;
+	}
+	std::size_t FileCount()
+	{
+		std::size_t n = Names(Root()).size();
+		for (const std::string& f : Names(Root(), true)) {
+			const std::wstring folder = Root() + std::wstring(f.begin(), f.end()) + L"\\";
+			n += Names(folder).size() + Names(folder + L"trash\\").size();
+		}
+		return n;
+	}
+
+	void SaveModel()  // after Begin
+	{
+		Put<void*>(Image(), kCalendar, g_calendar);
+		Put<void*>(g_calendar, 0x30, g_daysPassed);
+		Put<float>(g_daysPassed, 0x48, 100.0f);
+		DeleteTree(Root());
+		g_redirects.push_back({ kSaveGame1, {}, reinterpret_cast<const void*>(&ModelSave), {}, 0 });
+		g_redirects.push_back({ kReadSave, {}, reinterpret_cast<const void*>(&ModelRead), {}, 0 });
+		g_redirects.push_back({ kAfterLoad, {}, reinterpret_cast<const void*>(&ModelAfterLoad), {}, 0 });
+		g_redirects.push_back({ kMakeString + 10, {}, reinterpret_cast<const void*>(&FakeMakeString), {}, 0 });
+		g_redirects.push_back({ kNoticeSource + 13, { 0x48, 0x83, 0xC4, 0x28 }, reinterpret_cast<const void*>(&FakeNoticeSource), {}, 0 });  // add rsp, 0x28
+		g_redirects.push_back({ kSendEvent + 11, {}, reinterpret_cast<const void*>(&FakeSendEvent), {}, 0 });
+		g_redirects.push_back({ kReleaseString + 10, { 0x48, 0x83, 0xC4, 0x40, 0x41, 0x5C }, reinterpret_cast<const void*>(&FakeReleaseString), {}, 0 });  // add rsp, 0x40; pop r12
+	}
+	bool StartSaves()
+	{
+		SaveModel();
+		DeleteFileW((TestFolder() + L"Data\\SFSE\\Plugins\\LivingStarfield-test.ini").c_str());
+		if (!LoadPlugin()) {
+			return false;
+		}
+		Redirects(Image(), true);
+		DataLoaded();
+		return g_task && Logged("LS installed SV1") && Logged("LS campaign A=0 B=0 C=0 seq=0 key=0");
+	}
+
+	// ---------------- the scenarios
+
+	void ScenarioSaves()
+	{
+		Check(StartSaves() && Campaign() == kNothing, "saves: the group S-save is installed; no campaign before the first frame");
+		const Kept early = Save();
+		Check(early == kNothing && g_saves == 1 && FileCount() == 0, "saves: a save before the first frame: the engine saves, no file, the globals stay 0");
+		Frames(1);
+		const Kept fresh = Campaign();
+		Check(FolderOf(fresh) != FolderOf(kNothing) && fresh[3] == 0 && Logged("LS campaign new") && Logged("mode=precise backfill=0"), "saves: the first frame makes a campaign");
+		const Kept one = Save();
+		Check(one == Campaign() && one[3] == 1 && one[4] != 0 && GoodFile(one, 4) && FileCount() == 1 && FolderOf(one) == FolderOf(fresh),
+			"saves: the five globals are stored before the engine's own work, and the file they name is there and whole");
+		Frames(1);
+		char line[200];
+		std::snprintf(line, sizeof(line), "LS save s%08u-%06X.lsv bytes=", 1u, static_cast<unsigned>(one[4]));
+		Check(Logged(line) && Logged("serialize.us=") && Logged("flush.us=") && Logged(" main=0") && Logged("LS save without a file of its own"),
+			"saves: one line per save with its times and thread; the first one is said to have no file");
+		const Kept two = Save();
+		Check(two[3] == 2 && two[4] != one[4] && GoodFile(two, 4) && FileCount() == 2, "saves: the next save has a file of its own");
+
+		// The same save twice.
+		const std::string read = "LS file s00000001-";
+		Load(one);
+		Check(g_seenByReader == kNothing && Campaign() == one, "saves: during a load the globals are 0 until the save's own values come");
+		const Kept between = Save();
+		Check(between == one && FileCount() == 2, "saves: a save between the load and the next frame: no file, it names the file it was loaded from");
+		Frames(1);
+		Load(one);
+		Frames(1);
+		Check(Count(read.c_str()) == 2 && Count("mode=precise") == 3 && Logged("LS load begins tid=") && Logged("LS load ended tid="), "saves: the same save loaded twice is read twice; precise again");
+		const Kept branch = Save();
+		Check(branch[3] == 2 && branch[4] != two[4] && FileCount() == 3 && GoodFile(two, 4) && GoodFile(branch, 4), "saves: a save from an older one is written beside the newer one");
+
+		// The reader fails in three ways; every time the end is counted once: the job runs on, and saves are written again.
+		int  n = 0;
+		Kept last = branch;
+		for (const Reader how : { Reader::False, Reader::Cpp, Reader::AccessViolation }) {
+			const int after = g_afterLoads;
+			bool      left = how == Reader::False;
+			if (how == Reader::False) {
+				Load(two, how);
+			} else {
+				g_toLoad = two;
+				g_reader = how;
+				PretendToBeGame(kOwnBase);
+				if (how == Reader::Cpp) {
+					try {
+						LoadCalls();
+					} catch (int e) {
+						left = e == 1234;
+					}
+				} else {
+					left = LoadCallsCaught();
+				}
+				PretendToBeGame();
+				g_reader = Reader::Good;
+				EndOfLoad();
+			}
+			const bool restored = Campaign() == last;
+			const Kept inWindow = Save();
+			const bool none = inWindow == last && FileCount() == static_cast<std::size_t>(3 + n);
+			Frames(1);
+			const Kept next = Save();
+			++n;
+			const bool ok = left && restored && none && g_afterLoads == after && next[3] == last[3] + 1 && GoodFile(next, 4) && FolderOf(next) == FolderOf(one) &&
+			                Count("LS reconcile why=failed load") == static_cast<std::size_t>(n) && Count("LS load failed tid=") == static_cast<std::size_t>(n);
+			std::snprintf(line, sizeof(line), "saves: a load whose reader %s: the globals are given back, the end is counted once, saves are written again",
+				how == Reader::False ? "says false" : how == Reader::Cpp ? "is left by a C++ exception" : "is left by an access violation its caller handles");
+			Check(ok, line);
+			last = next;
+		}
+		// Finding 1 of the first review: a failed load, then a good load of another campaign, then a save.
+		Load(two, Reader::False);
+		Load(kNothing);
+		Frames(1);
+		const Kept other = Save();
+		Check(FolderOf(other) != FolderOf(one) && other[3] == 1 && GoodFile(other, 1 | 4 | 8) && Logged("from before this plugin"),
+			"saves: then a good load of a save from before the plugin: another campaign, which owes a backfill; its file is its own");
+		Frames(400);
+		Check(!Logged("load seen by one detector only"), "saves: every load was seen by the load watch and by LD2");
+		Put<std::uint64_t>(g_manager, 0x950, Get<std::uint64_t>(g_manager, 0x950) + 1000);
+		g_clock += 5000;
+		Frames(1);
+		Check(Logged("LS load seen=GapLoad"), "saves: (a load the seat LD2 has not seen)");
+		Frames(400);
+		Check(Count("LS !!!! load seen by one detector only: the load watch, not the seat LD2") == 1, "saves: a load that only the load watch saw is said once");
+		Check(g_messages.empty() && !Logged("dropped="), "saves: no player message in all that");
+	}
+
+	// A save while a load is open: from inside the reader.
+	void ScenarioOpenLoad()
+	{
+		Check(StartSaves(), "openload: installed");
+		Frames(1);
+		const Kept one = Save();
+		static bool         ran = false;
+		static std::size_t  logBefore = 0;
+		static float        points = 0;
+		g_redirects.push_back({ kAfterLoad, {}, reinterpret_cast<const void*>(+[](std::uintptr_t, std::uintptr_t) -> std::uintptr_t {
+			                       reinterpret_cast<OneFn>(Through(kRelease[0].at))(1);
+			                       Option(0) = 6;
+			                       logBefore = ReadLog().size();
+			                       Frames(100);  // the main loop goes on while the worker loads
+			                       ran = ReadLog().size() != logBefore;
+			                       points = static_cast<float>(Setting(2));
+			                       return 0; }),
+			{}, 0 });
+		Redirects(Image(), true);
+		g_toLoad = one;
+		LoadCalls();
+		Check(FileCount() == 1 && g_saved == one && !ran && points == 30, "openload: a save while a load is open: no file; the frame job does nothing at all until the load has ended");
+		Frames(30);
+		Check(Count("LS !!!! save during load, skipped") == 1 && Setting(2) == 18 && Logged("mode=precise"), "openload: afterwards the save is said, the options are applied, the state is read");
+	}
+
+	// The two undo cases of 4.5 point 2: the thunks of a group that is not whole do nothing of their own.
+	void ScenarioHalf()
+	{
+		SaveModel();
+		bool all = true;
+		int  cases = 0;
+		for (int seat = 0; seat < 3; ++seat) {
+			for (const bool undoFails : { false, true }) {
+				DeleteTree(Root());
+				g_messages.clear();
+				SetCampaign(kNothing);
+				bool ok = LoadPlugin();
+				void* const real = HookImport(g_dll, "VirtualProtect", reinterpret_cast<void*>(&FakeVirtualProtect));
+				g_realProtect = reinterpret_cast<VirtualProtectFn>(real);
+				g_refuseAt = kBase + kRelease[seat].at;
+				g_refuseGroupAfter = undoFails;
+				g_refused = 0;
+				Redirects(Image(), true);
+				DataLoaded();
+				g_refuseAt = 0;
+				g_refuseGroupAfter = false;
+				HookImport(g_dll, "VirtualProtect", real);
+				int changed = 0;
+				for (int i = 0; i < 3; ++i) {
+					changed += std::memcmp(Image() + kRelease[i].at, g_pristine.data() + kRelease[i].at, 5) != 0;
+				}
+				ok &= g_task && changed == (undoFails ? seat : 0) && Count("LS !!!! could not undo seat") == static_cast<std::size_t>(changed);
+				ok &= Logged("LS !!!! seat group S-save: could not write seat") && Logged("LS !!!! seat group S-save: not installed: ") && !Logged("LS REFUSED");
+				Frames(2);
+				const Kept values = { 1, 2, 3, 4, 5 };
+				SetCampaign(values);
+				g_saves = g_reads = g_afterLoads = 0;
+				ok &= Save() == values && Campaign() == values && FileCount() == 0;
+				g_toLoad = { 6, 7, 8, 9, 10 };
+				LoadCalls();
+				ok &= g_seenByReader == values && Campaign() == g_toLoad && g_saves == 1 && g_reads == 1 && g_afterLoads == 1;
+				g_reader = Reader::False;
+				LoadCalls();
+				g_reader = Reader::Good;
+				ok &= Campaign() == Kept{ 77, 77, 77, 77, 77 };  // nothing is given back either: vanilla
+				Option(0) = static_cast<float>(4 + cases);
+				Frames(40);
+				ok &= Setting(2) == 3u * (4 + cases);  // the job runs: no load is thought open
+				ok &= Campaign() == Kept{ 77, 77, 77, 77, 77 } && !Logged("LS load begins") && !Logged("LS campaign new") && FileCount() == 0;
+				ok &= g_messages.size() == 1 && g_messages[0].find("saving its own data is off") != std::string::npos;
+				if (!ok) {
+					std::printf("     seat %d undoFails=%d changed=%d messages=%zu: not as expected\n", seat, undoFails, changed, g_messages.size());
+				}
+				all &= ok;
+				++cases;
+				Redirects(Image(), false);
+				RestoreSeats(Image(), g_pristine);
+			}
+		}
+		Check(all && cases == 6, "half: each write of S-save failing in turn, its undo working or failing too: a save, a load and a failed load run as without the plugin; one message");
+	}
+
+	// The order of one write, seen at the DLL's imports.
+	std::vector<std::string> g_steps;
+	bool                     g_failMove = false, g_record = false;
+	std::string              Narrow(const wchar_t* path)
+	{
+		std::string out;
+		for (path = wcsrchr(path, L'\\') ? wcsrchr(path, L'\\') + 1 : path; *path; ++path) {
+			out += static_cast<char>(*path);
+		}
+		return out.size() > 20 ? out.substr(20) : "";  // what follows sNNNNNNNN-KKKKKK.lsv
+	}
+	decltype(&FlushFileBuffers) g_realFlush = nullptr;
+	decltype(&MoveFileExW)      g_realMove = nullptr;
+	decltype(&CreateFileW)      g_realCreate = nullptr;
+	HANDLE WINAPI RecordCreate(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD how, DWORD flags, HANDLE from)
+	{
+		if (g_record) g_steps.push_back("create" + Narrow(path));
+		return g_realCreate(path, access, share, security, how, flags, from);
+	}
+	BOOL WINAPI RecordFlush(HANDLE file)
+	{
+		if (g_record) g_steps.push_back("flush");
+		return g_realFlush(file);
+	}
+	BOOL WINAPI RecordMove(LPCWSTR from, LPCWSTR to, DWORD flags)
+	{
+		if (g_record) g_steps.push_back("move" + Narrow(from) + ">" + Narrow(to));
+		if (g_failMove) {
+			SetLastError(ERROR_SHARING_VIOLATION);
+			return FALSE;
+		}
+		return g_realMove(from, to, flags);
+	}
+
+	void ScenarioFiles()
+	{
+		// An unfinished file of a crashed session, and one that is not ours.
+		const std::wstring old = Root() + L"0102030405060708AB\\", strange = Root() + L"notes\\";
+		SaveModel();
+		CreateDirectoryW(Root().c_str(), nullptr);
+		CreateDirectoryW(old.c_str(), nullptr);
+		CreateDirectoryW(strange.c_str(), nullptr);
+		WriteAll(old + L"s00000001-000001.lsv.tmp", "x", 1);
+		WriteAll(old + L"s00000001-000002.lsv", "x", 1);
+		WriteAll(strange + L"s00000001-000001.lsv.tmp", "x", 1);
+		DeleteFileW((TestFolder() + L"Data\\SFSE\\Plugins\\LivingStarfield-test.ini").c_str());
+		bool ok = LoadPlugin();
+		Redirects(Image(), true);
+		DataLoaded();
+		Check(ok && g_task && !Exists(old + L"s00000001-000001.lsv.tmp") && Exists(old + L"s00000001-000002.lsv") && Exists(strange + L"s00000001-000001.lsv.tmp") &&
+		          Logged("LS 1 unfinished save file(s)"),
+			"files: at data load an unfinished .tmp of any campaign is deleted, nothing else");
+		DeleteTree(old);
+		DeleteTree(strange);
+
+		Frames(1);
+		g_realCreate = reinterpret_cast<decltype(g_realCreate)>(HookImport(g_dll, "CreateFileW", reinterpret_cast<void*>(&RecordCreate)));
+		g_realFlush = reinterpret_cast<decltype(g_realFlush)>(HookImport(g_dll, "FlushFileBuffers", reinterpret_cast<void*>(&RecordFlush)));
+		g_realMove = reinterpret_cast<decltype(g_realMove)>(HookImport(g_dll, "MoveFileExW", reinterpret_cast<void*>(&RecordMove)));
+		g_record = true;
+		const Kept one = Save();
+		g_record = false;
+		Check(g_realCreate && g_realFlush && g_realMove && g_steps == std::vector<std::string>{ "create.tmp", "flush", "move.tmp>" } && GoodFile(one, 4) &&
+		          !Exists(FileOf(one) + L".tmp"),
+			"files: written as .tmp, flushed, then renamed");
+
+		// The disk is full, so to say.
+		g_failMove = true;
+		const Kept lost = Save();
+		g_failMove = false;
+		Frames(1);
+		Check(lost[3] == 2 && !Exists(FileOf(lost)) && !Exists(FileOf(lost) + L".tmp") && Logged("not written: rename, error 32") && g_messages.size() == 1 &&
+		          g_messages[0].find("could not be written") != std::string::npos,
+			"files: a write that fails: the save goes on, no half file is left, one line and one message");
+		const Kept three = Save();
+		Check(three[3] == 3 && GoodFile(three, 4), "files: the next save is written again");
+
+		// That save has no file.
+		g_messages.clear();
+		Load(lost);
+		Frames(3);
+		Check(Logged("LS !!!! this save has no file: s00000001-") && Logged("mode=amnesty backfill=1") && g_messages.size() == 1 && g_messages[0].find("was not found") != std::string::npos,
+			"files: a save without its file: the older one as base, amnesty, backfill owed, one message");
+		const Kept four = Save();
+		Check(GoodFile(four, 1 | 4 | 8), "files: its next file says that a backfill is owed");
+
+		// In trash.
+		CreateDirectoryW((FolderOf(three) + L"trash\\").c_str(), nullptr);
+		MoveFileExW(FileOf(three).c_str(), (FolderOf(three) + L"trash\\" + NameOf(three)).c_str(), 0);
+		g_messages.clear();
+		Load(three);
+		Frames(3);
+		Check(Exists(FileOf(three)) && Names(FolderOf(three) + L"trash\\").empty() && Logged("taken back from trash") && g_messages.empty(), "files: a file in trash is taken back, no message");
+
+		// A changed byte: .bad, twice.
+		for (int i = 0; i < 2; ++i) {
+			auto bytes = ReadAll(FileOf(one));
+			if (bytes.empty()) {
+				bytes = ReadAll(FileOf(three));
+			}
+			bytes.back() ^= 1;
+			WriteAll(FileOf(three), bytes.data(), bytes.size());
+			Load(three);
+			Frames(1);
+		}
+		Check(!Exists(FileOf(three)) && Exists(FileOf(three) + L".bad") && Exists(FileOf(three) + L".bad1") && Logged("a section's CRC is wrong; kept as .bad"),
+			"files: a file with a wrong CRC is renamed to .bad, never over an older one");
+
+		// A newer version's file.
+		auto newer = ReadAll(FileOf(four));
+		Put<std::uint16_t>(newer.data(), 4, 2);
+		Put<std::uint16_t>(newer.data(), 6, 2);
+		Put<std::uint32_t>(newer.data(), 68, Crc(newer.data(), 68));
+		WriteAll(FileOf(four), newer.data(), newer.size());
+		g_messages.clear();
+		Load(four);
+		Frames(3);
+		const std::size_t files = FileCount();
+		const Kept        after = Save();
+		Check(after == four && FileCount() == files && ReadAll(FileOf(four)) == newer && g_messages.size() == 1 && g_messages[0].find("newer version") != std::string::npos,
+			"files: a newer version's file: nothing is written for that campaign, the globals stay, one message");
+		Check(g_badMessages == 0 && g_stringsReleased >= 8, "files: every message had the shape of Debug.Notification, on the main thread, its two strings released");
+		Check(Logged("LS message: Living Starfield:"), "files: messages are in the log too");
+	}
+
+	void ScenarioRetention()
+	{
+		Check(StartSaves(), "retention: installed");
+		Frames(1);
+		const Kept one = Save();
+		// 419 old files of the campaign beside it: 420 in all, 20 beyond the newest 400.
+		SYSTEMTIME day{ 2020, 1, 0, 1, 0, 0, 0, 0 };
+		FILETIME   time;
+		SystemTimeToFileTime(&day, &time);
+		for (std::uint32_t i = 0; i < 419; ++i) {
+			Kept v = one;
+			v[3] = static_cast<float>(1000 + i);
+			const HANDLE   f = CreateFileW(FileOf(v).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+			ULARGE_INTEGER t;
+			t.LowPart = time.dwLowDateTime;
+			t.HighPart = time.dwHighDateTime;
+			t.QuadPart += i * 600000000ull;
+			const FILETIME own{ t.LowPart, t.HighPart };
+			SetFileTime(f, nullptr, nullptr, &own);
+			CloseHandle(f);
+		}
+		Save();  // 421 files: 21 go
+		bool seen = false;
+		for (int i = 0; i < 1000 && !seen; ++i) {
+			Frames(1);
+			Sleep(10);
+			seen = Logged("LS retention moved=21 deleted=0 failed=0");
+		}
+		const auto trash = Names(FolderOf(one) + L"trash\\");
+		Check(seen && Names(FolderOf(one)).size() == 400 && trash.size() == 21 && trash.front().rfind("s00001000-", 0) == 0 && trash.back().rfind("s00001020-", 0) == 0,
+			"retention: after a save, off the saving thread: the oldest files beyond 400 and 30 days go to trash");
+	}
+
+	// 4.3, the game reset: the engine's own function 0x187FDD0 runs in the image, on a real event.
+	void ScenarioReset()
+	{
+		struct
+		{
+			std::uint32_t state, pad;
+			HANDLE        event;
+		} reset{ 0, 0, CreateEventW(nullptr, TRUE, FALSE, nullptr) };
+		Put<const void*>(Image(), kWaitSlot, reinterpret_cast<const void*>(&WaitForSingleObject));
+		Check(StartSaves(), "reset: installed");
+		Frames(20);
+		const Kept one = Save();
+		Put<void*>(Image(), kResetState, &reset);
+		Frames(20);
+		Check(Logged("LS save s00000001-") && !Logged("a game reset has ended"), "reset: a reset object that is idle holds nothing back");
+		reset.state = 1;
+		Option(0) = 6;
+		Put<void*>(Image(), kCalendar, nullptr);  // what the worker does (0x18976CD)
+		SetCampaign(kNothing);
+		const std::size_t log = ReadLog().size();
+		Frames(100);
+		const Kept during = Save();
+		Check(ReadLog().size() == log && Setting(2) == 30 && Campaign() == kNothing && during == kNothing && FileCount() == 1, "reset: while it runs the job does nothing, the options poll included; a save gets no file");
+		SetEvent(reset.event);
+		Frames(1);
+		Check(Logged("LS a game reset has ended") && Count("LS campaign new") == 2 && Logged("clock=none") && FolderOf(Campaign()) != FolderOf(one),
+			"reset: when it has ended, with no calendar yet, a new campaign begins");
+		Frames(20);
+		const Kept noClock = Save();
+		Put<void*>(Image(), kCalendar, g_calendar);
+		Frames(1);
+		Check(Setting(2) == 18 && GoodFile(noClock, 4) && GoodFile(Save(), 4) && !Logged("clock went back"), "reset: then the options are applied and saves are written, with or without a calendar");
+	}
+
+	// The seats of S-save cannot work without the five globals.
+	void ScenarioNoGlobals()
+	{
+		Put<std::uint32_t>(g_globals[15], 0x20, 0x40);  // constant: no save would carry it
+		SaveModel();
+		bool ok = LoadPlugin();
+		Redirects(Image(), true);
+		DataLoaded();
+		int changed = 0;
+		for (int i = 0; i < 3; ++i) {
+			changed += std::memcmp(Image() + kRelease[i].at, g_pristine.data() + kRelease[i].at, 5) != 0;
+		}
+		Frames(2);
+		Load(kNothing);
+		Frames(2);
+		ok &= g_task && changed == 0 && Logged("LS !!!! seat group S-save: not installed: the global LS_SaveKey of LivingStarfield.esm is not there") && !Logged("LS REFUSED") &&
+		      Logged("LS installed P1") && Save() == kNothing && FileCount() == 0;
+		Check(ok && g_messages.size() == 2 && g_messages[0] == g_messages[1], "noglobals: a constant LS_SaveKey: S-save alone is out, vanilla saves; one message, said again after a load");
+	}
+
+	void ScenarioNoRoute()
+	{
+		Image()[0x2003AE9] ^= 1;  // in Debug.Notification
+		SaveModel();
+		Image()[kRelease[0].at + 1] ^= 1;
+		const bool ok = LoadPlugin();
+		Redirects(Image(), true);
+		DataLoaded();
+		Frames(3);
+		Check(ok && g_task && Logged("LS !!!! no player message can be shown: range Debug.Notification") && Logged("LS message not sent, no route: Living Starfield: saving its own data is off") &&
+		          g_messages.empty() && !Logged("LS REFUSED"),
+			"noroute: changed code of the message route: no message, the log says it, everything else goes on");
+	}
+
+	struct SaveScenario
+	{
+		const wchar_t* name;
+		void (*run)();
+	};
+	constexpr SaveScenario kSaveScenarios[] = {
+		{ L"saves", ScenarioSaves },
+		{ L"openload", ScenarioOpenLoad },
+		{ L"half", ScenarioHalf },
+		{ L"files", ScenarioFiles },
+		{ L"retention", ScenarioRetention },
+		{ L"reset", ScenarioReset },
+		{ L"noglobals", ScenarioNoGlobals },
+		{ L"noroute", ScenarioNoRoute },
+	};
+}

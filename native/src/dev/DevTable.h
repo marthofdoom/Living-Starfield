@@ -20,8 +20,6 @@ namespace ls::dev
 		kData_Player,
 		kData_NullCellHandle,
 		kData_PlanetContent,
-		kData_MyGamesFolder,
-		kData_LocalSavePath,
 		kFn_PlaceOnPlanet,
 		kFn_ForEachCell,
 		kFn_ForEachRef,
@@ -30,7 +28,7 @@ namespace ls::dev
 		kData_TES,
 		kRowCount
 	};
-	inline constexpr std::uint32_t kDevRangeCount = 40;
+	inline constexpr std::uint32_t kDevRangeCount = 38;
 
 	extern const Seat  kRows[kRowCount];
 	extern const Range kDevRanges[kDevRangeCount];

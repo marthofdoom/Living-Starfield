@@ -6,6 +6,7 @@
 #include "DevInternal.h"
 #include "Log.h"
 #include "DevTable.h"
+#include "GroupRows.h"
 #include "Seats.h"
 #include "Thunks.h"
 
@@ -33,6 +34,8 @@ namespace ls::dev
 		CountFn g_count = nullptr;
 		DrainFn g_drain = nullptr;
 
+		std::atomic<bool> g_live{ false };  // all three seats are written: until then the thunks only call their originals
+
 		std::atomic<std::uint64_t> g_serial{ 0 };
 		thread_local std::uint64_t tl_block = 0;
 		thread_local std::uint32_t tl_sites = 0;
@@ -51,6 +54,9 @@ namespace ls::dev
 		// T1: (manager, request). The result is passed back (the caller does not read it: 0x76E18F).
 		std::uintptr_t BlockThunk(std::uintptr_t manager, std::uintptr_t request)
 		{
+			if (!g_live.load(std::memory_order_acquire)) {
+				return g_block(manager, request);
+			}
 			const std::uint64_t outer = tl_block;
 			const std::uint32_t outerSites = tl_sites, outerPlanet = tl_planet;
 			const std::uint8_t  outerDrew = tl_drew;
@@ -117,8 +123,10 @@ namespace ls::dev
 		std::uintptr_t DrainThunk(std::uintptr_t console)
 		{
 			const std::uintptr_t result = g_drain(console);
-			LandOnDrain();
-			SiteOnDrain();
+			if (g_live.load(std::memory_order_acquire)) {
+				LandOnDrain();
+				SiteOnDrain();
+			}
 			return result;
 		}
 
@@ -154,11 +162,13 @@ namespace ls::dev
 				log::Line("LS dev %s", line);
 			}
 		}
-		return bad == 0;
+		// Where the bootstrap save goes: rows of the release group S-save (its own lines tell what is wrong).
+		return VerifySet(kSaveSet, library, image, [](bool, const char*) {}) && bad == 0;
 	}
 
 	bool Plan(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uintptr_t base)
 	{
+		g_live.store(false, std::memory_order_release);
 		std::uint8_t* const jumps = seats::AllocateJumps(trampoline, handle, kSeatCount);
 		if (!jumps) {
 			log::Line("LS dev REFUSED SFSE's branch pool is full or not writable: no observer seat");
@@ -185,8 +195,8 @@ namespace ls::dev
 		g_land.player = reinterpret_cast<void* const*>(base + kRows[kData_Player].At());
 		g_land.nullCell = reinterpret_cast<const std::uint32_t*>(base + kRows[kData_NullCellHandle].At());
 		g_land.planetContent = reinterpret_cast<void* const*>(base + kRows[kData_PlanetContent].At());
-		g_land.myGames = reinterpret_cast<const char*>(base + kRows[kData_MyGamesFolder].At());
-		g_land.localSavePath = reinterpret_cast<const char* const*>(base + kRows[kData_LocalSavePath].At());
+		g_land.myGames = reinterpret_cast<const char*>(base + kSaveRows[kData_MyGamesFolder].At());
+		g_land.localSavePath = reinterpret_cast<const char* const*>(base + kSaveRows[kData_LocalSavePath].At());
 		g_siteRoute.place = reinterpret_cast<decltype(g_siteRoute.place)>(base + kRows[kFn_PlaceOnPlanet].At());
 		g_siteRoute.forEachCell = reinterpret_cast<decltype(g_siteRoute.forEachCell)>(base + kRows[kFn_ForEachCell].At());
 		g_siteRoute.forEachRef = reinterpret_cast<decltype(g_siteRoute.forEachRef)>(base + kRows[kFn_ForEachRef].At());
@@ -201,6 +211,7 @@ namespace ls::dev
 	void Disarm(const char* why)
 	{
 		g_ready = false;
+		g_live.store(false, std::memory_order_release);
 		seats::SubscribeCreate(nullptr);
 		g_console = {};
 		LandCancel();
@@ -220,11 +231,12 @@ namespace ls::dev
 			return 0;
 		}
 		seats::SubscribeCreate(&OnCreate);
-		if (!seats::WriteSeats("LS dev", kRows, g_planned, kSeatCount, reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)))) {
+		if (!seats::WriteSeats("LS dev", "LS dev", kRows, g_planned, kSeatCount, reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)))) {
 			// No seat: the automated run must not drive the game either.
 			Disarm("an observer seat could not be written (see the line above)");
 			return 0;
 		}
+		g_live.store(true, std::memory_order_release);
 		return kSeatCount;
 	}
 }

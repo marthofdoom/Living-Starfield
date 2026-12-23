@@ -16,19 +16,30 @@ add_library(LivingStarfield SHARED
 	src/Main.cpp
 	src/core/AddressLibrary.cpp
 	src/core/Checks.cpp
+	src/core/GroupRows.cpp
 	src/core/Log.cpp
+	src/core/Notice.cpp
 	src/core/PatchBytes.cpp
 	src/core/PatchMemory.cpp
 	src/core/Seats.cpp
 	src/core/Thunks.cpp
+	src/save/CampaignId.cpp
+	src/save/CoSaveRead.cpp
+	src/save/CoSaveWrite.cpp
+	src/save/FormDisk.cpp
+	src/save/Retention.cpp
+	src/save/SaveFiles.cpp
+	src/save/SaveSeats.cpp
+	src/save/Session.cpp
+	src/save/readers/V1.cpp
 	src/settings/Apply.cpp
 	src/settings/Options.cpp
 )
-target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/settings)
+target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/save src/settings)
 target_include_directories(LivingStarfield SYSTEM PRIVATE third_party/sfse)
 target_compile_definitions(LivingStarfield PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 target_compile_options(LivingStarfield PRIVATE ${LS_WARNINGS})
-target_link_libraries(LivingStarfield PRIVATE shell32 ole32)
+target_link_libraries(LivingStarfield PRIVATE shell32 ole32 bcrypt)
 # Reproducible DLL: the same sources give the same bytes.
 target_compile_options(LivingStarfield PRIVATE /Brepro)
 target_link_options(LivingStarfield PRIVATE /Brepro)

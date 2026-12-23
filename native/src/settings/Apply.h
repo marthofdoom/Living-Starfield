@@ -2,6 +2,7 @@
 #include "SettingLimits.h"
 
 #include <cstdint>
+#include <string>
 
 // Applying the options (Docs/PLAN-DENSITY-CHANCES.md 4.2 to 4.4). The arithmetic (FightCounter) has no OS calls and runs
 // in HostTest; Poll (Apply.cpp) is the engine side, main thread only.
@@ -53,6 +54,9 @@ namespace ls::apply
 
 	// A load has run (LoadSeen::Loaded or GapLoad): the pair waits before its next store (rule 8, why=load).
 	void OnLoaded(std::uint64_t frame, std::uint64_t ms);
+
+	// The options in use since the last poll, one "<editor id>=<value>" line each: section OPTS of the per-save file. Frame job.
+	std::string OptionsText();
 
 	// Options found at the last poll (3 in stage D, 12 in stage R).
 	std::uint32_t OptionsFound();
