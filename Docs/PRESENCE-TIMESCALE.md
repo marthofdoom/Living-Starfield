@@ -315,4 +315,4 @@ All are war and presence rates. None touches the clock.
 2. Clean-up after a change of hands: one local day, capped at 72 game hours.
 3. 38% of unaided fronts changing hands is right.
 4. The ~3 hour player win is typical, not best case. Each base's worth is balanced by its expected clear time, so what the player targets barely changes the total: the player is a cog in the machine, and it should feel that way.
-5. UC and Freestar home systems: unlosable by rule in Lite. In the full mod there is no hard rule; they defend naturally through overwhelming numbers and power gaps, so losing one is possible in theory but not in practice.
+5. UC and Freestar home systems: in Lite they hold by overwhelming force (no hard rule). In the full mod, taking one needs a significant loss of supply lines and very successful strategy.
