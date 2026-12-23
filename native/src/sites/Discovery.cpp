@@ -7,6 +7,9 @@
 
 // Marker events: the engine's MapMarkerDiscoveredEvent and ObjectScannedEvent (Docs/PLAN-STARTER.md 6.3). The senders hold
 // engine locks and run on any thread, so a sink only notes the marker's form id; the frame job does the rest.
+//
+// What a save finds in the queue goes into its file, UNDR. A load replays only the markers of a plugin from it: the game gives
+// its own forms other ids, and the old id may be any form's then (DropOldQueue).
 namespace ls::sites
 {
 	void Ledger::OnMarker(std::uint32_t reference, Touch touch, std::uint32_t stamp)
@@ -22,7 +25,7 @@ namespace ls::sites
 		}
 	}
 
-	// What a save finds here is not handled yet and stays where it is; a load of that save replays the copy.
+	// What a save finds here is not handled yet and stays where it is; a load of that save handles the copy.
 	void Ledger::CopyQueue(std::uint32_t stamp, std::uint32_t hour, save::PlugTable& plugins, std::vector<Queued>& out)
 	{
 		if (!engine_) {
@@ -41,6 +44,28 @@ namespace ls::sites
 		}
 	}
 
+	void* Ledger::ReferenceOf(std::uint32_t id) const
+	{
+		void* const         form = engine_->forms.lookupForm(id);
+		const std::uint8_t type = form ? game::At<std::uint8_t>(form, game::kForm_Type) : std::uint8_t{ 0 };
+		return type >= game::kType_FirstReference && type <= game::kType_LastReference ? form : nullptr;
+	}
+
+	// Behind a load, before anything is replayed. An event of the last session whose marker has a run-time id: the id can be
+	// another form's now, a worldspace's, a cell's or another marker's. The engine marks the marker before it sends the event
+	// (discovered: READ, 0x1A600F4 before 0x1A601DE; scanned: READ, the call 0x15998A2 before 0x1599D88), so its own save holds
+	// the touch and the backfill finds it. Only the hour is lost.
+	void Ledger::DropOldQueue(Book& book)
+	{
+		const std::lock_guard hold(book.lock);
+		const std::size_t     old = std::erase_if(book.state.sites.undrained, [](const Queued& q) { return q.reference.plugin == FormRef::kRunTime; });
+		if (old) {
+			book.state.backfillOwed = true;
+			log::Line("LS %zu marker events of this save had not been handled: the backfill finds their sites", old);
+		}
+	}
+
+	// The reference has gone through ReferenceOf, or is the player.
 	Ledger::Place Ledger::PlaceOf(void* reference) const
 	{
 		static constexpr std::int32_t kNoCell[2] = {};  // what the engine asks with for a cell without coordinates (0x4DA97A0)
@@ -87,7 +112,7 @@ namespace ls::sites
 	// Under the state lock. The engine is asked by form ids only: nothing of the event is kept.
 	void Ledger::TouchMarker(Book& book, std::uint32_t reference, Touch touch, std::uint32_t hour, const Owners& owners)
 	{
-		void* const form = engine_->forms.lookupForm(reference);
+		void* const form = ReferenceOf(reference);
 		if (!form) {
 			++lost_;
 			return;
@@ -169,7 +194,7 @@ namespace ls::sites
 		if (front.empty() && undrained.empty()) {
 			return;
 		}
-		// Of the loaded save: events its last session had not handled.
+		// Of the loaded save: events its last session had not handled, of a plugin's markers.
 		std::vector<std::pair<std::uint32_t, Queued>> replay;
 		{
 			const std::lock_guard hold(book.lock);
@@ -186,7 +211,7 @@ namespace ls::sites
 		// The engine's own records are wanted for a site that is not in the ledger yet, and for a marker that does not tell its site.
 		bool       walk = false, ask = false;
 		const auto look = [&](std::uint32_t id) {
-			void* const form = engine_->forms.lookupForm(id);
+			void* const form = ReferenceOf(id);
 			const Place place = form ? PlaceOf(form) : Place{};
 			if (place.what != Place::What::Site) {
 				ask = ask || form;

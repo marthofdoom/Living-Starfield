@@ -258,22 +258,39 @@ namespace ls::dev
 		Sink<sites::kTouch_Discovered> g_discovered;
 		Sink<sites::kTouch_Examined>   g_examined;
 
+		// A site over a load: a form id is kept only by the sites that are in the world when the load begins, all others get a new
+		// one (LOG W6: 33 of 38 after they had been removed). So what the script knows of a site is its place, and the ids are
+		// looked up again behind every load (FindAgain).
+		struct Spotted
+		{
+			std::uint32_t body = 0;
+			double        longitude = 0, latitude = 0;
+			bool          operator==(const Spotted&) const = default;
+		};
+		struct Followed
+		{
+			bool          have = false;
+			Spotted       place;
+			std::uint32_t instance = 0, marker = 0;  // now; 0 = the engine has no such site, or not built
+		};
+		Followed g_touched;  // of K4: the seats count for its instance
+		Followed g_scanned;  // of K3 and KB: the site of the marker that was scanned
+
 		// What the seats P1 to P7 saw, in observe and in watch mode.
 		struct Seats
 		{
 			std::uint32_t calls = 0, yes = 0;  // yes: removed (RemoveOne), may be removed (CanRemove)
 		};
 		Seats         g_seats[seats::kSeatCount], g_touchedSeats[seats::kSeatCount];
-		Ring<std::uint32_t, 4096> g_removed;  // the instances the engine removed, in order
-		std::uint32_t g_touched = 0;  // the instance those are counted for
+		Ring<std::uint32_t, 4096> g_unloaded;  // the instances seat P2 (route R2) removed, in order
 		void          OnSeen(seats::SeatIndex seat, std::uint32_t site, bool yes)
 		{
 			++g_seats[seat].calls;
 			g_seats[seat].yes += yes;
-			if (yes && site && seat != seats::kP5 && seat != seats::kP6) {  // those two only ask
-				g_removed.Push(site);
+			if (yes && site && seat == seats::kP2) {
+				g_unloaded.Push(site);
 			}
-			if (site && site == g_touched) {
+			if (site && site == g_touched.instance) {
 				++g_touchedSeats[seat].calls;
 				g_touchedSeats[seat].yes += yes;
 			}
@@ -294,7 +311,7 @@ namespace ls::dev
 				{ seats::kP7, "R3" } };
 			for (const Route& r : kRoutes) {
 				if (g_seats[r.seat].calls) {
-					log::Line("%s route=%s calls=%u yes=%u touched.site=%08X calls=%u yes=%u", mode, r.text, g_seats[r.seat].calls, g_seats[r.seat].yes, g_touched, g_touchedSeats[r.seat].calls,
+					log::Line("%s route=%s calls=%u yes=%u touched.site=%08X calls=%u yes=%u", mode, r.text, g_seats[r.seat].calls, g_seats[r.seat].yes, g_touched.instance, g_touchedSeats[r.seat].calls,
 						g_touchedSeats[r.seat].yes);
 				}
 			}
@@ -319,6 +336,14 @@ namespace ls::dev
 			return out;
 		}
 
+		Spotted       PlaceOf(const sites::Record& r) { return { r.body, r.longitude, r.latitude }; }
+		// The instance the engine has at the place; 0 = none.
+		std::uint32_t InstanceAt(const std::vector<sites::Record>& all, const Spotted& place)
+		{
+			const auto at = std::find_if(all.begin(), all.end(), [&](const sites::Record& r) { return r.instance != 0 && PlaceOf(r) == place; });
+			return at == all.end() ? 0 : at->instance;
+		}
+
 		// As the ledger's backfill asks for the markers of a site.
 		class MarkerRefs
 		{
@@ -338,6 +363,7 @@ namespace ls::dev
 		struct Marker
 		{
 			std::uint32_t reference = 0, instance = 0, body = 0, location = 0, flags = 0;
+			Spotted       place;
 			std::uint8_t  scan = 0;
 			bool          named = false;     // the site's location names a marker
 			bool          resolved = false;  // and it is there, with its data
@@ -349,7 +375,9 @@ namespace ls::dev
 		bool Look(Marker& m)
 		{
 			constexpr std::size_t kRef_Position = 0x8C;  // the discovery loop's own reads (0x1A60078 on)
-			void* const           reference = Form(m.reference);
+			void* const           form = Form(m.reference);
+			const std::uint8_t    type = form ? At<std::uint8_t>(form, game::kForm_Type) : std::uint8_t{ 0 };
+			void* const           reference = type >= game::kType_FirstReference && type <= game::kType_LastReference ? form : nullptr;
 			void* const           extra = reference ? At<void*>(reference, game::kRef_Extra) : nullptr;
 			const void* const     data = extra ? g_engine->markerData(extra) : nullptr;
 			m.resolved = data != nullptr;
@@ -368,6 +396,7 @@ namespace ls::dev
 			Marker      m;
 			m.instance = r.instance;
 			m.body = r.body;
+			m.place = PlaceOf(r);
 			m.byte = r.scanByte;
 			const void* const world = World(r.instance);
 			void* const       location = world ? At<void*>(world, game::kWorld_Location) : nullptr;
@@ -388,6 +417,25 @@ namespace ls::dev
 				m = one;
 			}
 			return m;
+		}
+
+		// Behind a load: the ids of the sites the script follows, and whether the marker's scan has followed it to a new id: the
+		// engine keeps scans by form id (0x1307117), and the backfill relies on it (Docs/PLAN-STARTER.md 6.3).
+		void FindAgain()
+		{
+			const std::vector<sites::Record> all = Records();
+			for (Followed* const f : { &g_touched, &g_scanned }) {
+				if (!f->have) {
+					continue;
+				}
+				const std::uint32_t before = f->instance;
+				const auto          at = std::find_if(all.begin(), all.end(), [&](const sites::Record& r) { return PlaceOf(r) == f->place; });
+				const Marker        m = at == all.end() ? Marker{} : MarkerOf(*at);
+				f->instance = m.instance;
+				f->marker = m.reference;
+				log::Line("W6 the %s site at %.6f %.6f on body %u: %08X -> %08X marker=%08X scanned=%u flags=%02X", f == &g_touched ? "touched" : "scanned", f->place.longitude, f->place.latitude, f->place.body, before,
+					f->instance, f->marker, unsigned{ m.scan }, m.flags);
+			}
 		}
 
 		// The run-time ids of what the session's state names.
@@ -534,6 +582,7 @@ namespace ls::dev
 				co_await Next{};
 			}
 			log::Line("W6 loaded %s after %llu ms", file.c_str(), static_cast<unsigned long long>(g_ms - from));
+			FindAgain();
 			co_return true;
 		}
 
@@ -646,7 +695,7 @@ namespace ls::dev
 		}
 
 		// ------------------------------------------------------------ K3
-		std::vector<std::uint32_t> g_found;  // instances the engine has reported discovered
+		std::vector<std::uint32_t> g_found;  // instances the engine has reported discovered; no load comes between their use
 		struct Told
 		{
 			std::uint32_t total = 0, good = 0;  // events; sites that PEND knew and the ledger has now
@@ -696,9 +745,6 @@ namespace ls::dev
 			return out;
 		}
 
-		std::uint32_t g_scanned = 0;  // the marker that was scanned, its site and that one's planet
-		std::uint32_t g_scannedSite = 0, g_scannedBody = 0;
-
 		Part Scan(const std::vector<Marker>& all)
 		{
 			// Far and not discovered. The hand scanner needs its view open and the marker near the crosshair: no call from code makes
@@ -727,9 +773,7 @@ namespace ls::dev
 			const bool stored = now.scan == game::kScanState_Scanned;
 			bool kept = false;
 			if (stored) {
-				g_scanned = before.reference;
-				g_scannedSite = before.instance;
-				g_scannedBody = before.body;
+				g_scanned = { true, before.place, before.instance, before.reference };
 				// What the scanner's event would have told the ledger: else the site goes when the player leaves the planet.
 				sites::DevLedger().OnMarker(before.reference, sites::kTouch_Examined, save::LoadsStarted());
 				(void)co_await Wait(1000);
@@ -779,8 +823,15 @@ namespace ls::dev
 			(void)co_await Wait(1000);
 			// For K4 the site that was only examined: vanilla keeps a discovered one the player stood in by itself (LOG W6), so that
 			// one would prove nothing.
-			g_touched = g_scannedSite ? g_scannedSite : (g_found.empty() ? 0 : g_found[0]);
-			co_return g_touched != 0;
+			g_touched = g_scanned;
+			if (!g_touched.have && !g_found.empty()) {
+				const std::vector<sites::Record> now = Records();
+				const auto at = std::find_if(now.begin(), now.end(), [](const sites::Record& r) { return r.instance == g_found[0]; });
+				if (at != now.end()) {
+					g_touched = { true, PlaceOf(*at), at->instance, MarkerOf(*at).reference };
+				}
+			}
+			co_return g_touched.have;
 		}
 
 		// ------------------------------------------------------------ the other checks
@@ -842,13 +893,13 @@ namespace ls::dev
 				unresolved += m.named && !m.resolved;
 				discovered += m.resolved && m.Discovered();
 				scanned += m.resolved && m.scan == game::kScanState_Scanned;
-				elsewhere = elsewhere || (m.resolved && m.reference == g_scanned && r.body != here && m.scan == game::kScanState_Scanned);
+				elsewhere = elsewhere || (g_scanned.have && m.place == g_scanned.place && m.resolved && r.body != here && m.scan == game::kScanState_Scanned);
 				log::Line("KB body=%u ws=%08X loc=%08X marker=%08X flags=%02X scanned=%u byte=%u%s", r.body, r.instance, m.location, m.reference, m.flags, unsigned{ m.scan }, r.scanByte ? 1u : 0u,
 					m.named && !m.resolved ? " unresolved" : "");
 			}
 			log::Line("KB records=%zu bodies=%zu discovered=%u scanned=%u no_marker=%u unresolved=%u unknown=%u", records.size(), bodies.size(), discovered, scanned, noMarker, unresolved, unknown);
-			Say(kKB, Is(bodies.size() >= 2 && unresolved == 0 && unknown == 0 && (elsewhere || !g_scanned)), "%zu planets, unresolved=%u unknown=%u, the marker %08X scanned on body %u %s from body %u",
-				bodies.size(), unresolved, unknown, g_scanned, g_scannedBody, !g_scanned ? "(none: K3 scan failed) is not asked for" : (elsewhere ? "answers 2" : "does not answer 2"), here);
+			Say(kKB, Is(bodies.size() >= 2 && unresolved == 0 && unknown == 0 && (elsewhere || !g_scanned.have)), "%zu planets, unresolved=%u unknown=%u, the marker %08X scanned on body %u %s from body %u",
+				bodies.size(), unresolved, unknown, g_scanned.marker, g_scanned.place.body, !g_scanned.have ? "(none: K3 scan failed) is not asked for" : (elsewhere ? "answers 2" : "does not answer 2"), here);
 		}
 
 		void ScriptSaved(bool written)
@@ -944,7 +995,7 @@ namespace ls::dev
 				co_return false;
 			}
 			g_markers.Reset();
-			g_removed.Reset();
+			g_unloaded.Reset();
 			if (!sites::DevAddSinks(&g_discovered, &g_examined)) {
 				log::Line("W6 no marker events in this session");
 				co_return false;
@@ -1028,20 +1079,26 @@ namespace ls::dev
 					kFinishQuest, done ? "bit 1 set and bit 6 clear" : "other bits");
 			}
 			// K4. Vanilla first: what the engine removes with the plugin out of its way, from the same saves the plugin's turn starts
-			// from. The touched site has to be among them, else its survival later would prove nothing.
-			const std::set<std::uint32_t> entered = Entered();
-			const std::uint32_t           bodyA = LandRead().body;
-			std::vector<sites::Record>    untouched;  // of planet A
-			for (const sites::Record& r : before) {
-				if (r.body == bodyA && !entered.count(r.instance)) {
-					untouched.push_back(r);
+			// from. The touched site has to be among them, else its survival later would prove nothing. Sites are compared by their
+			// place: each load below gives those that were removed before it other ids.
+			const std::vector<sites::Record> atA = Records();
+			const std::uint32_t              bodyA = LandRead().body;
+			std::vector<Spotted>             untouched;  // of planet A
+			{
+				const std::set<std::uint32_t> entered = Entered();
+				for (const sites::Record& r : atA) {
+					if (r.body == bodyA && !entered.count(r.instance)) {
+						untouched.push_back(PlaceOf(r));
+					}
 				}
 			}
-			const auto say = [&] { log::Line("K4 site touched=%08X in.ledger=%d untouched=%zu on body %u", g_touched, Entered().count(g_touched) ? 1 : 0, untouched.size(), bodyA); };
+			const auto say = [&] {
+				log::Line("K4 site touched=%08X in.ledger=%d untouched=%zu on body %u", g_touched.instance, Entered().count(g_touched.instance) ? 1 : 0, untouched.size(), bodyA);
+			};
 			say();
 
 			g_doing = "K4 observe R2";
-			g_removed.Reset();
+			g_unloaded.Reset();
 			ClearSeats();
 			seats::SetObserve(true);
 			log::Line("K4 observe mode on");
@@ -1053,32 +1110,35 @@ namespace ls::dev
 			if (!left) {
 				co_return false;
 			}
-			std::set<std::uint32_t> removed;
-			for (std::uint32_t id = 0; g_removed.Pop(id);) {
-				removed.insert(id);
+			std::vector<Spotted> removed;  // by route R2, by its own seat's word; places, before the load makes the ids old
+			for (std::uint32_t id = 0; g_unloaded.Pop(id);) {
+				if (const auto at = std::find_if(atA.begin(), atA.end(), [&](const sites::Record& r) { return r.instance == id; }); at != atA.end()) {
+					removed.push_back(PlaceOf(*at));
+				}
 			}
+			const auto  wasRemoved = [&](const Spotted& place) { return std::find(removed.begin(), removed.end(), place) != removed.end(); };
 			const Seats unload = g_seats[seats::kP2];
 
 			if (!co_await Load("a")) {
 				co_return false;
 			}
-			if (!removed.count(g_touched)) {
-				log::Line("K4 vanilla keeps %08X by itself: another one is examined", g_touched);
+			if (!wasRemoved(g_touched.place)) {
+				log::Line("K4 vanilla keeps %08X by itself: another one is examined", g_touched.instance);
+				const std::set<std::uint32_t> entered = Entered();
 				for (const Marker& m : MarkersHere(false)) {
-					if (removed.count(m.instance) && !entered.count(m.instance)) {
+					if (wasRemoved(m.place) && !entered.count(m.instance)) {
 						sites::DevLedger().OnMarker(m.reference, sites::kTouch_Examined, save::LoadsStarted());
-						g_touched = m.instance;
+						g_touched = { true, m.place, m.instance, m.reference };
 						break;
 					}
 				}
 				(void)co_await Wait(1000);
 				say();
 			}
-			const bool goes = removed.count(g_touched) != 0;
-			Say(kK4Unload, Is(unload.yes != 0 && goes), "vanilla, R2 on leaving the planet: %u asked, %u removed, the touched site %08X %s", unload.calls, unload.yes, g_touched,
+			const bool goes = wasRemoved(g_touched.place);
+			Say(kK4Unload, Is(unload.yes != 0 && goes), "vanilla, R2 on leaving the planet: %u asked, %u removed, the touched site %08X %s", unload.calls, unload.yes, g_touched.instance,
 				goes ? "among them" : "NOT among them");
-			std::erase_if(untouched, [](const sites::Record& r) { return r.instance == g_touched; });
-			const auto touched = std::find_if(before.begin(), before.end(), [](const sites::Record& r) { return r.instance == g_touched; });
+			std::erase(untouched, g_touched.place);
 
 			g_doing = "KB, K4 precise R2";
 			ClearSeats();
@@ -1129,17 +1189,14 @@ namespace ls::dev
 				gave += g_touchedSeats[s].yes;
 			}
 			const std::vector<sites::Record> there = Records();
-			// The id of a removed instance is free again: the place counts too.
-			const auto held = [](const std::vector<sites::Record>& all, const sites::Record& one) {
-				return std::any_of(all.begin(), all.end(),
-					[&](const sites::Record& r) { return r.instance == one.instance && r.body == one.body && r.longitude == one.longitude && r.latitude == one.latitude; });
-			};
-			const std::size_t gone = static_cast<std::size_t>(std::count_if(untouched.begin(), untouched.end(), [&](const sites::Record& r) { return !held(there, r); }));
+			const std::size_t gone = static_cast<std::size_t>(std::count_if(untouched.begin(), untouched.end(), [&](const Spotted& place) { return InstanceAt(there, place) == 0; }));
 			if (!co_await Land(g_cfg.a)) {
 				co_return false;
 			}
-			const bool kept = touched != before.end() && held(there, *touched) && World(g_touched) && held(Records(), *touched);
-			log::Line("K4 precise touched=%08X kept=%d refused R2=%u R4=%u removed=%u untouched.gone=%zu/%zu", g_touched, kept ? 1 : 0, r2.calls - r2.yes, refused, gave, gone, untouched.size());
+			// No load since the last look: still the same instance, not one the landing has made again at the place.
+			const std::uint32_t site = g_touched.instance;
+			const bool          kept = site && World(site) && InstanceAt(there, g_touched.place) == site && InstanceAt(Records(), g_touched.place) == site;
+			log::Line("K4 precise touched=%08X kept=%d refused R2=%u R4=%u removed=%u untouched.gone=%zu/%zu", site, kept ? 1 : 0, r2.calls - r2.yes, refused, gave, gone, untouched.size());
 			Say(kK4Precise, Is(kept && r2.calls > r2.yes && refused != 0 && gave == 0 && gone != 0),
 				"the touched site %s back on its planet, refused %u times on leaving and %u times 8 days later, removed %u; %zu of %zu untouched ones are gone", kept ? "is there" : "is NOT there",
 				r2.calls - r2.yes, refused, gave, gone, untouched.size());

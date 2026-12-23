@@ -162,6 +162,8 @@ namespace ls::sites
 		bool          IsPlaced(Book& book, std::uint32_t instance);  // a site of the site manager, not a worldspace a plugin put there
 
 		// Discovery.cpp, Touch.cpp
+		void*  ReferenceOf(std::uint32_t id) const;  // null: no such form, or one that is not a reference
+		void   DropOldQueue(Book& book);
 		Place  PlaceOf(void* reference) const;
 		Marker MarkerOf(std::uint32_t id, void* reference) const;
 		using Owners = std::vector<std::pair<std::uint32_t, std::uint32_t>>;  // marker reference, instance of its site
@@ -181,6 +183,7 @@ namespace ls::sites
 		void Resolve(Book& book, Pass pass);
 		std::vector<std::uint32_t> HeldAt(Book& book, const FormRef& planet, double longitude, double latitude);
 		bool        IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude);
+		bool        IsOtherWithoutPlace(Book& book, std::uint32_t id);
 		std::size_t MovePending(Book& book);
 		void FindMoved(Book& book, std::vector<std::size_t>& missing, bool gone, std::size_t& moved, std::size_t& back);
 		void Backfill(Book& book);
@@ -216,6 +219,7 @@ namespace ls::sites
 		std::vector<Record>        records_;                 // the last walk, of this frame when walked_
 		bool                       walked_ = false;
 		std::vector<Record>        places_;                  // of Resolve: records_ in the order of their positions
+		bool                       idsWork_ = false;         // of Resolve: the walk held an instance, and each one's id resolves
 		std::vector<std::uint32_t> extra_;  // instances kept without an entry: their marker did not resolve in the backfill
 		std::uint64_t              dropsLogged_ = 0;
 		std::uint32_t              stale_ = 0, lost_ = 0;  // since the last log line: entries of an older load, entries without a use

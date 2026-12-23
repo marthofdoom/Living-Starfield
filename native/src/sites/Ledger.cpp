@@ -289,6 +289,7 @@ namespace ls::sites
 		}
 		walked_ = false;
 		if (due_) {
+			DropOldQueue(book);
 			Resolve(book, Pass::Load);
 			if (due_) {
 				return;  // the site manager is not there yet: everything waits, in amnesty

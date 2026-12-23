@@ -2,7 +2,8 @@
 // Part of LoadTestSave.h, dev DLL only: the game session of stage W6 (src/dev/W6Run.cpp) from its ini to `W6 done`, against a
 // model of what it asks of the game: landings that make sites, markers that are discovered when the player stands on them,
 // saves and loads that keep the sites, and the removal routes P2, P4 and P5 through the DLL's own seats. As the first session
-// showed: the engine keeps the sites the player was in by itself, and a marker he was never near does not tell its site.
+// showed: the engine keeps the sites the player was in by itself, and a marker he was never near does not tell its site; and
+// a load gives a site that is not in the world at that moment (removed since the save) other form ids, in the same run too.
 namespace
 {
 	constexpr std::uint32_t kPlanetA = 0x0003F59A, kPlanetB = 0x0005DEDA, kFinished = 0x0024EEF8;
@@ -31,7 +32,9 @@ namespace
 	W6Site*                                  g_w6New = nullptr;
 	std::size_t                              g_w6Line = 0;
 	std::uint32_t                            g_w6Lands = 0, g_w6PerLanding = 30;
+	std::uint32_t                            g_w6NextId = 0xFF035000, g_w6Renamed = 0;  // for the sites a load makes again
 	int                                      g_w6Quits = 0;
+	bool                                     g_w6ByCount = false;  // what was scanned leaves by route R1, not R2
 	alignas(16) std::uint8_t g_w6Manager[0x400], g_w6Bodies[2][0x20], g_w6TileMaps[2][0x40], g_w6Tiles[2][0x20], g_w6Tile[2][0x10], g_w6Type[0x40], g_w6Planets[2][0x80], g_w6Quests[3][0x140];
 	constexpr std::uint32_t kW6Quests[3] = { 0x0001638D, 0x002B1808, kFinished };
 
@@ -57,6 +60,15 @@ namespace
 		}
 		Put<void*>(g_w6Manager, 0x378, g_w6Bodies);
 		Put<std::uint64_t>(g_w6Manager, 0x380, 2);
+	}
+	void W6SetId(W6Site& s, std::uint32_t id)
+	{
+		s.id = id;
+		Put<std::uint32_t>(s.world, 0x28, id);
+		Put<std::uint32_t>(s.location, 0x28, 0xFF400000 + (id & 0x3FFFFF));
+		Put<std::uint32_t>(s.entries[1], 8, id + 0x800000);
+		Put<std::uint32_t>(s.marker, 0x28, id + 0x800000);
+		Put<std::uint32_t>(s.cell, 0x28, 0xFFC00000 + (id & 0x3FFFFF));
 	}
 	std::uintptr_t W6Seat(int i, void* argument) { return reinterpret_cast<OneFn>(Through(kRelease[i].at))(reinterpret_cast<std::uintptr_t>(argument)); }
 	std::uint32_t  W6Here() { return Get<std::uint32_t>(g_planet, 0x80); }
@@ -120,11 +132,19 @@ namespace
 		}
 		const W6Kept& k = at->second;
 		g_toLoad = k.campaign;
+		std::vector<const W6Site*> there;
 		for (const auto& s : g_w6Sites) {
+			if (s->live) {
+				there.push_back(s.get());
+			}
 			s->live = false;
 		}
 		for (const auto& [s, scan, flags] : k.sites) {
 			s->live = true;
+			if (std::find(there.begin(), there.end(), s) == there.end()) {
+				W6SetId(*s, g_w6NextId++);
+				++g_w6Renamed;
+			}
 			s->scan = scan;
 			Put<std::uint32_t>(s->extra, 0x18, flags);
 		}
@@ -189,7 +209,6 @@ namespace
 		g_w6Sites.push_back(std::make_unique<W6Site>());
 		W6Site& s = *g_w6Sites.back();
 		s.body = body;
-		s.id = id;
 		s.born = Get<float>(g_daysPassed, 0x48);
 		s.scan = 1;
 		s.live = true;
@@ -197,23 +216,20 @@ namespace
 		std::memcpy(s.record, position, 16);
 		Put<void*>(s.record, 0x10, s.world);
 		Put<std::uint8_t>(s.record, 0x30, 1);
-		Put<std::uint32_t>(s.world, 0x28, id);
+		W6SetId(s, id);
 		Put<std::uint8_t>(s.world, 0x2E, 0x56);
 		Put<void*>(s.world, 0x2B0, s.location);
-		Put<std::uint32_t>(s.location, 0x28, 0xFFF00000 + (id & 0xFFFF));
 		Put<std::uint32_t>(s.location, 0xF8, 2);
 		Put<void*>(s.location, 0x100, s.entries);
 		Put<void*>(s.entries[0], 0, g_file);
 		Put<void*>(s.entries[1], 0, g_w6Type);
-		Put<std::uint32_t>(s.entries[1], 8, id + 0x800000);
-		Put<std::uint32_t>(s.marker, 0x28, id + 0x800000);
 		Put<float>(s.marker, 0x8C, g_landAt[0] + static_cast<float>(n % 2 ? 1 : -1) * static_cast<float>(150 + 100 * n));
 		Put<float>(s.marker, 0x90, g_landAt[1] + 200);
 		Put<float>(s.marker, 0x94, 40);
+		Put<std::uint8_t>(s.marker, 0x2E, 0x4A);
 		Put<void*>(s.marker, 0xB0, s.cell);
 		Put<void*>(s.marker, 0xC8, s.extra);
 		Put<std::uint16_t>(s.extra, 0x20, 41);
-		Put<std::uint32_t>(s.cell, 0x28, 0xFFE00000 + (id & 0xFFFF));
 		Put<void*>(s.cell, 0x110, s.world);
 		Put<void*>(s.cell, 0x58, s.xy);
 		W6Rebuild();
@@ -227,7 +243,7 @@ namespace
 			if (g_w6Lands > 6) {  // R5: only when it remembers more landing places than it keeps
 				W6Seat(7, s->world);
 			}
-			W6Seat(4, s->record);
+			W6Seat(g_w6ByCount && s->scan == 2 ? 3 : 4, s->record);
 		}
 		Out40* const result = FakeLand(out, body, coords, marker, ship, mode);
 		SetOrigin({ 0, ++g_w6Lands, 1, 0, 0 });
@@ -327,6 +343,7 @@ namespace
 		          Logged("kept=1 refused R2=1 R4=1 removed=0 untouched.gone=26/26") && Logged("K10 leaving route=R5") && !Logged("K4 vanilla keeps") &&
 		          Logged("K10 protected=0 target=0") && Logged("K10 protected=50 target=50") && Logged("K10 protected=200 target=200") && Logged("K8 flush.us n="),
 			"w6: the lines of K4, K8 and K10");
+		Check(g_w6Renamed > 26 && Logged("W6 the touched site at ") && Logged(" -> FF035"), "w6: the model's loads gave the sites that had been removed other ids, and the script found its own again");
 		bool named = true;
 		for (const std::string& l : g_consoleLines) {
 			named &= (l.rfind("save ", 0) != 0 && l.rfind("load ", 0) != 0) || l.compare(5, 6, "ls_w6_") == 0;
@@ -360,6 +377,17 @@ namespace
 		RunW6Stop("w6nomove: a teleport that does nothing: the run goes on to its end");
 		Check(started && Logged("W6 K3 FAIL: 0 sites discovered with 12 teleports") && Logged("W6 K4 precise pass") && Logged("W6 K10 pass") && Logged("W6 done pass=16 fail=1 skip=6"),
 			"w6nomove: only K3 fails, the ledger is told of a site by hand");
+	}
+	// The examined site is removed on leaving, but not by R2: that proves nothing for R2, and another one is taken.
+	void ScenarioW6Other()
+	{
+		const bool started = StartW6(kW6Ini);
+		g_w6ByCount = true;
+		const bool done = PassesUntil("W6 done pass=", 45 * 60000);
+		W6Lines();
+		Check(started && done && Logged("K4 vanilla keeps ") && Logged("K4 observe leaving route=R1 calls=1 yes=1") && Logged("W6 K4 R2 pass") && Logged("kept=1 refused R2=1 R4=1 removed=0") &&
+		          Logged("W6 done pass=17 fail=0 skip=6"),
+			"w6other: a removal by another route does not count for R2: a site R2 removed is examined instead, found again by its place, and kept");
 	}
 	// The time limit, in the middle of a wait.
 	void ScenarioW6Time()

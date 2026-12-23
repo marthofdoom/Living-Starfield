@@ -77,7 +77,7 @@ namespace ls::game
 	inline constexpr std::size_t kSite_Position = 0x0;
 	inline constexpr std::size_t kSite_Form = 0x10;
 	inline constexpr std::size_t kSite_Requester = 0x20;  // form* or null: a quest asked for the site
-	inline constexpr std::size_t kSite_Scanned = 0x30;    // u8: something in the site was scanned; CreateSite sets it as well (0x18ABB8B): for the log only
+	inline constexpr std::size_t kSite_Scanned = 0x30;    // u8: something in the site was scanned; CreateSite sets it too for some requests (0x18ABB8B: its argument 8 is 1, argument 6 is not 1): for the log only
 
 	// Site manager [0x61E1D80] and its containers (the engine's own walk: 0x18B0DC0, 0x18BAA00)
 	inline constexpr std::size_t   kManager_Lock = 0x300;
@@ -101,7 +101,10 @@ namespace ls::game
 	inline constexpr std::size_t kEntry_Type = 0x0;
 	inline constexpr std::size_t kEntry_Reference = 0x8;
 
-	// Reference and cell
+	// Reference and cell. The types of a reference: REFR, ACHR and the placed projectiles, PMIS to PHZD (the engine's table
+	// 0x58CEB00; its own marker look-up asks for 0x4A, 0x17DEBEC)
+	inline constexpr std::uint8_t  kType_FirstReference = 0x4A;
+	inline constexpr std::uint8_t  kType_LastReference = 0x55;
 	inline constexpr std::size_t   kRef_Cell = 0xB0;
 	inline constexpr std::size_t   kRef_Extra = 0xC8;
 	inline constexpr std::size_t   kCell_Kind = 0x48;           // u8: bit 0 interior

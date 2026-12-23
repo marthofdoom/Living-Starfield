@@ -132,12 +132,12 @@ namespace ls::sites
 			const std::vector<std::uint32_t> markers = MarkersOf(world);
 			bool                             open = false;
 			for (const std::uint32_t id : markers) {
-				void* const reference = engine_->forms.lookupForm(id);
+				void* const reference = ReferenceOf(id);
 				void* const extra = reference ? At<void*>(reference, game::kRef_Extra) : nullptr;
 				const void* data = extra ? engine_->markerData(extra) : nullptr;
 				open = open || !reference;
-				// Not the record's byte +0x30: the engine sets that for every site it makes (0x18ABB8B). For the log only, so that
-				// a session shows both.
+				// Not the record's byte +0x30: the engine sets that for some sites when it makes them (0x18ABB8B; LOG W6: 0 for
+				// others). For the log only, so that a session shows both.
 				f.examined = f.examined || (data && engine_->scanState(reference) == game::kScanState_Scanned);
 				if (data && (!f.marker.have || (At<std::uint32_t>(data, game::kMarker_Flags) & game::kMarkerFlag_Discovered))) {
 					f.marker = MarkerOf(id, reference);

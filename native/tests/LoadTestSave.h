@@ -692,6 +692,7 @@ namespace
 			Put<void*>(entries[i][1], 0, markerType);
 			Put<std::uint32_t>(entries[i][1], 8, kMarker + i);
 			Put<std::uint32_t>(markers[i], 0x28, kMarker + i);
+			Put<std::uint8_t>(markers[i], 0x2E, 0x4A);
 			Put<void*>(markers[i], 0xB0, g_cells[i]);
 			Put<void*>(markers[i], 0xC8, extra[i]);
 			Put<std::uint16_t>(extra[i], 0x20, 41);
@@ -699,7 +700,7 @@ namespace
 			Put<void*>(g_cells[i], 0x58, g_cellXY[i]);
 			std::memcpy(records[i], positions[i], 16);
 			Put<void*>(records[i], 0x10, instances[i]);
-			Put<std::uint8_t>(records[i], 0x30, 1);  // as CreateSite leaves it: no sign of a scan
+			Put<std::uint8_t>(records[i], 0x30, 1);  // as CreateSite may leave it: no sign of a scan
 			g_forms.emplace_back(kKept + i, instances[i]);
 			g_forms.emplace_back(kMarker + i, markers[i]);
 			g_model.push_back({ positions[i][0], positions[i][1], 0, 0, 0, 0, 0, false, kBody });
@@ -859,6 +860,7 @@ namespace
 		{ L"w6", ScenarioW6 },
 		{ L"w6noland", ScenarioW6NoLand },
 		{ L"w6nomove", ScenarioW6NoMove },
+		{ L"w6other", ScenarioW6Other },
 		{ L"w6time", ScenarioW6Time },
 		{ L"w6off", ScenarioW6Off },
 		{ L"w6refused", ScenarioW6Refused },
