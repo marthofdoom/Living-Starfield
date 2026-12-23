@@ -39,6 +39,7 @@ namespace
 		std::uint32_t marker = 0;  // reference id, 0 = no marker in it
 		bool          scanned = false, requested = false, scanByte = true;  // scanned: its marker; scanByte: +0x30 of the record, for some sites set by CreateSite
 		std::uint32_t cell = 0;
+		bool          unrecorded = false;  // the site manager has no record of it
 	};
 	struct Table  // one of the engine's hash tables, entries of 0x20
 	{
@@ -140,7 +141,9 @@ namespace
 			lists.clear();
 			lists.reserve(256);
 			std::map<std::uint32_t, std::vector<const Built*>> byBody;
-			for (const auto& [id, s] : sites) byBody[s.body].push_back(&s);
+			for (const auto& [id, s] : sites) {
+				if (!s.unrecorded) byBody[s.body].push_back(&s);
+			}
 			auto        bodies = std::make_unique<Table>(byBody.size() * 2 + 1);
 			std::size_t slot = 1;
 			for (const auto& [body, all] : byBody) {
@@ -188,7 +191,7 @@ namespace
 		Built& Add(std::uint32_t instance, std::uint32_t body, double longitude, double latitude, std::uint32_t marker = 0, std::uint32_t flags = 0)
 		{
 			Built& s = sites[instance];
-			s = { instance, body, longitude, latitude, marker, false, false, true, nextCell++ };
+			s = { instance, body, longitude, latitude, marker, false, false, true, nextCell++, false };
 			Form* const ws = Make(instance, game::kType_Worldspace);
 			auto&       entries = locations[instance];
 			entries.clear();
@@ -957,13 +960,47 @@ static void TestReconcileStrangers()
 		r.Frame();
 		const Entry* const e = r.Of(0xFF000400);
 		ok &= r.Precise() && Logged("LS 2 sites have no known place") && Logged("LS backfill records=7 ") && e && (e->site.flags & kSite_Discovered) && !(e->site.flags & kSite_NoPosition) &&
-		      e->site.longitude == 5 && !r.Goes(0xFF000400) && !r.Of(0xFF000401) && r.Goes(0xFF000401) && Count(r, kSite_Gone) == 2 && r.state.sites.entries.size() == 8;
+		      e->site.longitude == 5 && !r.Goes(0xFF000400) && !r.Of(0xFF000401) && r.Goes(0xFF000401) && Count(r, kSite_Gone) == 0 && r.state.sites.entries.size() == 6;
 		g_log.clear();
 		r.Load();
 		r.Frame();
-		Check(ok && r.Precise() && !Logged("LS backfill") && !r.Goes(0xFF000400) && r.state.sites.entries.size() == 8 && !r.w.badLock,
+		Check(ok && r.Precise() && !Logged("LS backfill") && !r.Goes(0xFF000400) && r.state.sites.entries.size() == 6 && !r.w.badLock,
 			"reconcile: missing entries without a position call the backfill in the same frame: what the engine has marked is kept under its new id; the next load calls none");
 	}
+}
+
+// A worldspace of the running game that the site manager has no record of: each visit makes an entry, none stays behind.
+static void TestNoRecord()
+{
+	Run r;
+	r.Fill(5);
+	bool ok = true;
+	for (std::uint32_t i = 0; i < 4; ++i) {
+		const std::uint32_t id = 0xFF000900 + i;
+		r.w.Add(id, 7, 5, 5).unrecorded = true;
+		r.w.Stand(id);
+		r.Frame(2000);
+		ok &= r.state.sites.entries.size() == 6 && r.Of(id) && (r.Of(id)->site.flags & kSite_NoPosition) && !r.Goes(id);
+		r.w.Stand(0);
+		r.Load();
+		r.Frame();
+		ok &= r.Precise() && r.state.sites.entries.size() == 5 && Count(r, kSite_Gone) == 0 && r.Goes(id);
+	}
+	Check(ok, "reconcile: a worldspace in no record, visited after each of four loads, leaves no gone entry behind");
+	// Files of before have such entries; one with a place, and a fixed one, stay.
+	const auto add = [&](std::uint64_t identity, std::uint8_t kind, std::uint16_t flags) {
+		Entry e;
+		e.site.identity = identity;
+		e.site.kind = kind;
+		e.site.flags = flags;
+		r.state.sites.entries.push_back(e);
+	};
+	add(0x71, kKind_Generated, kSite_Gone | kSite_NoPosition | kSite_Weak | kSite_Visited);
+	add(0x72, kKind_Generated, kSite_Gone | kSite_Visited);
+	add(0x73, kKind_Fixed, kSite_NoPosition | kSite_Discovered);
+	r.Load();
+	r.Frame();
+	Check(r.state.sites.entries.size() == 7 && Logged("LS 1 gone sites without a known place are not kept"), "reconcile: ... and one a file already has is dropped at its load; a gone one with a place stays");
 }
 
 // Sites entered while something of their place could not be told.
@@ -1404,7 +1441,7 @@ static void TestLeftSites()
 			return n;
 		};
 		bool ok = r.state.sites.entries.size() == 2000 && kept(0) == 2000 && r.state.sites.tombs.size() == 300;
-		// One entry that no place leads to, saved at once; then a new run of the game. It and its successor need two places.
+		// One entry that no place leads to, saved at once; then a new run of the game. It is dropped, and its successor takes its place.
 		r.hour += 10;
 		r.w.Add(0xFF0F0000, 7, 5, 5, 0xFF9F0000, 0x20);
 		r.w.up = false;
@@ -1415,8 +1452,8 @@ static void TestLeftSites()
 		r.Restart(0x4000);
 		r.Frame();
 		r.Frame();
-		ok &= r.Precise() && Logged("LS backfill records=2301 discovered=2301") && kept(0x4000) == 1998 && back(0x4000) == 0 && r.Of(0xFF0F4000) && r.state.sites.entries.size() == 2000 &&
-		      r.state.sites.tombs.size() == 302 && r.Goes(kFirst + 0x4000) && !r.Goes(kFirst + 0x4000 + 302) && Logged("301 sites that had left the ledger at its limit stay out");
+		ok &= r.Precise() && Logged("LS backfill records=2301 discovered=2301") && kept(0x4000) == 1999 && back(0x4000) == 0 && r.Of(0xFF0F4000) && r.state.sites.entries.size() == 2000 &&
+		      r.state.sites.tombs.size() == 301 && r.Goes(kFirst + 0x4000) && !r.Goes(kFirst + 0x4000 + 301) && Logged("301 sites that had left the ledger at its limit stay out");
 		// A session without the DLL, or a lost file: the backfill is owed for another reason. Twice.
 		for (std::uint32_t k = 2; k <= 3; ++k) {
 			r.hour += 10;
@@ -1424,7 +1461,7 @@ static void TestLeftSites()
 			r.Restart(0x4000);
 			r.Frame();
 			r.Frame();
-			ok &= r.Precise() && kept(k * 0x4000) == 1998 && back(k * 0x4000) == 0 && r.state.sites.tombs.size() == 302;
+			ok &= r.Precise() && kept(k * 0x4000) == 1999 && back(k * 0x4000) == 0 && r.state.sites.tombs.size() == 301;
 		}
 		if (made) {
 			// The game deletes one that has left and makes it again: its tombstone has the identity of the copy.
@@ -1436,7 +1473,7 @@ static void TestLeftSites()
 			r.state.backfillOwed = true;
 			r.Load();
 			r.Frame();
-			ok &= r.Precise() && !r.Of(0xFF0E0000) && r.state.sites.tombs.size() == 302;
+			ok &= r.Precise() && !r.Of(0xFF0E0000) && r.state.sites.tombs.size() == 301;
 		}
 		// The creation of one of them, seen again, changes nothing; a touch brings it back.
 		const std::uint32_t one = kFirst + 3 * 0x4000 + 7;
@@ -1630,6 +1667,7 @@ void TestSites()
 	TestRemovalAndRevival();
 	TestReconcile();
 	TestReconcileStrangers();
+	TestNoRecord();
 	TestPlaces();
 	TestSamePosition();
 	TestReplay();

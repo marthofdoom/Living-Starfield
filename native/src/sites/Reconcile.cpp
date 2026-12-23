@@ -309,6 +309,13 @@ namespace ls::sites
 			}
 		}
 
+		// Gone and without a place: nothing can bring it back, and it would count toward the limit for good. A worldspace of the
+		// running game that no record of the site manager names would leave one behind for each visit after a load.
+		const std::size_t dropped = std::erase_if(data.entries, [](const Entry& e) { return (e.site.flags & kSite_Gone) && (e.site.flags & kSite_NoPosition) && e.site.kind != kKind_Fixed; });
+		if (dropped) {
+			log::Line("LS %zu gone sites without a known place are not kept", dropped);
+		}
+
 		const std::size_t before = data.pending.size();
 		std::erase_if(data.pending, [&](const Pending& p) {
 			Site probe;
