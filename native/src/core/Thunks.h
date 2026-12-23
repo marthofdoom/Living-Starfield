@@ -4,9 +4,9 @@
 // The thunks behind the seats of SeatTable.h. Every thunk calls its original once with every argument and returns its
 // result unchanged, but for the guards. SV1 writes the per-save file before the original, LD2 and LD1 count the load
 // (save/SaveSeats.h). P1 to P6 answer "no" for a site the ledger keeps, without calling the original, and P7 watches
-// (sites/SiteSeats.h); T2 to T4 report the new site; TT1 and TT2
-// tell travel time of a flight and a jump (travel/TravelSeats.h), in observe mode too: they only watch. Those of the sites run on any thread, most of them under the site
-// manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
+// (sites/SiteSeats.h); T2 to T4 report the new site; TT1 to TT6
+// tell travel time of a flight, a jump and a trip from the star map (travel/TravelSeats.h), in observe mode too: they only
+// watch. Those of the sites run on any thread, most of them under the site manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
 namespace ls::seats
 {
 	// Before any seat is written: where the originals are; no subscriber, observe mode off.

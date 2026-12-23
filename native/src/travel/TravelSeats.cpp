@@ -4,6 +4,9 @@
 #include "Log.h"
 #include "Options.h"
 
+#include <atomic>
+#include <cstring>
+
 namespace ls::travel
 {
 	namespace
@@ -27,13 +30,36 @@ namespace ls::travel
 		}
 	}
 
-	void OnFlightCharged(std::uint32_t thread) { g_seen.Flight(thread); }
+	void OnFlightCharged(std::uint32_t thread) { g_seen.Mark(Seen::kFlight, thread); }
+	void OnMapTrip(std::uint32_t thread) { g_seen.Mark(Seen::kMap, thread); }
 
-	void OnJump(std::uint32_t thread)
+	namespace
 	{
-		const auto* const count = reinterpret_cast<const void*>(g_base + kRouteRows[kData_RouteCount].At());
-		const auto* const entries = reinterpret_cast<const void*>(g_base + kRouteRows[kData_RouteEntries].At());
-		g_seen.Jump(game::Load32(count), *static_cast<const void* const volatile*>(entries), thread);
+		const void*   RouteAt() { return *reinterpret_cast<const void* const volatile*>(g_base + kRouteRows[kData_RouteEntries].At()); }
+		std::uint32_t RouteCount() { return game::Load32(reinterpret_cast<const void*>(g_base + kRouteRows[kData_RouteCount].At())); }
+	}
+
+	Plotted BeforeJump()
+	{
+		Plotted             p;
+		const std::uint32_t count = RouteCount();
+		p.entries = count ? RouteAt() : nullptr;
+		const void* const player = *reinterpret_cast<const void* const volatile*>(g_base + kRouteRows[kData_RoutePlayer].At());
+		// The engine's own test for "the player flies a ship" (0x21159C4). Another ship's jump may run beside the engine's change
+		// of the route; so it is not touched for one while the player walks, and a route that has changed meanwhile is not kept.
+		if (p.entries && count <= kMostLegs && player && (game::Load32(static_cast<const std::uint8_t*>(player) + game::kPlayer_Flags) & game::kPlayer_Pilots) != 0) {
+			std::memcpy(p.route.entries, p.entries, count * sizeof(Entry));
+			std::atomic_thread_fence(std::memory_order_acquire);
+			p.route.count = RouteAt() == p.entries && RouteCount() == count ? count : 0;
+		}
+		return p;
+	}
+
+	void AfterJump(const Plotted& before, std::uint32_t thread)
+	{
+		if (before.entries && RouteAt() == nullptr) {
+			g_seen.Jump(before.route, thread);
+		}
 	}
 
 	void Reset(std::uintptr_t base)
@@ -64,14 +90,17 @@ namespace ls::travel
 		e.metresPerSecond = reinterpret_cast<const void*>(at(kData_FlightTimeScale));
 		e.spaceScale = reinterpret_cast<const void*>(at(kData_SpaceTimeScale));
 		g_watcher.Start(&e, &g_seen, seats);
+		if (!seats && kCharged == Charged::StarMapOnly) {
+			log::Line("LS !!!! no travel time in this session: the seat group S-travel is not installed");
+		}
 	}
 
 	void OnReset() { g_watcher.OnReset(); }
 
-	void Frame(std::uint64_t ms, bool tables, std::uint32_t loads, std::uint32_t states)
+	void Frame(std::uint64_t ms, bool tables, std::uint32_t loads, std::uint32_t states, bool saving)
 	{
-		if (g_watcher.Due(ms)) {
-			g_watcher.Frame({ { loads, states }, ms, On(), tables });
+		if (g_watcher.Due(ms, saving)) {
+			g_watcher.Frame({ { loads, states }, ms, On(), tables, saving });
 		}
 	}
 

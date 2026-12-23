@@ -91,7 +91,7 @@ static int PointersTo(std::uint32_t target)
 
 static bool BytesAt(std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); }
 
-// The 15 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 16.3).
+// The 19 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 16.3).
 static void TestSeats(const AddressLibrary& library, const std::vector<std::uint8_t>& lib)
 {
 	using namespace seats;
@@ -103,9 +103,10 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	// The table is the plan's, and the groups cover it once, in order.
 	{
 		const std::uint32_t at[kSeatCount] = { 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
-			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5 };
-		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 " };
-		bool                ok = kSeatCount == 15;
+			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5, 0x16D4C7A, 0x16D4F5F, 0x16BC5A6, 0x1A28E49 };
+		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 ",
+			"TT3 ", "TT4 ", "TT5 ", "TT6 " };
+		bool                ok = kSeatCount == 19;
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			ok &= kSeats[i].At() == at[i] && std::strncmp(kSeats[i].name, tag[i], std::strlen(tag[i])) == 0 && kSeats[i].kind == Kind::CallSite &&
 			      kSeats[i].byteCount == 5 && kSeats[i].bytes[0] == 0xE8 && kSeats[i].targetId != 0;
@@ -116,8 +117,8 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			next += kGroups[g].count;
 		}
 		ok &= next == kSeatCount && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
-		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 2;
-		Check(ok, "release seats: the 15 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3, S-travel 2");
+		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 6;
+		Check(ok, "release seats: the 19 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6");
 	}
 	// Each callee is reached only through the seats (and the calls named here): direct callers counted, no pointer to any.
 	{
@@ -139,6 +140,14 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			{ "after-load work", 98652, 0x1844B30, { 0x18417EF } },  // LD1
 			{ "the calendar's advance", 99158, 0x18778E0, { 0x95E3BF, 0x17BD0E6, 0x1884785, 0x1A27F90, 0x1A38CCB } },  // TT1 the second
 			{ "the grav jump", 119839, 0x210D7B0, { 0x21125F5 } },  // TT2
+			// The star map's trips are the player's alone: nothing else reaches them (TT3, TT4 inside the first, TT5).
+			{ "a trip to a body", 94930, 0x16D48B0, { 0x16D3C91, 0x17BEF83, 0x210E19F } },
+			{ "a trip inside a system, not flown", 97632, 0x17BED40, { 0x210E450 } },
+			{ "a trip to another system, not flown", 119841, 0x210DFF0, { 0x210E8EE } },
+			{ "a ship's course", 119842, 0x210E240, { 0x16BB97B, 0x16BC2D2, 0x17E07C8 } },
+			// Trips to a place (TT6): the console, the edge of the area, the scanner, the star map twice, Papyrus.
+			{ "a trip to a place", 102646, 0x1A28CD0, { 0xC50346, 0x1386F83, 0x15F653C, 0x16BC05D, 0x16D3CD2, 0x200881C } },
+			{ "the star map's course", 94697, 0x16BBDE0, { 0x16BB8EE } },
 		};
 		for (const Callee& c : callees) {
 			const auto found = CallersOf(c.rva);
@@ -163,6 +172,17 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	Check(BytesAt(0x210D7CC, { 0x48, 0x8B, 0xF9 }) && BytesAt(0x21125F2, { 0x48, 0x8B, 0xCB }) && BytesAt(0x21125FA, { 0xE9, 0x90, 0x01, 0x00, 0x00 }) &&
 	          BytesAt(0x18778F6, { 0x48, 0x8B, 0xF1 }) && BytesAt(0x17BD0EB, { 0x48, 0x8B, 0x05 }),
 		"TT2's callee keeps rcx and its result is not used; TT1's keeps rcx and its result is not used");
+	Check(BytesAt(0x16D4C75, { 0x48, 0x8D, 0x54, 0x24, 0x70 }) && BytesAt(0x16D4F5B, { 0x48, 0x8D, 0x55, 0x10 }) && BytesAt(0x1A6783A, { 0x48, 0x8B, 0xDA, 0x48, 0x8B, 0xF9 }) &&
+	          BytesAt(0x16BC58A, { 0x89, 0x4C, 0x24, 0x28, 0x88, 0x44, 0x24, 0x20 }) && BytesAt(0x17DEC91, { 0x41, 0x8B, 0xD9, 0x4D, 0x8B, 0xE8, 0x8B, 0xFA }) &&
+	          BytesAt(0x1A28E44, { 0x48, 0x8D, 0x54, 0x24, 0x30 }),
+		"TT3, TT4 and TT6 pass two arguments, TT5 six, none a float");
+	Check(BytesAt(0x16D3CC6, { 0x41, 0xB1, 0x01 }) && BytesAt(0x16BC050, { 0x41, 0xB1, 0x01 }) && BytesAt(0x15F652C, { 0x41, 0xB1, 0x01 }) && BytesAt(0x1386F73, { 0x41, 0xB1, 0x01 }) &&
+	          BytesAt(0x200880E, { 0x45, 0x33, 0xC9 }),
+		"a trip to a place names the player from the maps and the scanner (r9b = 1), not from Papyrus (0)");
+	Check(BytesAt(0x210DCF1, { 0x4C, 0x89, 0x2D, 0x60, 0xC3, 0xE2, 0x03, 0x4C, 0x89, 0x2D, 0x51, 0xC3, 0xE2, 0x03 }) && BytesAt(0x1A23CB0, { 0x83, 0x4B, 0x50, 0x01 }) &&
+	          Rel32Target(0x210DCCA, 7) == kRouteRows[kData_RoutePlayer].At() && Rel32Target(0x210DCF1, 7) == kRouteRows[kData_RouteEntries].At() &&
+	          Rel32Target(0x21159BA, 7) == kRouteRows[kData_RoutePlayer].At() && Rel32Target(0x1A23C82, 7) == 0x5E6D6E8,
+		"the jump of the player's ship leaves no route; an arrival sets bit 1 of the save manager's request word");
 	// Travel time: the code of the rows names the globals of the rows, and the two settings are what they are called.
 	{
 		const auto name = [](std::uint32_t lea) { return reinterpret_cast<const char*>(g_image.data() + Rel32Target(lea, 7)); };
@@ -438,7 +458,7 @@ static void TestExe(const char* exePath, const char* libPath)
 		          first == 0,
 			"ChangedSpan: equal bytes trimmed at both ends, none changed gives 0, an inner equal byte is kept");
 		const std::uintptr_t t2 = 0x140000000ull + seats::kSeats[seats::kT2].At();
-		Check(all && every.size() == 18 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
+		Check(all && every.size() == 22 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
 		          patch::AtomicWindow(t2 + 1, 4) == t2 + 1,
 			"every seat's changed bytes lie in one atomic window; T2's full 5 bytes have none (they cross 0x18AD680), its rel32 is the aligned qword 0x18AD680");
 	}

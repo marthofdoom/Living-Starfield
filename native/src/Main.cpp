@@ -3,7 +3,7 @@
 // of the world, hour by hour (stage W5), and travel time (stage W8).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
-// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 15 call sites in groups, each group
+// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 19 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
 // permanent SFSE task. The seats of group S-save write a file at every save and count the loads (save/SaveSeats.h); those
 // of S-sites keep the engine from deleting a site the player has touched; those of S-create and two event sinks tell the
@@ -213,7 +213,8 @@ namespace
 		}
 		if (saving) {
 			save::Frame();
-			travel::Frame(now, spine::HasTables(), save::LoadsStarted(), save::States());
+			const bool soon = manager && (game::Load32(manager + swl::kSaveLoad_Requests) & game::kSaveLoad_SaveBits) != 0;
+			travel::Frame(now, spine::HasTables(), save::LoadsStarted(), save::States(), soon);
 		}
 		notice::Frame(g_watchLoads);
 		const apply::DensityOverride* override_ = nullptr;
@@ -333,7 +334,10 @@ namespace
 			save::Open();
 		}
 		sites::Open(seats::Installed(seats::kGroup_Sites), seats::Installed(seats::kGroup_Save));
-		travel::Start(Base(), trips && world, seats::Installed(seats::kGroup_Travel));
+		if (trips && !(world && seats::Installed(seats::kGroup_Save))) {
+			log::Line("LS !!!! no travel time in this session: %s", world ? "the seat group S-save is not installed, a load could not be told from a trip" : "it needs the world state");
+		}
+		travel::Start(Base(), trips && world && seats::Installed(seats::kGroup_Save), seats::Installed(seats::kGroup_Travel));
 		SetNoticeRoute();
 		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST

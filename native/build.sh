@@ -229,15 +229,19 @@ T2 0x18AD67F
 T3 0x18AEDAA
 T4 0x18BA947
 TT1 0x17BD0E6
-TT2 0x21125F5"
+TT2 0x21125F5
+TT3 0x16D4C7A
+TT4 0x16D4F5F
+TT5 0x16BC5A6
+TT6 0x1A28E49"
 release_seats() {  # $1 = log
 	local got
 	got=$(tr -d '\r' < "$1" | sed -nE 's/^\[[0-9:.]+\] LS installed ([A-Z0-9]+) .* at (0x[0-9A-F]+)$/\1 \2/p')
 	[ "$got" = "$want_seats" ] || { echo "FAIL the installed release seats are not the plan's:"; diff <(echo "$want_seats") <(echo "$got") || true; exit 1; }
 }
 release_seats "$OUT/loadtest.log"
-grep -q 'patches=15 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=15"; exit 1; }
-echo "ok   the release DLL installs exactly the 15 seats of the plan's table"
+grep -q 'patches=19 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=19"; exit 1; }
+echo "ok   the release DLL installs exactly the 19 seats of the plan's table"
 
 if [ "$DEV" = 1 ]; then
 	echo "== build (dev density-test DLL, build/msvc-dev: never ship it)"
@@ -250,8 +254,8 @@ if [ "$DEV" = 1 ]; then
 	load_test "$OUT/msvc-dev" loadtest-dev
 	grep -q 'DEV BUILD (density test) - never ship' "$OUT/loadtest-dev.log" || { echo "FAIL the dev DLL's log does not say DEV BUILD"; exit 1; }
 	release_seats "$OUT/loadtest-dev.log"
-	grep -q 'patches=18 ' "$OUT/loadtest-dev.log" || { echo "FAIL the dev READY line does not say patches=18 (15 release seats, T1, T4b, T5)"; exit 1; }
-	echo "ok   the dev DLL installs the 15 release seats and its own T1, T4b and T5"
+	grep -q 'patches=22 ' "$OUT/loadtest-dev.log" || { echo "FAIL the dev READY line does not say patches=22 (19 release seats, T1, T4b, T5)"; exit 1; }
+	echo "ok   the dev DLL installs the 19 release seats and its own T1, T4b and T5"
 fi
 
 echo "build.sh: every check passed (release build$([ "$DEV" = 1 ] && echo " and dev density-test build"), ESM stage $STAGE)"

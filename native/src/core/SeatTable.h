@@ -24,6 +24,10 @@ namespace ls::seats
 		kT4,       // CreateSite: the player's arrival
 		kTT1,      // the calendar: the end of a flight inside a system
 		kTT2,      // the jump: a grav drive is ready
+		kTT3,      // the star map's trip to a body: the request, the player aboard a ship
+		kTT4,      // the same, not aboard
+		kTT5,      // the star map's direct landing
+		kTT6,      // a trip to a place: the request, of the player's or of a script
 		kSeatCount
 	};
 
@@ -63,6 +67,10 @@ namespace ls::seats
 		{ "T4 CreateSite call (landing)", Kind::CallSite, 99908, 0x18BA850, 0xF7, { 0xE8, 0x84, 0x0F, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
 		{ "TT1 calendar call (flight end)", Kind::CallSite, 97619, 0x17BCED0, 0x216, { 0xE8, 0xF5, 0xA7, 0x0B, 0x00 }, 5, 99158, 0x18778E0 },
 		{ "TT2 jump call (ship update)", Kind::CallSite, 119862, 0x2112320, 0x2D5, { 0xE8, 0xB6, 0xB1, 0xFF, 0xFF }, 5, 119839, 0x210D7B0 },
+		{ "TT3 travel request call (body trip, first)", Kind::CallSite, 94930, 0x16D48B0, 0x3CA, { 0xE8, 0xB1, 0x2B, 0x39, 0x00 }, 5, 102937, 0x1A67830 },
+		{ "TT4 travel request call (body trip, second)", Kind::CallSite, 94930, 0x16D48B0, 0x6AF, { 0xE8, 0xCC, 0x28, 0x39, 0x00 }, 5, 102937, 0x1A67830 },
+		{ "TT5 Land call (star map course)", Kind::CallSite, 94697, 0x16BBDE0, 0x7C6, { 0xE8, 0xC5, 0x26, 0x12, 0x00 }, 5, 97897, 0x17DEC70 },
+		{ "TT6 travel request call (place trip)", Kind::CallSite, 102646, 0x1A28CD0, 0x179, { 0xE8, 0xE2, 0xE9, 0x03, 0x00 }, 5, 102937, 0x1A67830 },
 	};
 
 	inline constexpr Group kGroups[kGroupCount] = {
@@ -70,7 +78,7 @@ namespace ls::seats
 		{ "S-sites", kP1, 6, kGroup_Sites, &kSitesSet },
 		{ "S-sites P7", kP7, 1, kGroup_Sites, nullptr },
 		{ "S-create", kT2, 3, kGroup_Create, nullptr },
-		{ "S-travel", kTT1, 2, kGroup_Travel, &kRouteSet },
+		{ "S-travel", kTT1, 6, kGroup_Travel, &kRouteSet },
 	};
 
 	constexpr GroupIndex GroupOf(SeatIndex seat)

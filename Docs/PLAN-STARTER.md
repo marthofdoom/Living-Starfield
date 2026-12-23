@@ -843,7 +843,8 @@ DATA: five `PNDT` records of Starfield.esm carry `LocTypeNoHumanPresence`, and s
 | Create observers (T2 to T4) | worker threads (RUN) | ring push | the same |
 | The two event sinks (discovered, examined) | the sender's thread: a frame task-graph job, or the UI or its queue (READ (r4); not proven main, so any thread). The sender holds engine locks | one field read of the reference, push under the queue mutex, return 0 | engine calls, the manager's lock, the state lock, logging, allocation beyond the queue's reserved space |
 | Backfill walk (6.4) | frame job | take the manager's lock `+0x300` (recursive, exclusive), copy plain values, release | call anything under that lock; take it anywhere but in the frame job |
-| TT1, TT2 (stage W8) | TT1: the thread of the fade callbacks; TT2: the thread of the ship update (neither identified; K12 prints both) | TT1: one atomic store. TT2: a copy of at most 16 x 8 bytes under a sequence counter | engine calls, logging, allocation, any lock |
+| TT1, TT2 (stage W8) | TT1: the thread of the fade callbacks; TT2: the thread of the ship update (neither identified; K12 prints both) | TT1: two atomic stores. TT2: a copy of at most 16 x 8 bytes under a sequence counter | engine calls, logging, allocation, any lock |
+| TT3 to TT6 (stage W8) | the thread that hands the request in (K12 prints it) | two atomic stores; TT6 reads one byte of the request | the same |
 | Player message (10.3) | frame job only | the five engine calls of 10.3 | be called from a thunk or a worker |
 | Our worker | ours | file retention; later the generator | engine calls |
 
@@ -899,7 +900,8 @@ W8 as built: `travel/Charge.h` (the rule of 16.2), `travel/Watcher.*` (what the 
 
 - **0x17E2710 needs a player**: READ, 0x17E262C reads `[player + 0x98]` without a test. The watcher asks only when player, calendar, galaxy and the tables of 7.2 are there.
 - **The option record missing, or of another kind**: travel time is off, with one log line.
-- **TT1's mark** lasts until the next change of body or the next load. A flight that ends at the body it began at would leave the next fast travel inside the system uncharged.
+- **The marks** of the seats: only the newest counts (16.3), so a flight that ends at the body it began at does not free the next trip.
+- **TT6 is inside the function**, not at the star map's call of it (0x16D3CD2): READ, Starfield Engine Fixes replaces that call and the scanner's (0x15F653C) for its seamless fast travel, and a changed seat would refuse the group.
 - **The body 0 or a waiting travel request** drops the candidate: two polls in a row are needed after it.
 - **A system's visits from orbit** (the W5 note above) are not in section 16 and are not built.
 - **The player message** of a refused group is used for S-travel as for the others (10.1), although section 11 says W8 does not use it.
@@ -918,7 +920,7 @@ Added to that layout since: `native/src/core/Notice.*` (10.3, W3), `native/src/s
 | `native/build.sh:31-38` | the forbidden-slot guard names `src/core/Patch.h` |
 | `native/build.sh:70`, `:155` | "no `Patch` in the release sources / object list" becomes: only `core/PatchMemory.cpp` may name `VirtualProtect` (`:132`), only `core/Seats.cpp` may call `ReplaceBytes`, and the release seat list equals the table of 10.1 |
 | `native/build.sh:135` | imports: KERNEL32, SHELL32, ole32, bcrypt |
-| `native/build.sh:186` | the release READY line: `patches=` 13 (or 12 without P7); 15 from stage W8 (TT1, TT2) |
+| `native/build.sh:186` | the release READY line: `patches=` 13 (or 12 without P7); 19 from stage W8 (TT1 to TT6) |
 | `native/src/Main.cpp:118-128` | `LogCampaign` moves to `save/CampaignId.cpp` |
 | `native/src/Main.cpp:137-175` | `Job()`: steps 1 to 5 of 4.3 before the poll at `:172`; the `LoadWatch` branch `:152-158` stays as the cross-check |
 | `native/src/Main.cpp:203-246` | `OnDataLoaded`: after `VerifyAll` (`:221`) plan and install the seat groups, register the marker sink, build the body and system tables; all before `AddTaskPermanent` (`:242`) |
@@ -945,10 +947,10 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | S-save | SV1, LD2, LD1 | no files; no campaign; S-sites runs in amnesty; the spine does not start. Blocks the playthrough |
 | S-sites | P1 to P6; P7 optional | 5.6. Blocks the playthrough |
 | S-create | T2 to T4 | ledger entries take planet, layout and position from the fallback of 6.3, or get weak identities; the rest works |
-| S-travel (stage W8) | TT1, TT2 | arrivals inside a system are not charged; arrivals in another system are charged by the straight distance (16.3) |
+| S-travel (stage W8) | TT1 to TT6 | no travel time: nobody knows who started a trip (16.3) |
 | settings | none (no patch) | as today |
 
-Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes` (one locked 8-byte exchange per seat; READ: each rel32 field of the 15 seats lies inside one 64-byte line).
+Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes` (one locked 8-byte exchange per seat; READ: each rel32 field of the 19 seats lies inside one 64-byte line).
 
 ### 10.2 Mods in the test list
 
@@ -965,7 +967,7 @@ Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes`
 | A mod that deletes or re-creates sites through its own calls of `RemoveOne` | not seen in the list | its DLL would be a caller outside the exe; our seats do not see it; the reconcile pass marks the entry gone (6.4) |
 | A mod that changes travel time or the timescale | not in the list | section 16 adds time through the engine's own calendar call and reads the live `TimeScale` and the two flight settings at each charge, so it follows a mod that changes them; two mods that both add time would add twice. The option of 16.4 turns ours off |
 
-READ (review): the installed SFSE DLLs hold none of our seat ids apart from the two rows above and our own dev DLL. A byte search cannot see plugins that find code by pattern. Repeated for TT1 and TT2 in stage W8 (ids 97619, 119862, 99158, 119839 and their addresses): no hit in the 7 installed DLLs.
+READ (review): the installed SFSE DLLs hold none of our seat ids apart from the two rows above and our own dev DLL. A byte search cannot see plugins that find code by pattern. Repeated for TT1 and TT2 in stage W8 (ids 97619, 119862, 99158, 119839 and their addresses): no hit in the 7 installed DLLs. Repeated for TT3 to TT6 (ids 94930, 94697, 102646, 102937, 97897, the seats and the functions): Starfield Engine Fixes redirects 0x16D3CD2 and 0x15F653C, two calls of 0x1A28CD0; none of our seats is there, and TT6 sees the trip when its replacement calls the original. Its bytes `E9 71 01 00 00` look like id 94697 and are jumps.
 
 ### 10.3 The player message (reading R16; built in stage W3)
 
@@ -1002,7 +1004,7 @@ Each stage is one coding task for a fresh Opus agent with an Opus review. Stages
 | **W5 Spine** | `spine/*`: body and system tables from the engine calls of 7.2, built in the frame job; store, clock, tick driver, tunables, factions (`factions.toml`), mission bodies with the quest test of 7.7, `BODY`, `BDFC`, `SYST`, `FACT`, `EVNT`, the band global | W3 | 12.1 items 7, 8 |
 | **W6 Run and freeze** | one automated session (12.2) on the dev build, then on the release; fixes; then golden file V1 frozen, upgrade test, DLL-absent test | W1 to W5; marth's go for the launch | every K check answered; `STATUS` and `GAME-FACTS` updated |
 | **W7 Map data and travel targets** | 6.6: `MapView`, `TravelToSite`, marker flags (bits 0, 1, 4, 5) after a rebuild | W6; the landing call in the release build | 12.1 item 12; K11 |
-| **W8 Travel time** | Section 16: the option record, seats TT1 and TT2 (group S-travel), the watcher and the charge in the frame job, `travel/Charge.h` | W5 (the star of a body, the ready test of 7.2); W3 | 12.1 item 13; K12 |
+| **W8 Travel time** | Section 16: the option record, seats TT1 to TT6 (group S-travel), the watcher and the charge in the frame job, `travel/Charge.h` | W5 (the star of a body, the ready test of 7.2); W3 | 12.1 item 13; K12 |
 
 W3 is next and is one task. W4 and W5 can run side by side after W3 (they touch different folders; both add sections through the same writer interface, which W3 fixes). W7 and W8 can ship after the first playthrough save: they add no section and change no record.
 
@@ -1026,7 +1028,7 @@ The ESM never loses a record between stages.
 10. `esm/verify.py`: 2.1 and 2.2.
 11. Imports: KERNEL32, SHELL32, ole32, bcrypt. Two builds byte-identical. Serialize + write of 0, 200 and 2,000 ledger entries under 5 ms without the flush (this was game check K8).
 12. W7: `MapView` over a ledger of 2,000; `TravelToSite` refuses an entry without flag 512; marker flags after a rebuild in the stand-in.
-13. W8: the hours for the example trips of 16.5 from distances handed in by a stand-in for 0x911190 (the real values are DATA, computed by the test from the plugin files); the seconds handed to the calendar for the same hours at `TimeScale` 5, 15 and 30, and no call at 0 or below; a route of three legs against its straight distance; a captured route whose last entry is not the new system (straight distance used); a route whose entries carry a cell or 0 as body id (the legs still count, by star); a distance not known, raw 1.797e308, in both units (nothing charged, no infinity in the arithmetic); option off charges nothing; a body of 0 between two bodies; a load between two polls charges nothing; a pending request delays the charge; a trip the engine already charged (TT1) is not charged again; S-travel absent: nothing inside a system, straight distance between systems.
+13. W8: the hours for the example trips of 16.5 from distances handed in by a stand-in for 0x911190 (the real values are DATA, computed by the test from the plugin files); the seconds handed to the calendar for the same hours at `TimeScale` 5, 15 and 30, and no call at 0 or below; a route of three legs against its straight distance; a captured route whose last entry is not the new system (straight distance used); a route whose entries carry a cell or 0 as body id (the legs still count, by star); a distance not known, raw 1.797e308, in both units (nothing charged, no infinity in the arithmetic); option off charges nothing; a body of 0 between two bodies; a load between two polls charges nothing; a pending request delays the charge; a trip the engine already charged (TT1) is not charged again; S-travel absent: nothing; a move the player did not start: nothing, and charged with the other rule of 16.2; a flight that leads to no other body does not free the next trip; the first body after a load needs two polls; another ship's jump leaves no route and no mark; an autosave asked for: charged in that frame.
 
 ### 12.2 The one game session (dev build, automated with the existing landing call and console route; logs only)
 
@@ -1110,7 +1112,7 @@ Not found by reading, and written around: the thread that drains the scanner's q
 - Event sink: vtable slot 1 `u32 ProcessEvent(sink, const event*, source*)` returning 0; slot 0 the destructor (READ (r4); 6.3).
 - Map marker data: `0x50A840([ref + 0xC8])` (id 44761); flags u32 `+0x18` (bit 0 visible, bit 1 travel allowed, bit 5 discovered); type u16 `+0x20`, category u16 `+0x22`. Mark a reference changed: vtable `+0xB8` `(ref, 0x80000000)`.
 - Player singleton `[0x5F43230]` (id 922868); pending travel request 0x98 bytes at `+0xA08`, valid flag `+0xA9D` (`PLAN-LANDING.md`).
-- Travel (section 16). Called: calendar advance 0x18778E0 (id 99158) `(calendar, f32 real seconds)`; current body 0x17E2710 (id 97914) `(u32* out)`; star of a body 0x231F9B0 (id 124608) `(u32* out, u32 body id)`; distance of two bodies 0x911190 (id 56998) `f64 (u32, u32, u32 unit)`. Read: `TimeScale` `f32 [[calendar + 0x38] + 0x48]`; `fCalendarTimeScaleSpace` value `f32 [0x5EA6500]` (object 0x5EA64F8); `fSpaceshipFarTravelTimePassedScale` value `f32 [0x5E9C5B8]` (object 0x5E9C5B0); the plotted route `u32 [0x5F3A050]`, `[0x5F3A058]` (in the TT2 thunk only). Seats: 16.3. Named for the log and the checks only: flight end 0x17BCED0 (id 97619); player update 0x1A20380 (id 102632); arrival 0x1A27D80 (id 102645); travel-to-reference 0x1A28CD0 (id 102646); star map course 0x16BBDE0 (id 94697); ship course 0x210E240 (id 119842); request by body 0x16D48B0 (id 94930); `Land` 0x17DEC70 (id 97897).
+- Travel (section 16). Called: calendar advance 0x18778E0 (id 99158) `(calendar, f32 real seconds)`; current body 0x17E2710 (id 97914) `(u32* out)`; star of a body 0x231F9B0 (id 124608) `(u32* out, u32 body id)`; distance of two bodies 0x911190 (id 56998) `f64 (u32, u32, u32 unit)`. Read: `TimeScale` `f32 [[calendar + 0x38] + 0x48]`; `fCalendarTimeScaleSpace` value `f32 [0x5EA6500]` (object 0x5EA64F8); `fSpaceshipFarTravelTimePassedScale` value `f32 [0x5E9C5B8]` (object 0x5E9C5B0); the plotted route `u32 [0x5F3A050]`, `[0x5F3A058]` (in the TT2 thunk only). Seats: 16.3. Named for the log and the checks only: flight end 0x17BCED0 (id 97619); player update 0x1A20380 (id 102632); arrival 0x1A27D80 (id 102645); travel-to-reference 0x1A28CD0 (id 102646); star map course 0x16BBDE0 (id 94697); ship course 0x210E240 (id 119842); request by body 0x16D48B0 (id 94930); hand in a request 0x1A67830 (id 102937); `Land` 0x17DEC70 (id 97897). `u32 [player + 0x37C]` bit 4: the player flies a ship.
 - Player message (10.3): 0x28CBA80 (id 1186742), 0x14915A0 (id 86800), 0x22C9300 (id 123824), 0x28CAEA0 (id 139340), carrier vtable 0x4C7E350 (id 442192).
 - NOT PINNED, say so to the coder: the thread of the guards P1 to P7, of the two sinks and of a system-menu save (all written for any thread); record bytes `+0x28` and `+0x31`. Every offset above that a stage uses gets a `Range` row in `HostTest` in that stage.
 
@@ -1221,14 +1223,17 @@ In game hours: metres / 300,000,000 x 5 / 3600. One Earth-Sun distance is 499 se
 
 ### 16.2 The rule (marth, 2026-12-22)
 
+**Who is charged (pending marth; interim ruling of the coordinator): only a trip the player started is charged.** That is a trip confirmed in the star map, a trip to a place from the map or the scanner, or a jump from the cockpit. A move by a quest or a script (the Crimson Fleet arrest, a way out of the Unity, a New Game Plus start) adds nothing. The other rule, every arrival at another body is charged, is one line away: `kCharged` in `travel/Charge.h`, `StarMapOnly` or `EveryMove`. Both are tested.
+
 | Trip | Vanilla | With travel time on |
 |---|---|---|
 | Landing on the body the player is at, takeoff, docking | free | **free** |
 | Walking-route fast travel (A, surface map) | walking time | unchanged |
 | Flight inside a system (C1) | light-speed rule, live distance | unchanged |
-| Any other arrival at another body of the same system (B, C2, a script) | 0 | **the light-speed rule over the engine's distance of the two bodies** |
+| Fast travel to another body of the same system (B, C2) | 0 | **the light-speed rule over the engine's distance of the two bodies** |
 | Grav jump from the cockpit (C3) | 0 | **1 game hour per light-year, summed over the legs of the plotted route** |
-| Any other arrival in another system (B, C4, a script) | 0 | **1 game hour per light-year, straight from system to system** |
+| Fast travel to another system (B, C4) | 0 | **1 game hour per light-year, straight from system to system** |
+| A quest or a script moves the player to another body | 0 | **free** (pending marth) |
 
 - **Both distances come from the engine's own function** `0x911190` (16.1): light-years with unit 2, the distance inside a system with unit 1 (x 1,000,000 = metres). No table of ours, no file is read, and a mod that moves a star or a planet is followed. "Not known" is the largest double, returned **without** scaling (`[0x4F05138]`, loaded at 0x9111BF; the not-found branches 0x9113D9, 0x911401, 0x9114A0 and 0x9114A6 jump past the unit factors). So the **raw result is compared with 1e15 first**, before it is multiplied by 1,000,000 or by a rate: above it, or not finite, nothing is charged, one log line. The same test covers 0x17E2710 giving something that is not a body in space (a star id, for example).
 - The rate for jumps is one row of `Tunables.h` (`kJumpHoursPerLightYear` = 1.0, range 0 to 24).
@@ -1238,43 +1243,50 @@ In game hours: metres / 300,000,000 x 5 / 3600. One Earth-Sun distance is 499 se
 
 ### 16.3 Where the DLL adds it
 
-One watcher in the frame job, two observer seats. No request and no engine formula is changed. Time is charged at **arrival**, whatever route the trip took: every route ends in "the player is at another body".
+One watcher in the frame job, six observer seats. No request and no engine formula is changed. Time is charged at **arrival**, whatever route the trip took: every route ends in "the player is at another body".
 
 **The watcher** (frame job, after the clock step, twice a second). It keeps the last known body, its load stamp, and a candidate.
 
 1. `body = 0x17E2710(&out)` on the main thread. (Not `[[0x5FD9C30] + 0x80]`: READ (review), that is the body whose surface is loaded; it is 0 after an unload and does not change on an arrival in orbit.)
 2. `body == 0`: nothing; the last known body stays.
-3. A load is open, or a game reset has ended since the last poll (4.3), or the load stamp differs from the stamp of the last known body, or a new campaign started, or there is no last known body: the last known body becomes `body`; the candidate, the captured route and the "vanilla charged" flag are cleared. Nothing is charged. Loads and new games never cost time.
-4. `body` equals the last known body: clear the candidate; nothing.
+3. A load is open, or a game reset has ended since the last poll (4.3), or the load stamp differs from the stamp of the last known body, or a new campaign started, or there is no last known body: `body` becomes the last known body once it was the answer of two polls in a row with no request pending (as step 6); the candidate and everything seen of a trip are cleared. Nothing is charged. Loads and new games never cost time.
+4. `body` equals the last known body: clear the candidate; nothing. After 60 such polls without a new mark and without a pending request the marks and the route are dropped: the trip led nowhere (a flight to a station, a cancelled jump). Polls, not seconds, so that a loading screen does not use them up. At `body == 0` nothing is dropped.
 5. A travel request is pending (`u8 [player + 0xA9D]`): nothing yet.
 6. `body` must be the candidate of the poll before (the same new value on two polls in a row); else it becomes the candidate and the watcher waits.
 7. The star of each body: `0x231F9B0(&out, body)` (id 124608; takes the guard itself). If either is 0: log, take the new body, charge nothing.
-8. **Stars differ.** If a captured route is present (TT2) and usable, hours = `kJumpHoursPerLightYear` x the sum of its legs; else x the straight distance `0x911190(old, new, 2)`. **The legs are taken between stars**, not bodies (finding 3 of the R4 review): the id at entry `+4` can be 0 or a space **cell** (READ: 0x210DA0F to 0x210DA1C test it for form type 0x49), and for a cell 0x911190 answers "not known". The star id at entry `+0` is always there; the engine compares it itself (0x210E40E). A route is usable when every entry has a star id that is not 0 and the star id of the last entry is the new star. Its legs are `0x911190(a, b, 2)` for old star (step 7) -> star of entry 1 -> ... -> star of the last entry. READ (r4 review): a star id is a valid argument, 0x231F9B0 of a star is the star itself (0x2332570 climbs from it to nothing, 0x231F860 finds it among the stars); two equal ids give 0 (0x9111C7). Each distance is tested against 1e15 before it is used; one leg not known: the straight distance.
-9. **Star the same.** If seat TT1 saw the flight's calendar call since the last body change, vanilla has charged: 0 hours. Else `d = 0x911190(old, new, 1)`; above 1e15: nothing, one log line; metres = d x 1,000,000 and hours = the light-speed rule (16.2).
+8. **Stars differ.** If the player has not started a trip since the last body change (no mark of TT2 to TT6): 0 hours (16.2). If a captured route is present (TT2) and usable, hours = `kJumpHoursPerLightYear` x the sum of its legs; else x the straight distance `0x911190(old, new, 2)`. **The legs are taken between stars**, not bodies (finding 3 of the R4 review): the id at entry `+4` can be 0 or a space **cell** (READ: 0x210DA0F to 0x210DA1C test it for form type 0x49), and for a cell 0x911190 answers "not known". The star id at entry `+0` is always there; the engine compares it itself (0x210E40E). A route is usable when every entry has a star id that is not 0 and the star id of the last entry is the new star. Its legs are `0x911190(a, b, 2)` for old star (step 7) -> star of entry 1 -> ... -> star of the last entry. READ (r4 review): a star id is a valid argument, 0x231F9B0 of a star is the star itself (0x2332570 climbs from it to nothing, 0x231F860 finds it among the stars); two equal ids give 0 (0x9111C7). Each distance is tested against 1e15 before it is used; one leg not known: the straight distance.
+9. **Star the same.** If the newest mark is a flight (TT1), vanilla has charged: 0 hours. The newest one, because a flight to a station in orbit changes no body, and the trip after it is not flown. If the player has not started a trip: 0 hours. Else `d = 0x911190(old, new, 1)`; above 1e15: nothing, one log line; metres = d x 1,000,000 and hours = the light-speed rule (16.2).
 10. If the option is on and 0 < hours <= `kMaxTravelHours` (1,000, a guard): `TimeScale = f32 [[calendar + 0x38] + 0x48]`; if it is not above 0, log and charge nothing; else **`seconds = hours x 3600 / TimeScale`** and call `0x18778E0(calendar, seconds)`. Log `LS travel from= to= kind= ly= metres= legs= hours= timescale=`.
 11. The last known body becomes `body`; the candidate, the captured route and the flag are cleared.
+
+**The autosave of an arrival.** READ: the arrival (0x1A23C99, and the jump code) writes 3 to `[manager + 0x54]` and bit 1 to the request word `[manager + 0x50]`; the save handler 0x18501B0 counts the 3 down, one a pass (0x185020F), before it saves. While bit 1 or 2 of the word is set the watcher looks every frame, and a new body with no request pending is charged on that one look if the player started a trip. INFERRED: the frame job runs in one of those passes; K12 shows it (the `LS travel` line before the save's line). A save by another way needs up to two polls (one second) after the arrival.
 
 `TimeScale` is read in the same step as the call, so the hours are exact whichever scale the arrival code has set by then.
 
 The call moves the clock, and with it everything that follows the clock: our hourly ticks (7.4), local time, shops and respawn timers that compare game hours. Like vanilla's flight it does not hand time to the player's own effect and need timers (decision Q5). The call is made from the SFSE task on the main thread, the thread of vanilla's own running-clock call (16.1); the function takes no lock (reading TR4).
 
-A move by a script or the console to another body is charged like any other arrival. A mission that moves the player between worlds therefore costs the travel time too; that is the rule ("fast travel to another world is charged"), and K12 lists what was charged in the session.
+A move by a script to another body costs nothing (16.2, pending marth) and leaves a line `kind=moved` in the log. The console's fast travel (0xC50346) counts as the player's.
 
 **The seats** (group S-travel, both observers):
 
 | Seat | RVA | In function (id) + offset | Original bytes | Callee | Thunk |
 |---|---|---|---|---|---|
 | TT1 | 0x17BD0E6 | flight end 0x17BCED0 (97619) +0x216 | `E8 F5 A7 0B 00` | calendar advance 0x18778E0 (99158) | set the atomic "vanilla charged", then the original with `rcx` and `xmm1` unchanged |
-| TT2 | 0x21125F5 | ship update 0x2112320 (119862) +0x2D5 | `E8 B6 B1 FF FF` | jump executor 0x210D7B0 (119839) | copy the plotted route, then the original with `rcx` unchanged |
+| TT2 | 0x21125F5 | ship update 0x2112320 (119862) +0x2D5 | `E8 B6 B1 FF FF` | jump executor 0x210D7B0 (119839) | copy the plotted route, then the original with `rcx` unchanged, then keep the copy and mark the jump if it was the player's ship |
+| TT3 | 0x16D4C7A | trip to a body 0x16D48B0 (94930) +0x3CA | `E8 B1 2B 39 00` | hand in the request 0x1A67830 (102937) | mark "the player started a trip", then the original |
+| TT4 | 0x16D4F5F | the same +0x6AF | `E8 CC 28 39 00` | the same | the same |
+| TT5 | 0x16BC5A6 | star map course 0x16BBDE0 (94697) +0x7C6 | `E8 C5 26 12 00` | `Land` 0x17DEC70 (97897), six arguments | the same |
+| TT6 | 0x1A28E49 | trip to a place 0x1A28CD0 (102646) +0x179 | `E8 E2 E9 03 00` | hand in the request 0x1A67830 (102937) | the same, if `u8 [request + 0x89]` is not 0 |
 
 - TT1: the rel32 (0x17BD0E7 to 0x17BD0EA) lies in one 64-byte line. 0x17BCED0 has no direct caller; it is slot 4 of the vtable at 0x4CA9EF8. The thunk forwards a float argument: it is declared `(void* calendar, float seconds)`, not with the integer-only pass-through of the seat base.
-- TT2: the rel32 (0x21125F6 to 0x21125F9) lies in one 64-byte line. 0x210D7B0 has exactly one caller and no pointer reference; it reads only `rcx` (0x210D7CC) and its result is not used (0x21125FA is a jump). The thunk reads `n = u32 [0x5F3A050]` and `p = [0x5F3A058]`; if `p` is not null and 1 <= n <= 16 it copies n entries of 8 bytes into a fixed record guarded by a sequence counter (odd while writing; the frame job re-reads until it sees the same even value before and after). It runs on the thread on which the executor itself reads the same array a few instructions later. The executor runs for any ship whose drive is ready; the global route is the player's, so a copy taken at another ship's jump is the player's still-plotted route and does no harm. A captured route is dropped at step 3 or 11, and when it is older than 10 minutes of real time.
-- If S-travel does not install: same-system arrivals are not charged at all (a flight could not be told from a fast travel, and it must never be charged twice); arrivals in another system are charged by the straight distance.
-- The census of other DLLs (10.2) is repeated for both seats in stage W8.
+- TT2: the rel32 (0x21125F6 to 0x21125F9) lies in one 64-byte line. 0x210D7B0 has exactly one caller and no pointer reference; it reads only `rcx` (0x210D7CC) and its result is not used (0x21125FA is a jump). The thunk reads `n = u32 [0x5F3A050]` and `p = [0x5F3A058]`; if `p` is not null and 1 <= n <= 16 it copies n entries of 8 bytes into a fixed record guarded by a sequence counter (odd while writing; the frame job re-reads until it sees the same even value before and after). It runs on the thread on which the executor itself reads the same array a few instructions later. The executor runs for any ship whose drive is ready; the global route is the player's. So the route is read only while the player flies a ship (bit 4 of `u32 [player + 0x37C]`, the engine's own test at 0x21159BA), and the copy is kept only when the route is gone after the original: the executor frees it for the player's ship alone (0x210DCCA). A captured route is dropped at step 3, 4 or 11.
+- TT3 to TT6: each rel32 lies in one 64-byte line. READ: 0x16D48B0 is reached only from the star map's confirmation (0x16D3C91) and the two courses from the ship (0x17BEF83, 0x210E19F), all from the maps and the cockpit. 0x1A28CD0 has six callers; its fourth argument goes to request +0x89 and is 1 from the star map, the scanner, the edge of the area and the console, 0 from Papyrus (0x200880E). Landings on the body the ship is at are not marked and need no mark.
+- If S-travel does not install, nothing is charged, with one log line and the player message. (With `EveryMove`: nothing inside a system, the straight distance between systems.) If S-save does not install, a load cannot be told from a trip: nothing is charged, one log line. The same without the galaxy's tables.
+- The census of other DLLs (10.2) is repeated for the six seats in stage W8.
 
 ### 16.4 The option
 
-`LS_TravelTime`, id 0x000914, a yes/no option in our Gameplay Options group beside the density sliders, **default on** (marth). Built like the options of stages D and R (`PLAN-DENSITY-CHANCES.md`): the record ships in W8 and keeps its kind for ever; the frame job reads it at each poll. Off: the watcher still tracks the body, charges nothing, logs nothing. Without the DLL the option does nothing.
+`LS_TravelTime`, id 0x000914, a yes/no option in our Gameplay Options group beside the density sliders, **default on** (marth). Built like the options of stages D and R (`PLAN-DENSITY-CHANCES.md`): the record ships in W8 and keeps its kind for ever; the frame job reads it at each poll. Off: the watcher still tracks the body, charges nothing, logs nothing. The text says "Fast travel between worlds and systems takes game time" and does not promise the time of a flight. Without the DLL the option does nothing.
 
 ### 16.5 Examples at the approved rate (DATA: `STDT` positions and `PNDT` mean orbits of the installed game, as 0x911190 reads them)
 
@@ -1297,7 +1309,7 @@ For scale: the measured pace is 14 game hours per hour of play, so a hub-to-hub 
 
 ### 16.6 Check K12 (game, can be a later session than W6's)
 
-Log lines only, option on, TT1 and TT2 in observe mode first. Each trip prints: the clock and `TimeScale` before and after; the value of 0x17E2710 on every poll in which it changed (with 0); every request seen in the player's slot (`target reference yes/no`, `+0x7C` as hex); whether TT1 and TT2 were hit and on which thread; the raw captured route.
+Log lines only, option on, TT1 to TT6 in observe mode first. Each trip prints: the clock and `TimeScale` before and after; the value of 0x17E2710 on every poll in which it changed (with 0); every request seen in the player's slot (`target reference yes/no`, `+0x7C` as hex); the newest mark (flight, map, jump) and its thread; the raw captured route.
 
 | Trip | Expect |
 |---|---|
@@ -1306,12 +1318,14 @@ Log lines only, option on, TT1 and TT2 in observe mode first. Each trip prints: 
 | the map -> a known landing spot on another body, same and other system (B) | `Land`; no calendar call; one body change; we add by the row of 16.2. The value 0x2334880 returned for a body never visited and for one visited |
 | cockpit -> another body, same system (C1) | TT1 hit once, vanilla adds the light rule with the live distance; we add nothing |
 | cockpit -> a plotted route over two or more systems (C3) | TT2 hit once with every leg in the copy; **one** body change, at the last body; no calendar call; we add the sum of the legs |
-| a jump cancelled while the drive charges | TT2 not hit, or hit without a body change; nothing charged; the copy is dropped |
+| a jump cancelled while the drive charges | TT2 not hit, or hit without a body change; nothing charged; the copy is dropped after 60 polls |
+| cockpit -> a station in orbit of another body, then the star map to a body of the same system | the flight: vanilla; the trip after it: we charge |
+| the arrival's autosave, loaded again | the clock holds the trip's hours |
 | land, take off, dock on the same body | nothing, from either |
 | in orbit after an arrival | 0x17E2710 gives the body, not 0 |
 | a far marker on the same body (surface map) | a target reference; does a walking route exist? (not settled by reading) |
-| load a save made on another planet | nothing |
-| a quest that moves the player to another world, if one is at hand | what it was charged |
+| load a save made on another planet, on the ground, in orbit and in a station | nothing |
+| a quest that moves the player to another world: the Crimson Fleet arrest, a way out of the Unity | nothing; a line `kind=moved` |
 
 Decides: the INFERRED points of 16.1 (the record of 0x2334880; that C2 never reaches the flight's end; that 0x17E2710 names the body in orbit), and the thread of TT2.
 

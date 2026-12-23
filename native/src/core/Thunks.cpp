@@ -213,10 +213,29 @@ namespace ls::seats
 		}
 		Word JumpThunk(Word ship)
 		{
-			if (Live<kTT2>()) {
-				travel::OnJump(GetCurrentThreadId());
+			if (!Live<kTT2>()) {
+				return PassThunk<kTT2>(ship);
 			}
-			return PassThunk<kTT2>(ship);
+			const travel::Plotted before = travel::BeforeJump();
+			const Word            result = PassThunk<kTT2>(ship);
+			travel::AfterJump(before, GetCurrentThreadId());
+			return result;
+		}
+		// The star map sends the player off (TT3 to TT6). Integer and pointer arguments only, the fifth and sixth on the stack.
+		Word PlaceThunk(Word slot, Word request)  // TT6
+		{
+			if (Live<kTT6>() && *reinterpret_cast<const std::uint8_t*>(request + game::kRequest_ByPlayer) != 0) {
+				travel::OnMapTrip(GetCurrentThreadId());
+			}
+			return PassThunk<kTT6>(slot, request);
+		}
+		template <SeatIndex Seat, class... Rest>
+		Word MapThunk(Word first, Rest... rest)
+		{
+			if (Live<Seat>()) {
+				travel::OnMapTrip(GetCurrentThreadId());
+			}
+			return PassThunk<Seat>(first, rest...);
 		}
 	}
 
@@ -239,6 +258,10 @@ namespace ls::seats
 		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, 'L'>);
 		case kTT1: return reinterpret_cast<void*>(&FlightThunk);  // rcx, xmm1
 		case kTT2: return reinterpret_cast<void*>(&JumpThunk);    // rcx the ship's part
+		case kTT3: return reinterpret_cast<void*>(&MapThunk<kTT3, Word>);  // rcx the player's slot, rdx the request -> rax
+		case kTT4: return reinterpret_cast<void*>(&MapThunk<kTT4, Word>);
+		case kTT5: return reinterpret_cast<void*>(&MapThunk<kTT5, Word, Word, Word, Word, Word>);  // rcx out, edx, r8, r9d, u8, i32 -> rax
+		case kTT6: return reinterpret_cast<void*>(&PlaceThunk);  // rcx the player's slot, rdx the request
 		default: return nullptr;
 		}
 	}

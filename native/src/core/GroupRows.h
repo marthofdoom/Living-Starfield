@@ -125,14 +125,15 @@ namespace ls
 	extern const Range             kSpineRanges[kSpineRangeCount];
 	extern const RowSet            kSpineSet;
 
-	// Group S-travel (TravelRows.cpp): what the thunks of TT1 and TT2 read, and why they may.
+	// Group S-travel (TravelRows.cpp): what the thunks of TT2 and TT6 read, and why they may; what TT1's rests on.
 	enum RouteRow : std::uint32_t
 	{
 		kData_RouteCount = 0,
 		kData_RouteEntries,
+		kData_RoutePlayer,
 		kRouteRowCount
 	};
-	inline constexpr std::uint32_t kRouteRangeCount = 4;
+	inline constexpr std::uint32_t kRouteRangeCount = 8;
 	extern const Seat              kRouteRows[kRouteRowCount];
 	extern const Range             kRouteRanges[kRouteRangeCount];
 	extern const RowSet            kRouteSet;
@@ -148,7 +149,7 @@ namespace ls
 		kData_SpaceTimeScale,   // f32, the value of fCalendarTimeScaleSpace
 		kTravelRowCount
 	};
-	inline constexpr std::uint32_t kTravelRangeCount = 12;
+	inline constexpr std::uint32_t kTravelRangeCount = 14;
 	extern const Seat              kTravelRows[kTravelRowCount];
 	extern const Range             kTravelRanges[kTravelRangeCount];
 	extern const RowSet            kTravelSet;

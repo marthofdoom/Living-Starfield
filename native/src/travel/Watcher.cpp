@@ -3,47 +3,38 @@
 #include "Log.h"
 
 #include <cstdio>
-#include <cstring>
 
 namespace ls::travel
 {
-	namespace
-	{
-		constexpr std::uint64_t kRouteMs = 10 * 60 * 1000;
-	}
-
 	// ---------------------------------------------------------------- the seats' side
 
 	void Seen::Reset()
 	{
-		flights_ = flightThread_ = jumpThread_ = 0;
+		newest_ = thread_ = 0;
 		stamp_ = count_ = 0;
 	}
 
-	void Seen::Flight(std::uint32_t thread)
+	void Seen::Mark(Kind kind, std::uint32_t thread)
 	{
-		flightThread_.store(thread, std::memory_order_relaxed);
-		flights_.fetch_add(1, std::memory_order_acq_rel);
+		thread_.store(thread, std::memory_order_relaxed);
+		std::uint32_t mark = newest_.load(std::memory_order_relaxed);
+		while (!newest_.compare_exchange_weak(mark, (mark | 3) + 1 + kind, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+		}
 	}
 
-	void Seen::Jump(std::uint32_t count, const void* entries, std::uint32_t thread)
+	void Seen::Jump(const Route& route, std::uint32_t thread)
 	{
-		if (!entries || count == 0 || count > kMostLegs) {
-			return;
-		}
 		std::uint32_t stamp = stamp_.load(std::memory_order_relaxed);
-		if ((stamp & 1) != 0 || !stamp_.compare_exchange_strong(stamp, stamp + 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
-			return;  // another thread copies the same route now
+		if (route.count != 0 && route.count <= kMostLegs && (stamp & 1) == 0 &&
+			stamp_.compare_exchange_strong(stamp, stamp + 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+			std::atomic_thread_fence(std::memory_order_release);
+			for (std::uint32_t i = 0; i < route.count; ++i) {
+				entries_[i].store(route.entries[i].star | std::uint64_t{ route.entries[i].body } << 32, std::memory_order_relaxed);
+			}
+			count_.store(route.count, std::memory_order_relaxed);
+			stamp_.store(stamp + 2, std::memory_order_release);
 		}
-		std::atomic_thread_fence(std::memory_order_release);
-		for (std::uint32_t i = 0; i < count; ++i) {
-			std::uint64_t entry;
-			std::memcpy(&entry, static_cast<const std::uint8_t*>(entries) + i * sizeof(entry), sizeof(entry));
-			entries_[i].store(entry, std::memory_order_relaxed);
-		}
-		count_.store(count, std::memory_order_relaxed);
-		jumpThread_.store(thread, std::memory_order_relaxed);
-		stamp_.store(stamp + 2, std::memory_order_release);
+		Mark(kJump, thread);
 	}
 
 	bool Seen::Last(Route& route, std::uint32_t& stamp) const
@@ -69,36 +60,50 @@ namespace ls::travel
 
 	// ---------------------------------------------------------------- the frame job's side
 
-	void Watcher::Start(const Engine* engine, const Seen* seen, bool seats)
+	void Watcher::Start(const Engine* engine, const Seen* seen, bool seats, Charged charged)
 	{
 		*this = Watcher{};
 		if (engine) {
 			engine_ = *engine;
 			seen_ = seen;
 			seats_ = seats;
+			charged_ = charged;
 			works_ = true;
 		}
 	}
 
-	// The last known body is `body`; the candidate, the route and the "vanilla charged" flag are cleared.
-	void Watcher::Take(std::uint32_t body, const World& world)
+	void Watcher::Forget()
+	{
+		started_ = flown_ = haveRoute_ = false;
+		idle_ = 0;
+	}
+
+	// The last known body is `body`; the candidate and everything seen of a trip are cleared.
+	void Watcher::Take(std::uint32_t body)
 	{
 		have_ = true;
 		body_ = body;
-		world_ = world;
 		candidate_ = 0;
-		haveRoute_ = false;
-		flights_ = flightsNow_;
+		Forget();
 	}
 
-	void Watcher::WatchRoute(std::uint64_t ms, bool log)
+	// What the seats have seen since the last poll. The newest mark counts: a flight that led to no other body (to a station in
+	// orbit) does not make the next trip a flown one.
+	void Watcher::Notice(bool log)
 	{
+		const std::uint32_t mark = seen_->Newest();
+		if (mark == mark_) {
+			return;
+		}
+		mark_ = mark;
+		idle_ = 0;
+		flown_ = Seen::KindOf(mark) == Seen::kFlight;
+		started_ |= !flown_;
 		Route         route;
 		std::uint32_t stamp = 0;
 		if (seen_->Last(route, stamp) && stamp != stamp_) {
 			stamp_ = stamp;
 			route_ = route;
-			routeMs_ = ms;
 			haveRoute_ = true;
 			if (log) {
 				char text[kMostLegs * 18 + 1] = "";
@@ -106,50 +111,73 @@ namespace ls::travel
 				for (std::uint32_t i = 0; i < route.count; ++i) {
 					at += std::snprintf(text + at, sizeof(text) - static_cast<std::size_t>(at), " %08X/%08X", route.entries[i].star, route.entries[i].body);
 				}
-				log::Line("LS travel route tid=%u n=%u star/body%s", seen_->JumpThread(), route.count, text);
+				log::Line("LS travel route tid=%u n=%u star/body%s", seen_->Thread(), route.count, text);
 			}
-		} else if (haveRoute_ && ms - routeMs_ > kRouteMs) {
-			haveRoute_ = false;
 		}
 	}
 
 	void Watcher::Frame(const Now& now)
 	{
-		if (!Due(now.ms)) {
+		if (!Due(now.ms, now.saving)) {
 			return;
 		}
-		polled_ = true;
-		polledMs_ = now.ms;
+		const bool scheduled = Scheduled(now.ms);
+		if (scheduled) {
+			polled_ = true;
+			polledMs_ = now.ms;
+		}
 		void* const player = *engine_.player;
 		void* const calendar = *engine_.calendar;
-		if (!now.tables || !player || !calendar || !*engine_.galaxy) {
+		if (!player || !calendar || !*engine_.galaxy) {
 			candidate_ = 0;
+			return;
+		}
+		if (!now.tables) {
+			candidate_ = 0;
+			noTables_ += scheduled && noTables_ <= kTablePolls;
+			if (noTables_ == kTablePolls) {
+				++noTables_;
+				log::Line("LS !!!! no travel time: the tables of the galaxy are empty");
+			}
 			return;
 		}
 		std::uint32_t body = 0;
 		engine_.body(&body);
-		flightsNow_ = seen_->Flights();  // after the body: a flight is counted before it arrives
-		WatchRoute(now.ms, now.on);
-		if (body == 0) {
+		Notice(now.on);  // after the body: a flight is marked before it arrives
+		if (now.world != world_) {
+			world_ = now.world;
+			have_ = false;
+			candidate_ = 0;
+		}
+		if (!have_) {
+			Forget();
+		}
+		// An arrival asks for the autosave after the player has been moved, and the save waits a few frames: the trip is charged
+		// before it, without a second poll.
+		const bool before = now.saving && started_;
+		if (!scheduled && !before) {
+			return;
+		}
+		if (body == 0 || game::At<std::uint8_t>(player, game::kPlayer_TravelPending) != 0) {
 			candidate_ = 0;
 			return;
 		}
-		if (!have_ || now.world != world_) {
-			Take(body, now.world);
-			return;
-		}
-		if (body == body_ || game::At<std::uint8_t>(player, game::kPlayer_TravelPending) != 0) {
+		if (have_ && body == body_) {
 			candidate_ = 0;
+			idle_ += scheduled;
+			if (idle_ >= kIdlePolls) {
+				Forget();
+			}
 			return;
 		}
-		if (body != candidate_) {
+		if (body != candidate_ && !before) {
 			candidate_ = body;
 			return;
 		}
-		if (now.on) {
+		if (have_ && now.on) {
 			Arrive(body, calendar);
 		}
-		Take(body, now.world);
+		Take(body);
 	}
 
 	Trip Watcher::Cost(std::uint32_t from, std::uint32_t to) const
@@ -163,6 +191,15 @@ namespace ls::travel
 			return trip;
 		}
 		trip.legs = 1;
+		if (oldStar == newStar && flown_) {
+			trip.kind = "flown";  // the engine has charged it
+			return trip;
+		}
+		if (!started_ && charged_ == Charged::StarMapOnly) {
+			trip.kind = "moved";
+			trip.why = seats_ ? "the player has not started it" : "without the seats it is not known who started it";
+			return trip;
+		}
 		if (oldStar != newStar) {
 			if (haveRoute_ && Usable(route_, newStar) && SumOfLegs(route_, oldStar, engine_.distance, trip.lightYears)) {
 				trip.kind = "route";
@@ -177,10 +214,6 @@ namespace ls::travel
 				trip.lightYears = raw;
 			}
 			trip.hours = JumpHours(trip.lightYears);
-			return trip;
-		}
-		if (flightsNow_ != flights_) {
-			trip.kind = "flown";  // the engine has charged it
 			return trip;
 		}
 		trip.kind = "system";

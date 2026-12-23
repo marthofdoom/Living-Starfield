@@ -16,21 +16,28 @@ namespace ls::travel
 	public:
 		void Reset();
 
-		// TT1: the engine has charged a flight inside a system.
-		void          Flight(std::uint32_t thread);
-		std::uint32_t Flights() const { return flights_.load(std::memory_order_acquire); }
+		enum Kind : std::uint32_t
+		{
+			kNone = 0,
+			kFlight,  // TT1: the engine has charged a flight inside a system
+			kMap,     // TT3 to TT6: the star map has asked for a trip that is not flown
+			kJump,    // TT2: the player's ship jumps
+		};
+		void Mark(Kind kind, std::uint32_t thread);
+		// The newest mark: its kind in the low two bits, above them how many there were. One number, so their order is never lost.
+		std::uint32_t Newest() const { return newest_.load(std::memory_order_acquire); }
+		static Kind   KindOf(std::uint32_t mark) { return static_cast<Kind>(mark & 3); }
 
-		// TT2: a ship jumps; the route is the player's. No lock and no wait: when two threads come at once, one copy is made.
-		void Jump(std::uint32_t count, const void* entries, std::uint32_t thread);
-		// The last route copied and its stamp (0 = none yet). False: one is being written, ask again at the next poll.
+		// The player's jump: the route, if one was copied, then the mark. No lock and no wait: when two threads come at once, one
+		// route is kept.
+		void Jump(const Route& route, std::uint32_t thread);
+		// The last route kept and its stamp (0 = none yet). False: one is being written, ask again at the next poll.
 		bool Last(Route& route, std::uint32_t& stamp) const;
 
-		std::uint32_t FlightThread() const { return flightThread_.load(std::memory_order_relaxed); }
-		std::uint32_t JumpThread() const { return jumpThread_.load(std::memory_order_relaxed); }
+		std::uint32_t Thread() const { return thread_.load(std::memory_order_relaxed); }  // of the newest mark
 
 	private:
-		std::atomic<std::uint32_t> flights_{ 0 };
-		std::atomic<std::uint32_t> flightThread_{ 0 }, jumpThread_{ 0 };
+		std::atomic<std::uint32_t> newest_{ 0 }, thread_{ 0 };
 		std::atomic<std::uint32_t> stamp_{ 0 };  // odd while a route is written
 		std::atomic<std::uint32_t> count_{ 0 };
 		std::atomic<std::uint64_t> entries_[kMostLegs]{};
@@ -62,6 +69,7 @@ namespace ls::travel
 		std::uint64_t ms = 0;
 		bool          on = false;      // the option
 		bool          tables = false;  // the galaxy's tables are there (7.2)
+		bool          saving = false;  // the game is about to save: an autosave waits a few frames after the arrival (16.3)
 	};
 
 	struct Trip
@@ -77,36 +85,48 @@ namespace ls::travel
 	public:
 		// `engine` null: no travel time in this session. `seats`: the group S-travel is installed; without it a flight cannot be
 		// told from a fast travel, and nothing inside a system is charged.
-		void Start(const Engine* engine, const Seen* seen, bool seats);
-		void OnReset() { have_ = false; }  // a game reset has ended
-		bool Due(std::uint64_t ms) const { return works_ && (!polled_ || ms - polledMs_ >= kPollMs); }  // twice a second
+		void Start(const Engine* engine, const Seen* seen, bool seats, Charged charged = kCharged);
+		void OnReset() { have_ = false, candidate_ = 0; }  // a game reset has ended
+		// Twice a second; every frame while a save is about to be made.
+		bool Due(std::uint64_t ms, bool saving) const { return works_ && (saving || Scheduled(ms)); }
 		// The frame job, no load open, no lock of ours held, after the clock step.
 		void Frame(const Now& now);
 
 		static constexpr std::uint64_t kPollMs = 500;
+		// Polls at the old body, no request waiting, after which a trip that was seen to start leads nowhere. Polls, not
+		// milliseconds: a loading screen does not use them up.
+		static constexpr std::uint32_t kIdlePolls = 60;
+		static constexpr std::uint32_t kTablePolls = 20;  // without the galaxy's tables, then one line
 
 	private:
-		void Take(std::uint32_t body, const World& world);
-		void WatchRoute(std::uint64_t ms, bool log);
+		bool Scheduled(std::uint64_t ms) const { return !polled_ || ms - polledMs_ >= kPollMs; }
+		void Take(std::uint32_t body);
+		void Forget();
+		void Notice(bool log);
 		Trip Cost(std::uint32_t from, std::uint32_t to) const;
 		void Arrive(std::uint32_t body, void* calendar);
 
 		Engine        engine_;
 		const Seen*   seen_ = nullptr;
 		bool          works_ = false, seats_ = false;
+		Charged       charged_ = kCharged;
 		bool          polled_ = false;
 		std::uint64_t polledMs_ = 0;
 
 		bool          have_ = false;  // there is a last known body
 		std::uint32_t body_ = 0;
-		World         world_;         // of body_
-		std::uint32_t candidate_ = 0;  // another body, seen at the poll before; 0 = none
+		World         world_;         // of the last poll
+		std::uint32_t candidate_ = 0;  // another body (or the first one), seen at the poll before; 0 = none
 
-		std::uint32_t flights_ = 0;      // Seen::Flights at the last body change
-		std::uint32_t flightsNow_ = 0;   // at this poll
-		Route         route_;            // since the last body change
+		// Since the last body change, and until kIdlePolls have gone by at the old body.
+		bool          started_ = false;  // the player has started a trip that the engine does not charge
+		bool          flown_ = false;    // the newest mark is a flight: the engine has charged it
+		std::uint32_t idle_ = 0;
+		Route         route_;
 		bool          haveRoute_ = false;
-		std::uint32_t stamp_ = 0;        // the last route looked at, used or not
-		std::uint64_t routeMs_ = 0;      // when it was first seen here
+		std::uint32_t mark_ = 0;   // the last mark looked at
+		std::uint32_t stamp_ = 0;  // the last route looked at, used or not
+
+		std::uint32_t noTables_ = 0;  // polls in a row
 	};
 }

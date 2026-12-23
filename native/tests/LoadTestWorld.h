@@ -172,7 +172,17 @@ namespace
 			                           Put<float>(g_daysPassed, 0x48, Get<float>(g_daysPassed, 0x48) + hours / 24);
 		                           }),
 			{}, 0 });
-		g_lateRedirects.push_back({ kGravJump, {}, reinterpret_cast<const void*>(&FakeOne<kGravJump>), {}, 0 });
+		g_lateRedirects.push_back({ kRequest, {}, reinterpret_cast<const void*>(&FakeMap<std::uintptr_t, std::uintptr_t>), {}, 0 });
+		// The jump frees the route when it is the player's ship (0x1234), after the thunk has seen it.
+		g_lateRedirects.push_back({ kGravJump, {}, reinterpret_cast<const void*>(+[](std::uintptr_t ship) {
+			                           if (ship == 0x1234) {
+				                           std::memset(Get<void*>(Image(), kRouteEntries), 0, 16);
+				                           Put<std::uint32_t>(Image(), kRouteCount, 0);
+				                           Put<void*>(Image(), kRouteEntries, nullptr);
+			                           }
+			                           return FakeOne<kGravJump>(ship);
+		                           }),
+			{}, 0 });
 		Put<void*>(Image(), kPlayer, g_player);
 		Put<float>(Image(), kFlightSpeed, 3e8f);
 		Put<float>(Image(), kSpaceScale, 5);
@@ -192,13 +202,36 @@ namespace
 		}
 		return hours;
 	}
+	// The star map sends the player off: seat TT3, on another thread.
+	void Course()
+	{
+		std::thread([] {
+			const std::uintptr_t a[2] = { 1, 2 };
+			MapCall(kRelease[15].at, a, std::make_index_sequence<2>{});
+		}).join();
+	}
+	// A trip to a place: seat TT6. The request says whether the player asked for it.
+	void Place(bool player)
+	{
+		std::thread([player] {
+			std::uint8_t request[0x98] = {};
+			request[0x89] = player;
+			const std::uintptr_t a[2] = { 1, reinterpret_cast<std::uintptr_t>(request) };
+			MapCall(kRelease[18].at, a, std::make_index_sequence<2>{});
+		}).join();
+	}
+	double Trip(std::uint32_t body)
+	{
+		Course();
+		return Travel(body);
+	}
 	bool Is(double a, double b) { return std::fabs(a - b) < 1e-4 * (std::max)(1.0, b); }
 
 	void ScenarioTrips()
 	{
 		Check(StartTravel() && Travel(kEarthForm) == 0 && g_bodyAsked > 0, "travel: installed; the first body costs nothing");
 		const std::uint32_t begun = TickOf(Save());
-		const bool          jumped = Is(Travel(kSecondBody), 4.4);
+		const bool          jumped = Is(Trip(kSecondBody), 4.4);
 		const float         days = Get<float>(g_daysPassed, 0x48);
 		const Kept          there = Save();
 		Check(jumped && g_advanced.size() == 1 && Is(g_advanced[0].seconds, 4.4 * 720) && std::fabs(days - (100 + 4.4f / 24)) < 1e-4f && TickOf(there) == begun + 4 &&
@@ -206,23 +239,28 @@ namespace
 			"travel: another system: one call, 3,168 real seconds at TimeScale 5; the world's ticks follow the clock");
 		// A jump over two legs, through TT2 on another thread; the engine frees its route afterwards.
 		static std::uint32_t route[4] = { 13, 0, 11, kEarthForm };
+		Put<std::uint32_t>(g_player, 0x37C, 0x10);  // the player flies a ship
 		Put<std::uint32_t>(Image(), kRouteCount, 2);
 		Put<void*>(Image(), kRouteEntries, route);
-		std::thread([] { reinterpret_cast<OneFn>(Through(kRelease[14].at))(0x1234); }).join();
-		Put<std::uint32_t>(Image(), kRouteCount, 0);
-		Put<void*>(Image(), kRouteEntries, nullptr);
-		std::memset(route, 0, sizeof(route));
+		const auto jump = [](std::uintptr_t ship) { std::thread([ship] { reinterpret_cast<OneFn>(Through(kRelease[14].at))(ship); }).join(); };
+		jump(0x5678);  // another ship: the route stays, and a quest moves the player
+		const bool other = Travel(kEarthForm) == 0 && Travel(kSecondBody) == 0 && Logged("kind=moved ly=0.000 metres=0 legs=1 hours=0.0000 timescale=5 not charged: the player has not started it") &&
+		                   !Logged("LS travel route");
+		Check(other && g_calls.size() == 1, "travel: another ship's jump and a quest's move cost nothing");
+		g_calls.clear();
+		jump(0x1234);
 		const bool legs = g_calls.size() == 1 && g_calls[0] == Call{ kGravJump, 0x1234, 0, 0, 0 } && Is(Travel(kEarthForm), 8.8);
 		Check(legs && Logged("kind=route ly=8.800 metres=0 legs=2 hours=8.8000"), "travel: a grav jump with a stop on the way costs its two legs");
 		// Inside a system: not flown, then flown (TT1).
 		g_secondStar = 11;
 		g_farOrbit = 78341;
-		Check(Is(Travel(kSecondBody) * 60, 21.7614) && Logged("kind=system ly=0.000 metres=78341000000 legs=1 hours=0.3627"), "travel: the same system, not flown: 22 game minutes");
+		Check(Is(Trip(kSecondBody) * 60, 21.7614) && Logged("kind=system ly=0.000 metres=78341000000 legs=1 hours=0.3627"), "travel: the same system, not flown: 22 game minutes");
 		const std::size_t calls = g_advanced.size();
 		std::thread([] { reinterpret_cast<AdvanceFn>(Through(kRelease[13].at))(reinterpret_cast<std::uintptr_t>(g_calendar), 600); }).join();
 		const bool flown = g_advanced.size() == calls + 1 && g_advanced.back().seconds == 600 && Travel(kEarthForm) == 0 && g_advanced.size() == calls + 1;
 		Check(flown && Logged("kind=flown"), "travel: flown: the engine's own time alone, once");
 		// A request that waits; a load; the option.
+		Course();
 		SetTravel(true);
 		const bool waits = Travel(kSecondBody) == 0;
 		SetTravel(false);
@@ -230,17 +268,35 @@ namespace
 		g_whereabouts = kEarthForm;
 		Load(there);
 		Check(Travel(kEarthForm) == 0, "travel: a load on another body costs nothing");
+		Travel(kEarthForm);
+		Place(false);
+		const double script = Travel(kSecondBody);
+		Travel(kEarthForm);
+		Place(true);
+		Check(script == 0 && Is(Travel(kSecondBody) * 60, 21.7614), "travel: a trip to a place is charged when the player asked for it, not when a script did");
+		// The autosave of an arrival: bit 1 of the save manager's request word, some frames ahead of the save.
+		Travel(kEarthForm);
+		Course();
+		const std::size_t done = g_advanced.size();
+		g_whereabouts = kSecondBody;
+		Put<std::uint32_t>(g_manager, 0x50, 1);
+		Frames(1);
+		const bool ahead = g_advanced.size() == done + 1;
+		Frames(100);
+		Put<std::uint32_t>(g_manager, 0x50, 0);
+		Check(ahead && Travel(kSecondBody) == 0 && g_advanced.size() == done + 1, "travel: an autosave waits: the trip is charged in the next frame, before the save, once");
+		Travel(kEarthForm);
 		const std::size_t lines = Count("LS travel from=");
 		Put<std::uint8_t>(g_yesNo, 0x68, 0);
 		const float before = Get<float>(g_daysPassed, 0x48);
-		double      off = Travel(kSecondBody);
-		off += Travel(kEarthForm);
+		double      off = Trip(kSecondBody);
+		off += Trip(kEarthForm);
 		g_secondStar = 12;
-		off += Travel(kSecondBody);
-		off += Travel(kEarthForm);
+		off += Trip(kSecondBody);
+		off += Trip(kEarthForm);
 		Check(off == 0 && Get<float>(g_daysPassed, 0x48) == before && Count("LS travel from=") == lines, "travel: the option off: four trips, the calendar is not called, no line");
 		Put<std::uint8_t>(g_yesNo, 0x68, 1);
-		Check(Travel(kEarthForm) == 0 && Is(Travel(kSecondBody), 4.4), "travel: on again: nothing is caught up, the next trip is charged");
+		Check(Travel(kEarthForm) == 0 && Is(Trip(kSecondBody), 4.4), "travel: on again: nothing is caught up, the next trip is charged");
 		// The player and the galaxy are gone, as in a reset.
 		const int asked = g_bodyAsked;
 		Put<void*>(Image(), kGalaxy, nullptr);
@@ -261,17 +317,14 @@ namespace
 			"notrips: a changed function: the engine is not asked, no trip is charged; saves and the world go on");
 	}
 
-	// The seats of S-travel cannot be installed: a flight cannot be told from a fast travel.
+	// The seats of S-travel cannot be installed: nobody knows who started a trip.
 	void ScenarioNoTripSeats()
 	{
 		Image()[kRelease[13].at + 2] ^= 1;
 		const bool started = StartTravel();
 		Travel(kEarthForm);
-		const bool straight = Is(Travel(kSecondBody), 4.4) && Is(Travel(kEarthForm), 4.4);
-		g_secondStar = 11;
-		g_farOrbit = 78341;
-		Check(started && straight && Travel(kSecondBody) == 0 && Logged("LS !!!! seat group S-travel: not installed: ") && g_messages.size() == 1 &&
-		          g_messages[0].find("some trips take no game time") != std::string::npos,
-			"notripseats: between systems the straight distance, nothing inside one, one message");
+		Check(started && Travel(kSecondBody) == 0 && Logged("LS !!!! no travel time in this session: the seat group S-travel is not installed") && Logged("not charged: without the seats") && Logged("LS !!!! seat group S-travel: not installed: ") && g_messages.size() == 1 &&
+		          g_messages[0].find("trips may take no game time") != std::string::npos,
+			"notripseats: no trip is charged, one line and one message");
 	}
 }

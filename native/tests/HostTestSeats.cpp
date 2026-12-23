@@ -225,7 +225,7 @@ void TestSeatGroups()
 		notice::Frame(0);
 		Check(n == kSeatCount && std::all_of(std::begin(g_live), std::end(g_live), [](bool b) { return b; }) && game.SeatsAre(false, kGroup_Save) && g_messages.empty() &&
 		          GroupWording(),
-			"groups: all 15 seats installed, every group live, no message");
+			"groups: all 19 seats installed, every group live, no message");
 	}
 	// One bad byte at each seat and each group row: that group (and what needs it) is out, nothing of it is written, one
 	// message, and no line reads REFUSED.

@@ -88,9 +88,7 @@ def steps(opt):
     assert lo % st == 0 and (hi - lo) % st == 0 and (opt['default'] - lo) % st == 0, opt['edid']
     return list(range(lo, hi + 1, st))
 
-TRAVEL = ('Travel to another world takes game time. Between star systems: one hour for each light-year of the route. Inside a '
-          'system: the time the same flight takes when you fly it yourself. Landing, takeoff and docking take none. Off: only the '
-          'trips the game itself counts take time.\r\n\r\n'
+TRAVEL = ('Fast travel between worlds and systems takes game time.\r\n\r\n'
           'Needs the Living Starfield SFSE plugin (LivingStarfield.dll); without it this setting does nothing.')
 
 def option_record(opt):

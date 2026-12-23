@@ -83,7 +83,7 @@ namespace
 		World         world{ 1, 1 };
 		bool          on = true, tables = true;
 
-		explicit Run(bool seats = true)
+		explicit Run(bool seats = true, Charged charged = kCharged)
 		{
 			g_game = &g;
 			g_log.clear();
@@ -106,24 +106,43 @@ namespace
 			e.galaxy = &g.pGalaxy;
 			e.metresPerSecond = &g.speed;
 			e.spaceScale = &g.spaceScale;
-			watcher.Start(&e, &seen, seats);
+			watcher.Start(&e, &seen, seats, charged);
 		}
 		void Polls(int n = 1)
 		{
 			for (int i = 0; i < n; ++i) {
 				ms += Watcher::kPollMs;
-				watcher.Frame({ world, ms, on, tables });
+				watcher.Frame({ world, ms, on, tables, false });
 			}
 		}
-		// At a body, long enough for the watcher; the hours that cost.
+		// A trip started from the star map.
 		double To(std::uint32_t body)
+		{
+			seen.Mark(Seen::kMap, 4);
+			return Moved(body);
+		}
+		// At a body, long enough for the watcher; the hours that cost.
+		double Moved(std::uint32_t body)
 		{
 			const double before = g.hour;
 			g.body = body;
 			Polls(3);
 			return g.hour - before;
 		}
-		void Plot(const std::vector<Entry>& entries) { seen.Jump(static_cast<std::uint32_t>(entries.size()), entries.data(), 5); }
+		// The player's ship jumps along a route.
+		void Plot(const std::vector<Entry>& entries)
+		{
+			Route route;
+			route.count = static_cast<std::uint32_t>(entries.size());
+			std::copy(entries.begin(), entries.end(), route.entries);
+			seen.Jump(route, 5);
+		}
+		// One frame of the game with an autosave asked for.
+		void Autosave()
+		{
+			ms += 16;
+			watcher.Frame({ world, ms, on, tables, true });
+		}
 	};
 	bool Near(double a, double b, double by = 1e-3) { return std::fabs(a - b) <= by * std::max(1.0, std::fabs(b)); }
 }
@@ -177,20 +196,25 @@ static void TestSeen()
 	Seen          seen;
 	Route         route;
 	std::uint32_t stamp = 9;
-	const Entry   three[3] = { { kCentauri, 0 }, { kNarion, 0x49 }, { kVolii, kNeon } };
-	const bool    empty = seen.Last(route, stamp) && stamp == 0 && route.count == 0;
-	seen.Jump(3, three, 7);
-	const bool first = seen.Last(route, stamp) && stamp == 2 && route.count == 3 && route.entries[1].star == kNarion && route.entries[1].body == 0x49 && route.entries[2].body == kNeon &&
-	                   seen.JumpThread() == 7;
-	seen.Jump(0, three, 8);
-	seen.Jump(17, three, 8);
-	seen.Jump(2, nullptr, 8);
-	const bool kept = seen.Last(route, stamp) && stamp == 2 && route.count == 3;
-	Entry      sixteen[16];
-	std::fill(std::begin(sixteen), std::end(sixteen), Entry{ kSol, kEarth });
-	seen.Jump(16, sixteen, 8);
-	Check(empty && first && kept && seen.Last(route, stamp) && stamp == 4 && route.count == 16 && route.entries[15].body == kEarth && seen.Flights() == 0,
-		"travel: a route of 1 to 16 entries is copied with its stamp; none, too many and a null array leave the last one");
+	const auto    of = [](std::uint32_t count, Entry entry) {
+        Route r;
+        r.count = count;
+        std::fill(std::begin(r.entries), std::end(r.entries), entry);
+        return r;
+	};
+	const bool empty = seen.Last(route, stamp) && stamp == 0 && route.count == 0 && seen.Newest() == 0;
+	seen.Jump(of(3, { kVolii, kNeon }), 7);
+	const bool first = seen.Last(route, stamp) && stamp == 2 && route.count == 3 && route.entries[2].star == kVolii && route.entries[2].body == kNeon && seen.Thread() == 7;
+	seen.Jump(of(0, {}), 8);
+	seen.Jump(of(17, { kSol, kEarth }), 8);
+	const bool kept = seen.Last(route, stamp) && stamp == 2 && route.count == 3 && seen.Newest() == (3u << 2 | Seen::kJump);
+	seen.Jump(of(16, { kSol, kEarth }), 8);
+	Check(empty && first && kept && seen.Last(route, stamp) && stamp == 4 && route.count == 16 && route.entries[15].body == kEarth,
+		"travel: a route of 1 to 16 entries is kept with its stamp; a jump without one leaves the last route, and counts");
+	seen.Mark(Seen::kFlight, 9);
+	const std::uint32_t flight = seen.Newest();
+	seen.Mark(Seen::kMap, 10);
+	Check(Seen::KindOf(flight) == Seen::kFlight && flight >> 2 == 5 && seen.Newest() == (6u << 2 | Seen::kMap) && seen.Thread() == 10, "travel: the marks are counted and the newest names its kind");
 }
 
 // ---------------------------------------------------------------- the watcher
@@ -201,6 +225,7 @@ static void TestTrips()
 	r.g.body = kEarth;
 	r.Polls(5);
 	Check(r.g.calls.empty() && g_log.empty(), "travel: the first body is taken, nothing is charged");
+	r.seen.Mark(Seen::kMap, 4);
 	r.g.body = kMars;
 	r.Polls(1);
 	const bool waits = r.g.calls.empty();
@@ -227,7 +252,7 @@ static void TestRoutes()
 		Run r;
 		r.To(kEarth);
 		r.Plot({ { kCentauri, 0 }, { kNarion, 0x49 }, { kVolii, kNeon } });  // a body of 0 and a cell on the way
-		Check(Near(r.To(kNeon), 4 + 16 + 10) && Logged("kind=route ly=30.000 metres=0 legs=3 hours=30.0000") && Logged("LS travel route tid=5 n=3 star/body 00000302/00000000 00000303/00000049"),
+		Check(Near(r.Moved(kNeon), 4 + 16 + 10) && Logged("kind=route ly=30.000 metres=0 legs=3 hours=30.0000") && Logged("LS travel route tid=5 n=3 star/body 00000302/00000000 00000303/00000049"),
 			"travel: a jump over three legs costs their sum, 30 hours, not the straight 10; bodies of 0 and cells do not matter");
 		Check(Near(r.To(kEarth), 10), "travel: the route is used once: back, straight, 10 hours");
 	}
@@ -235,19 +260,18 @@ static void TestRoutes()
 		Run r;
 		r.To(kEarth);
 		r.Plot({ { kCentauri, kJemison }, { kNarion, 1 } });
-		Check(Near(r.To(kNeon), 10) && Logged("kind=straight"), "travel: a route that ends in another system than the player: the straight distance");
+		Check(Near(r.Moved(kNeon), 10) && Logged("kind=straight"), "travel: a route that ends in another system than the player: the straight distance");
 		r.Plot({ { 0, 0 }, { kSol, kEarth } });
-		Check(Near(r.To(kEarth), 10), "travel: a route with an entry without a star: the straight distance");
+		Check(Near(r.Moved(kEarth), 10), "travel: a route with an entry without a star: the straight distance");
 		r.Plot({ { kNowhere, 0 }, { kVolii, kNeon } });
-		Check(Near(r.To(kNeon), 10), "travel: a route with a leg of unknown length: the straight distance");
+		Check(Near(r.Moved(kNeon), 10), "travel: a route with a leg of unknown length: the straight distance");
 		r.Plot({ { kNarion, 0 }, { kSol, kEarth } });
-		r.Polls(1);  // seen now
-		r.ms += 10 * 60 * 1000 + 1;
-		Check(Near(r.To(kEarth), 10), "travel: a route older than ten minutes is dropped");
+		r.Polls(60);  // the jump led nowhere
+		Check(Near(r.To(kEarth), 10), "travel: a route that led nowhere for 60 polls is dropped");
 		r.Plot({ { kNarion, 0 }, { kVolii, kNeon } });
 		r.Polls(1);
 		++r.world.loads;
-		r.Polls(1);
+		r.Polls(2);
 		Check(Near(r.To(kNeon), 10), "travel: a route from before a load is dropped");
 	}
 }
@@ -281,7 +305,8 @@ static void TestWaits()
 	const bool first = r.g.calls.size() == 1;
 	r.Polls(1);
 	Check(first && r.g.calls.size() == 2, "travel: once it is gone, two polls later");
-	// A body seen for one poll only.
+	// A body seen for one poll only, while a trip is on its way.
+	r.seen.Mark(Seen::kMap, 4);
 	r.g.body = kJemison;
 	r.Polls(1);
 	r.g.body = kEarth;
@@ -299,7 +324,7 @@ static void TestWaits()
 	const int asked = r.g.bodyAsked;
 	for (int i = 0; i < 30; ++i) {
 		r.ms += 16;
-		r.watcher.Frame({ r.world, r.ms, true, true });
+		r.watcher.Frame({ r.world, r.ms, true, true, false });
 	}
 	Check(r.g.bodyAsked == asked, "travel: the engine is asked twice a second, not every frame");
 }
@@ -310,10 +335,12 @@ static void TestLoads()
 	const auto still = [&](const char* what, auto&& change) {
 		r.To(kEarth);
 		r.g.calls.clear();
+		g_log.clear();
+		r.seen.Mark(Seen::kMap, 4);  // from before
 		change();
 		r.g.body = kNeon;
 		r.Polls(4);
-		Check(r.g.calls.empty(), what);
+		Check(r.g.calls.empty() && !Logged("to=00200002"), what);
 	};
 	still("travel: a load between two polls costs nothing", [&] { ++r.world.loads; });
 	still("travel: a new campaign costs nothing", [&] { ++r.world.states; });
@@ -336,10 +363,32 @@ static void TestLoads()
 	r.Polls(3);
 	r.tables = true;
 	Check(r.g.bodyAsked == asked, "travel: without a player, a calendar, a galaxy or its tables the engine is not asked");
-	Watcher none;
+	// The first body after a load: a passing answer is not taken.
+	for (const bool reset : { false, true }) {
+		r.g.calls.clear();
+		if (reset) {
+			r.watcher.OnReset();
+		} else {
+			++r.world.loads;
+		}
+		r.g.body = kJemison;
+		r.Polls(1);
+		r.seen.Mark(Seen::kMap, 4);
+		const double hours = r.Moved(kNeon);
+		Check(hours == 0 && r.g.calls.empty() && Near(r.To(kEarth), 10), reset ? "travel: the first body after a game reset needs two polls too" : "travel: the first body after a load needs two polls: a passing answer costs nothing");
+	}
+	Run empty;
+	empty.tables = false;
+	empty.Polls(Watcher::kTablePolls - 1);
+	const bool early = g_log.empty();
+	empty.Polls(100);
+	Check(early && g_log.size() == 1 && Logged("LS !!!! no travel time: the tables of the galaxy are empty"), "travel: no tables of the galaxy for ten seconds: one line");
+	g_game = &r.g;
+	const int before = r.g.bodyAsked;
+	Watcher   none;
 	none.Start(nullptr, nullptr, true);
-	none.Frame({ r.world, r.ms + 10000, true, true });
-	Check(r.g.bodyAsked == asked, "travel: when a check row does not fit, never");
+	none.Frame({ r.world, r.ms + 10000, true, true, true });
+	Check(r.g.bodyAsked == before, "travel: when a check row does not fit, never");
 }
 
 static void TestFlown()
@@ -347,18 +396,123 @@ static void TestFlown()
 	{
 		Run r;
 		r.To(kEarth);
-		r.seen.Flight(3);  // TT1: the engine has added its own time
-		Check(r.To(kMars) == 0 && r.g.calls.empty() && Logged("kind=flown"), "travel: a flight the engine has charged is not charged again");
+		r.seen.Mark(Seen::kFlight, 3);  // TT1: the engine has added its own time
+		Check(r.Moved(kMars) == 0 && r.g.calls.empty() && Logged("kind=flown"), "travel: a flight the engine has charged is not charged again");
 		Check(Near(r.To(kEarth) * 60, 21.76, 1e-3), "travel: the next trip inside the system is, when it is not flown");
-		r.seen.Flight(3);
+		r.seen.Mark(Seen::kFlight, 3);
 		++r.world.loads;
-		r.Polls(1);
+		r.Polls(2);
 		Check(Near(r.To(kMars) * 60, 21.76, 1e-3), "travel: a flight from before a load does not count");
 	}
-	Run r(false);  // the group S-travel is not installed
+	{
+		// A flight to a station in orbit: the body stays the same, or there is none.
+		Run r;
+		r.To(kEarth);
+		r.seen.Mark(Seen::kFlight, 3);
+		r.Polls(3);
+		Check(Near(r.To(kMars) * 60, 21.76, 1e-3), "travel: a flight that led to no other body, then a trip from the star map: the newest mark counts, it is charged");
+		r.seen.Mark(Seen::kFlight, 3);
+		r.g.body = 0;
+		r.Polls(200);
+		Check(Near(r.To(kEarth) * 60, 21.76, 1e-3), "travel: the same from a place without a body");
+		r.g.calls.clear();
+		r.seen.Mark(Seen::kFlight, 3);
+		r.Polls(20);
+		Check(r.Moved(kMars) == 0 && r.g.calls.empty() && Logged("kind=flown"), "travel: a flight that arrives twenty polls later is still the engine's");
+	}
+	for (const bool every : { false, true }) {
+		Run r(true, every ? Charged::EveryMove : Charged::StarMapOnly);
+		r.To(kEarth);
+		r.seen.Mark(Seen::kFlight, 3);
+		r.Polls(59);
+		r.g.Pending(true);
+		r.Polls(500);
+		r.g.Pending(false);
+		const bool waits = r.Moved(kMars) == 0 && Logged("kind=flown");
+		r.seen.Mark(Seen::kFlight, 3);
+		r.Polls(60);
+		g_log.clear();
+		const double hours = r.Moved(kEarth);
+		Check(waits && !Logged("kind=flown") && (every ? Near(hours * 60, 21.76, 1e-3) : hours == 0),
+			every ? "travel: every move charged: 60 polls after a flight that led nowhere the next move is charged; polls with a request waiting do not count" :
+			        "travel: the star map only: 60 polls after a flight that led nowhere its mark is gone");
+	}
+	Run r(false, Charged::EveryMove);  // the group S-travel is not installed
 	r.To(kEarth);
-	Check(r.To(kMars) == 0 && r.g.calls.empty() && Logged("without the seats"), "travel: without the seats nothing is charged inside a system");
-	Check(Near(r.To(kJemison), 4), "travel: without the seats the straight distance between systems is");
+	r.seen.Reset();
+	Check(r.Moved(kMars) == 0 && r.g.calls.empty() && Logged("a flight cannot be told"), "travel: every move charged, without the seats: nothing inside a system");
+	Check(Near(r.Moved(kJemison), 4), "travel: and the straight distance between systems");
+	Run q(false);
+	q.Moved(kEarth);
+	Check(q.Moved(kJemison) == 0 && q.g.calls.empty() && Logged("not charged: without the seats"), "travel: the star map only, without the seats: nothing");
+}
+
+// Who started it (16.2).
+static void TestStarted()
+{
+	Check(kCharged == Charged::StarMapOnly, "travel: only trips the player starts are charged");
+	{
+		Run r;
+		r.Moved(kEarth);
+		const bool free = r.Moved(kJemison) == 0 && r.Moved(kEarth) == 0 && r.Moved(kMars) == 0;
+		Check(free && r.g.calls.empty() && Logged("from=0005DEB5 to=00200001 kind=moved ly=0.000 metres=0 legs=1 hours=0.0000 timescale=5 not charged: the player has not started it"),
+			"travel: an arrest, a quest or the console moves the player to another system, back and on to Mars: nothing");
+		Check(Near(r.To(kJemison), 4) && r.Moved(kEarth) == 0, "travel: a trip from the star map is charged; the move after it is not");
+		r.seen.Mark(Seen::kMap, 4);
+		r.Polls(60);
+		Check(r.Moved(kMars) == 0, "travel: a trip that did not begin does not make a later move cost time");
+		// A jump to a place without a body, then a flight to a planet of that system: the jump is still owed.
+		r.Moved(kEarth);
+		r.Plot({ { kNarion, 1 }, { kVolii, 2 } });
+		r.g.body = 0;
+		r.Polls(300);
+		r.seen.Mark(Seen::kFlight, 3);
+		Check(Near(r.Moved(kNeon), 20 + 10) && Logged("kind=route ly=30.000"), "travel: a jump to a station, then a flight to a planet there: the jump's legs, once");
+	}
+	{
+		Run r(true, Charged::EveryMove);
+		r.Moved(kEarth);
+		Check(Near(r.Moved(kJemison), 4) && Near(r.Moved(kEarth), 4) && Near(r.Moved(kMars) * 60, 21.76, 1e-3), "travel: with the other rule every move is charged");
+	}
+}
+
+// An autosave waits a few frames after the arrival: the trip is charged before it.
+static void TestAutosave()
+{
+	Run r;
+	r.To(kEarth);
+	r.seen.Mark(Seen::kMap, 4);
+	r.g.Pending(true);
+	r.Autosave();
+	r.g.Pending(false);
+	const bool there = r.g.calls.empty();
+	r.Autosave();
+	const bool here = r.g.calls.empty();
+	r.g.body = kJemison;
+	r.Autosave();
+	const bool once = r.g.calls.size() == 1 && Near(r.g.hour, 4);
+	for (int i = 0; i < 200; ++i) {
+		r.Autosave();
+	}
+	Check(there && here && once && r.g.calls.size() == 1, "travel: an autosave is asked for: the arrival is charged in that frame, once");
+	const int asked = r.g.bodyAsked;
+	r.g.body = kEarth;
+	r.Autosave();
+	r.Autosave();
+	r.Autosave();
+	Check(r.g.calls.size() == 1 && r.g.bodyAsked == asked + 3 && r.Moved(kEarth) == 0, "travel: a save while no trip of the player's is on its way charges nothing");
+	r.seen.Mark(Seen::kMap, 4);
+	for (int i = 0; i < 100; ++i) {
+		r.Autosave();  // 100 frames are three polls
+	}
+	Check(Near(r.Moved(kJemison), 4), "travel: frames with a save asked for do not use up the 60 polls");
+	++r.world.loads;
+	r.seen.Mark(Seen::kMap, 4);
+	r.g.body = kNeon;
+	r.Autosave();
+	r.Autosave();
+	r.Polls(3);
+	Check(r.g.calls.size() == 2, "travel: a save right after a load charges nothing");
 }
 
 // The option off: the clock is exactly the unmodded game's, and no trip made meanwhile is charged later.
@@ -368,7 +522,7 @@ static void TestOff()
 	r.on = false;
 	r.To(kEarth);
 	r.Plot({ { kCentauri, 0 }, { kVolii, kNeon } });
-	r.seen.Flight(3);
+	r.seen.Mark(Seen::kFlight, 3);
 	for (const std::uint32_t body : { kNeon, kEarth, kMars, kLuna, kJemison, kLost, kEarth, kStationless }) {
 		r.To(body);
 	}
@@ -378,6 +532,7 @@ static void TestOff()
 	r.Polls(5);
 	Check(vanilla && r.g.calls.empty(), "travel: the option off: eight trips, the calendar is never called, no line; on again: nothing is caught up");
 	Check(Near(r.To(kJemison), 4), "travel: on again: the next trip is charged");
+	r.seen.Mark(Seen::kMap, 4);
 	r.g.body = kEarth;
 	r.Polls(1);
 	r.on = false;
@@ -395,6 +550,8 @@ void TestTravel(const char* tripsPath)
 	TestWaits();
 	TestLoads();
 	TestFlown();
+	TestStarted();
+	TestAutosave();
 	TestOff();
 	Check(g_badCalls == 0, "travel: every call gave the calendar itself and a finite number of seconds above 0");
 }

@@ -65,6 +65,13 @@ namespace ls::game
 
 	// The player [0x5F43230]: a travel request is waiting (0x1A20427)
 	inline constexpr std::size_t kPlayer_TravelPending = 0xA9D;  // u8
+	// a trip to a place, as 0x1A28CD0 hands it in: 1 when the player asked for it (map, scanner, console), 0 for a script (0x200880E)
+	inline constexpr std::size_t kRequest_ByPlayer = 0x89;  // u8
+	// and whether the player flies a ship (0x21159C4)
+	inline constexpr std::size_t   kPlayer_Flags = 0x37C;  // u32
+	inline constexpr std::uint32_t kPlayer_Pilots = 0x10;
+	// The save/load manager's request word (frame/LoadWatch.h): a save is asked for, 1 an autosave (0x1A23CB0), 2 a script's save
+	inline constexpr std::uint32_t kSaveLoad_SaveBits = 0x3;
 
 	// Site record of the site manager: longitude and latitude f64 +0x00, +0x08 (radians), the instance worldspace +0x10
 	inline constexpr std::size_t kSite_Position = 0x0;
