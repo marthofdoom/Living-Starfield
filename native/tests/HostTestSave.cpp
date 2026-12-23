@@ -25,6 +25,7 @@
 #include <iterator>
 #include <map>
 #include <stdexcept>
+#include <type_traits>
 
 using namespace ls;
 using namespace ls::save;
@@ -374,6 +375,69 @@ static void TestFormat()
 			Check(best < 5, what);
 		}
 	}
+}
+
+// No field is added to a frozen record, not even into its spare bytes. The records in memory are filled with FF as raw bytes,
+// so a new member is not 0 either, and in the file every byte must be FF but the spare ones.
+static void TestSpareBytes()
+{
+	const auto full = [](auto& record) {
+		static_assert(std::is_trivially_copyable_v<std::remove_reference_t<decltype(record)>>);
+		std::memset(static_cast<void*>(&record), 0xFF, sizeof(record));
+	};
+	State  s;
+	Moment m;
+	full(s.world);
+	full(s.sites.entries.emplace_back());
+	full(s.sites.pending.emplace_back());
+	full(s.sites.undrained.emplace_back());
+	full(s.sites.tombs.emplace_back());
+	full(s.spine.bodies.emplace_back());
+	full(s.spine.presences.emplace_back());
+	full(s.spine.systems.emplace_back());
+	full(s.spine.factions.emplace_back());
+	full(s.spine.events.emplace_back());
+	m.seq = m.key = m.gameVersion = m.pluginVersion = 0xFFFFFFFF;
+	m.utcMs = ~0ull;
+	m.days = 208.375f;
+	struct Range
+	{
+		std::size_t from, to;
+	};
+	const struct
+	{
+		const char*        tag;
+		std::size_t        size;
+		std::vector<Range> spare;
+	} records[] = { { "WRLD", 64, { { 11, 16 }, { 52, 64 } } }, { "SITE", 96, { { 92, 96 } } }, { "SITS", 32, {} }, { "PEND", 40, { { 39, 40 } } }, { "UNDR", 12, { { 7, 8 } } },
+		{ "TOMB", 16, { { 13, 14 } } }, { "BODY", 56, { { 50, 56 } } }, { "BDFC", 20, {} }, { "SYST", 24, { { 14, 24 } } }, { "FACT", 24, { { 23, 24 } } }, { "EVNT", 32, {} } };
+	const Bytes file = WriteFile(s, m);
+	Parts       parts(file);
+	bool        ok = GetLe<std::uint16_t>(file.data() + 22) == 0 && GetLe<std::uint32_t>(file.data() + 64) == 0;
+	for (const Parts::Section& section : parts.sections) ok &= GetLe<std::uint16_t>(section.header.data() + 10) == 0;
+	Parts used = parts;  // the same with something in the spare bytes, as if a later DLL had put it there
+	for (const auto& r : records) {
+		Parts::Section* const section = parts.Find(r.tag);
+		if (!section || section->payload.size() != r.size || GetLe<std::uint16_t>(section->header.data() + 8) != r.size) {
+			ok = false;
+			continue;
+		}
+		for (std::size_t i = 0; i < r.size; ++i) {
+			const bool spare = std::any_of(r.spare.begin(), r.spare.end(), [&](const Range& at) { return i >= at.from && i < at.to; });
+			if (section->payload[i] != (spare ? 0 : 0xFF)) {
+				std::printf("     %s +%zu is %02X\n", r.tag, i, unsigned{ section->payload[i] });
+				ok = false;
+			}
+			if (spare) used.Find(r.tag)->payload[i] = 0x55;
+		}
+	}
+	Check(ok, "file: with FF in every byte of the records in memory, the spare bytes of format 1 are 0 and every other one is FF: no field was added");
+	Loaded     l;
+	const bool read = ReadBytes(used.Join(), l) == Verdict::Good;
+	Parts      again(WriteFile(l.state, m));
+	ok = read && again.sections.size() == parts.sections.size();
+	for (std::size_t i = 0; ok && i < parts.sections.size(); ++i) ok = again.sections[i].header == parts.sections[i].header && again.sections[i].payload == parts.sections[i].payload;
+	Check(ok, "file: what stands in the spare bytes of a file is not read: they are 0 again in the next one");
 }
 
 // The files of format 1 are frozen (Docs/PLAN-STARTER.md 3.4). `write` only makes one that is not there: a new format's.
@@ -952,6 +1016,7 @@ static void TestRetention()
 void TestSave(const std::string& golden, bool write)
 {
 	TestFormat();
+	TestSpareBytes();
 	TestGolden(golden, write);
 	TestUpgrade(golden);
 	TestFormDisk();
