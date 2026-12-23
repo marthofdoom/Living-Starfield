@@ -373,6 +373,11 @@ namespace
 			return {};
 		}
 		std::memcpy(image, file.data(), nt->OptionalHeader.SizeOfHeaders);
+		// The game's TLS callbacks must not run here. Once this program has thread-local data of its own (a function's static object is
+		// enough), the loader calls them for each new thread, and they write 0x2B20 bytes behind our small block: a fault it swallows,
+		// or, where memory is mapped, a broken heap.
+		const std::size_t tls = reinterpret_cast<const std::uint8_t*>(&nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS]) - file.data();
+		std::memset(image + tls, 0, sizeof(IMAGE_DATA_DIRECTORY));
 		const auto* section = IMAGE_FIRST_SECTION(nt);
 		for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
 			std::memcpy(image + section[i].VirtualAddress, file.data() + section[i].PointerToRawData,
