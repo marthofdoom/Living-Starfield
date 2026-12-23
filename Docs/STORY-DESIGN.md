@@ -88,6 +88,7 @@ The planner can therefore ask, for any person and day: does this person know thi
 | From | Per site |
 |---|---|
 | War layer | Founding (builder, day, zone status then); zone status changes; protection begins and ends; evacuation; every attack and raid with attacker, outcome, losses on each side as counts, responder and response time; holder change and what the new holder wants the site for; supply state (relief or resupply overdue); condition and damage changes with their cause; repair steps |
+| War layer, supply | Everything `WAR-DESIGN.md` section 4 emits (supply changes with cause, shipments late or missed, rationing, gear downgrades, sieges, reinforcements that never came), and any further war truths it adds. Read the current `WAR-DESIGN.md` when the finaliser runs |
 | Play state | Kills of named people, the boss kill, a captive freed, seals, secrets and gates opened, documents taken, whether the last assault was silent or open |
 
 ---

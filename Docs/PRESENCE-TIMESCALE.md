@@ -131,6 +131,7 @@ Every system holds these numbers, and the stage names are only **labels read fro
 | Peace returns, or does not | Who wins | Supply and morale | A lost fight, a cut line |
 
 **Rules of war**
+(World roles, the map display, troop effects and further truths of war: `WAR-DESIGN.md`.)
 1. **Supply** follows the grav lanes from the home hub. Friendly systems make the route cheaper (x0.55), hostile ones dearer (x2.6). Reach falls to 37% at a route cost of 9 parsecs.
 2. **Income and upkeep.** Each faction gains strength from home and from the wealth it holds. Troops far from home cost more. If upkeep exceeds income, the whole faction's supply drops.
 3. **Staff decisions** once per 24 universal hours: first reinforce, then answer calls or attack where the odds look good. Troops need travel time.
