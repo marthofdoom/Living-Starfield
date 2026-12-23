@@ -1,12 +1,13 @@
-// Dev build only (LS_DEV_DENSITYTEST): the observer call sites of Docs/PLAN-DENSITY-CHANCES.md 6.1, the console route of
-// the automated run (6.3), and T5, the console queue drain call that carries the landing call (Docs/PLAN-LANDING.md).
-// Each seat is a 5-byte E8 rel32 redirected, through an absolute jump in SFSE's branch pool, to a thunk that calls the
-// original callee with every argument and returns its result unchanged. All six seats or none.
+// Dev build only (LS_DEV_DENSITYTEST): the dev build's own call sites of Docs/PLAN-DENSITY-CHANCES.md 6.1 (T1, T4b), the
+// console route of the automated run (6.3), and T5, the console queue drain call that carries the landing call
+// (Docs/PLAN-LANDING.md). They are planned and written by core/Seats.cpp, as the release seats are. T2 to T4 are release
+// seats: the density test subscribes to their events. All three seats and the subscription, or none.
 #include "Dev.h"
 #include "DevInternal.h"
 #include "Log.h"
-#include "Patch.h"
 #include "DevTable.h"
+#include "Seats.h"
+#include "Thunks.h"
 
 #include <Windows.h>
 
@@ -24,14 +25,11 @@ namespace ls::dev
 	namespace
 	{
 		using BlockFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t);
-		using SiteFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
-			std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 		using CountFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t);
 
 		using DrainFn = std::uintptr_t (*)(std::uintptr_t);
 
 		BlockFn g_block = nullptr;
-		SiteFn  g_site = nullptr;
 		CountFn g_count = nullptr;
 		DrainFn g_drain = nullptr;
 
@@ -81,45 +79,30 @@ namespace ls::dev
 			return result;
 		}
 
-		// T2 to T4: CreateSite, 11 pointer-sized arguments (it reads its 5th to 11th from the stack and no float register
-		// at entry: 0x18AB8D0 to 0x18AB8FC). ecx planet key, r8 source worldspace, r9 16 bytes.
-		template <char Route>
-		std::uintptr_t SiteThunk(std::uintptr_t a1, std::uintptr_t a2, std::uintptr_t a3, std::uintptr_t a4, std::uintptr_t a5, std::uintptr_t a6,
-			std::uintptr_t a7, std::uintptr_t a8, std::uintptr_t a9, std::uintptr_t a10, std::uintptr_t a11)
+		// A finished CreateSite call (T2 to T4), on the thread that made it, still inside the T1 call it ran in.
+		void OnCreate(const seats::SiteCreated& c)
 		{
 			DevEvent e;
 			e.kind = 2;
-			e.route = Route;
-			e.planet = static_cast<std::uint32_t>(a1);
-			if (a3) {
-				std::memcpy(&e.src, reinterpret_cast<const void*>(a3 + 0x28), 4);
-			}
-			if (a4) {
-				std::memcpy(e.raw, reinterpret_cast<const void*>(a4), 16);
-				e.haveRaw = 1;
-			}
+			e.route = c.route;
+			e.planet = c.planet;
+			e.src = c.src;
+			e.haveRaw = c.haveRaw;
+			std::memcpy(e.raw, c.raw, sizeof(e.raw));
 			e.block = tl_block;
-			e.qpc0 = Qpc();
-			const std::uintptr_t result = g_site(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
-			e.qpc1 = Qpc();
-			if (!result) {
-				e.resultKind = 0;
-			} else if (result == a3) {
-				e.resultKind = 1;
-			} else {
-				e.resultKind = 2;
-				std::memcpy(&e.result, reinterpret_cast<const void*>(result + 0x28), 4);
-			}
-			if (result) {
+			e.qpc0 = c.qpc0;
+			e.qpc1 = c.qpc1;
+			e.resultKind = c.resultKind;
+			e.result = c.result;
+			if (c.resultKind != 0) {
 				++tl_sites;
 				if (tl_planet == 0) {
-					tl_planet = e.planet;
+					tl_planet = c.planet;
 				}
 			}
 			e.tid = GetCurrentThreadId();
 			e.main = OnMain(e.tid);
 			g_ring.Push(e);
-			return result;
 		}
 
 		// T4b: (request list, request); the int result decides whether the loop goes on (0x18ACC1F).
@@ -139,22 +122,13 @@ namespace ls::dev
 			return result;
 		}
 
-		struct Planned
-		{
-			std::uint8_t* at = nullptr;
-			std::uint8_t  original[patch::kPatchSize]{};
-			std::uint8_t  replacement[patch::kPatchSize]{};
-		};
-		Planned g_planned[kSeatCount];
-		bool    g_ready = false;
+		seats::Planned g_planned[kSeatCount];
+		bool           g_ready = false;
 
 		void* ThunkOf(std::uint32_t i)
 		{
 			switch (i) {
 			case kSeat_T1: return reinterpret_cast<void*>(&BlockThunk);
-			case kSeat_T2: return reinterpret_cast<void*>(&SiteThunk<'B'>);
-			case kSeat_T3: return reinterpret_cast<void*>(&SiteThunk<'S'>);
-			case kSeat_T4: return reinterpret_cast<void*>(&SiteThunk<'L'>);
 			case kSeat_T4b: return reinterpret_cast<void*>(&CountThunk);
 			case kSeat_T5: return reinterpret_cast<void*>(&DrainThunk);
 			}
@@ -185,35 +159,18 @@ namespace ls::dev
 
 	bool Plan(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uintptr_t base)
 	{
-		constexpr std::size_t kJump = 16;
-		void* const           pool = trampoline ? trampoline->AllocateFromBranchPool(handle, kJump * kSeatCount + 15) : nullptr;
-		if (!pool || !patch::IsWritableCode(pool, kJump * kSeatCount + 15)) {
+		std::uint8_t* const jumps = seats::AllocateJumps(trampoline, handle, kSeatCount);
+		if (!jumps) {
 			log::Line("LS dev REFUSED SFSE's branch pool is full or not writable: no observer seat");
 			return false;
 		}
-		auto* const near_ = reinterpret_cast<std::uint8_t*>((reinterpret_cast<std::uintptr_t>(pool) + 15) & ~std::uintptr_t{ 15 });
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
-			const Seat& s = kRows[i];
-			if (patch::TouchesForbiddenSlot(s.At(), patch::kPatchSize)) {
-				return false;
-			}
-			void* const thunk = ThunkOf(i);
-			if (!thunk) {
-				log::Line("LS dev REFUSED seat %s has no thunk", s.name);
-				return false;
-			}
-			Planned& p = g_planned[i];
-			p.at = reinterpret_cast<std::uint8_t*>(base + s.At());
-			std::memcpy(p.original, s.bytes, patch::kPatchSize);
-			std::uint8_t* const jump = near_ + i * kJump;
-			patch::WriteAbsoluteJump(jump, reinterpret_cast<std::uint64_t>(thunk));
-			if (!patch::BuildRelative(p.replacement, 0xE8, reinterpret_cast<std::uint64_t>(p.at), reinterpret_cast<std::uint64_t>(jump))) {
-				log::Line("LS dev REFUSED SFSE's branch pool is too far from the game code");
+			if (const char* why = seats::PlanSeat(kRows[i], ThunkOf(i), jumps + i * seats::kJumpSize, base, g_planned[i])) {
+				log::Line("LS dev REFUSED seat %s: %s", kRows[i].name, why);
 				return false;
 			}
 		}
 		g_block = reinterpret_cast<BlockFn>(base + kRows[kSeat_T1].targetRva);
-		g_site = reinterpret_cast<SiteFn>(base + kRows[kSeat_T2].targetRva);
 		g_count = reinterpret_cast<CountFn>(base + kRows[kSeat_T4b].targetRva);
 		g_drain = reinterpret_cast<DrainFn>(base + kRows[kSeat_T5].targetRva);
 		g_console.execute = reinterpret_cast<ExecuteConsoleLineFn>(base + kRows[kFn_ExecuteConsoleLine].At());
@@ -244,6 +201,7 @@ namespace ls::dev
 	void Disarm(const char* why)
 	{
 		g_ready = false;
+		seats::SubscribeCreate(nullptr);
 		g_console = {};
 		LandCancel();
 		g_land = {};
@@ -257,25 +215,15 @@ namespace ls::dev
 		if (!g_ready) {
 			return 0;
 		}
-		const auto image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
-			const Planned& w = g_planned[i];
-			if (patch::ReplaceBytes(w.at, w.original, w.replacement, patch::kPatchSize, image)) {
-				continue;
-			}
-			log::Line("LS dev could not write seat %s, undoing the earlier ones", kRows[i].name);
-			for (std::uint32_t j = i; j-- > 0;) {
-				const Planned& u = g_planned[j];
-				if (!patch::ReplaceBytes(u.at, u.replacement, u.original, patch::kPatchSize, image)) {
-					log::Line("LS dev !!!! could not undo seat %s: quit and restart the game", kRows[j].name);
-				}
-			}
+		if (!seats::Installed(seats::kGroup_Create)) {
+			Disarm("the CreateSite seats T2 to T4 are not installed (see the lines above)");
+			return 0;
+		}
+		seats::SubscribeCreate(&OnCreate);
+		if (!seats::WriteSeats("LS dev", kRows, g_planned, kSeatCount, reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)))) {
 			// No seat: the automated run must not drive the game either.
 			Disarm("an observer seat could not be written (see the line above)");
 			return 0;
-		}
-		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
-			log::Line("LS dev installed %s at 0x%X", kRows[i].name, kRows[i].At());
 		}
 		return kSeatCount;
 	}

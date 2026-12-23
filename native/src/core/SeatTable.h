@@ -1,0 +1,67 @@
+#pragma once
+#include "Checks.h"
+
+// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3 and 10.1), as table rows. No OS calls: the
+// plugin verifies them on the mapped game, HostTest on the file on disk. Every seat is a 5-byte E8 rel32 whose rel32 is
+// redirected to a thunk (Thunks.cpp).
+namespace ls::seats
+{
+	enum SeatIndex : std::uint32_t
+	{
+		kSV1 = 0,  // a save: before the engine cleans sites and before anything is serialized
+		kLD2,      // a load: reads the save, returns success
+		kLD1,      // a load: the work after a successful read
+		kP1,       // RemoveOne: every save, above the count limit (route R1)
+		kP2,       // RemoveOne: planet unload (R2)
+		kP3,       // RemoveOne: never visited, inside R1's walk (R4)
+		kP4,       // RemoveOne: too old, inside R1's walk (R4)
+		kP5,       // CanRemove: landing sites at the planet unload, first loop (R5)
+		kP6,       // CanRemove: landing sites at the planet unload, second loop (R5)
+		kP7,       // RemoveOne: a quest's requested sites (R3)
+		kT2,       // CreateSite: block creation
+		kT3,       // CreateSite: planet scan
+		kT4,       // CreateSite: the player's arrival
+		kSeatCount
+	};
+
+	enum GroupIndex : std::uint32_t
+	{
+		kGroup_Save = 0,
+		kGroup_Sites,
+		kGroup_SitesQuest,  // P7, optional: only with S-sites
+		kGroup_Create,
+		kGroupCount
+	};
+
+	// A group is installed whole or not at all.
+	struct Group
+	{
+		const char*   name;
+		std::uint32_t first;
+		std::uint32_t count;
+		GroupIndex    needs;  // the group that must be installed first; itself = none
+	};
+
+	inline constexpr Seat kSeats[kSeatCount] = {
+		{ "SV1 SaveGame part 1 call", Kind::CallSite, 98623, 0x183C830, 0x157, { 0xE8, 0x44, 0x5C, 0x00, 0x00 }, 5, 98647, 0x18425D0 },
+		{ "LD2 read the save call", Kind::CallSite, 98642, 0x1841610, 0x16A, { 0xE8, 0xA1, 0x3E, 0xFD, 0xFF }, 5, 98380, 0x1815620 },
+		{ "LD1 after-load work call", Kind::CallSite, 98642, 0x1841610, 0x1DF, { 0xE8, 0x3C, 0x33, 0x00, 0x00 }, 5, 98652, 0x1844B30 },
+		{ "P1 RemoveOne call (R1)", Kind::CallSite, 99833, 0x18B30D0, 0xEA, { 0xE8, 0xF1, 0x0E, 0x00, 0x00 }, 5, 99840, 0x18B40B0 },
+		{ "P2 RemoveOne call (R2)", Kind::CallSite, 99827, 0x18B1C60, 0x16B, { 0xE8, 0xE0, 0x22, 0x00, 0x00 }, 5, 99840, 0x18B40B0 },
+		{ "P3 RemoveOne call (R4, never visited)", Kind::CallSite, 99899, 0x18B9EE0, 0x115, { 0xE8, 0xB6, 0xA0, 0xFF, 0xFF }, 5, 99840, 0x18B40B0 },
+		{ "P4 RemoveOne call (R4, old)", Kind::CallSite, 99899, 0x18B9EE0, 0x14B, { 0xE8, 0x80, 0xA0, 0xFF, 0xFF }, 5, 99840, 0x18B40B0 },
+		{ "P5 CanRemove call (R5, first loop)", Kind::CallSite, 51597, 0x77D960, 0xDA, { 0xE8, 0x51, 0xB2, 0xBA, 0x00 }, 5, 83309, 0x1328C90 },
+		{ "P6 CanRemove call (R5, second loop)", Kind::CallSite, 51597, 0x77D960, 0x105, { 0xE8, 0x26, 0xB2, 0xBA, 0x00 }, 5, 83309, 0x1328C90 },
+		{ "P7 RemoveOne call (R3)", Kind::CallSite, 99898, 0x18B9CD0, 0x1B8, { 0xE8, 0x23, 0xA2, 0xFF, 0xFF }, 5, 99840, 0x18B40B0 },
+		{ "T2 CreateSite call (block)", Kind::CallSite, 99804, 0x18AD2B0, 0x3CF, { 0xE8, 0x4C, 0xE2, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
+		{ "T3 CreateSite call (scan)", Kind::CallSite, 99811, 0x18AECC0, 0xEA, { 0xE8, 0x21, 0xCB, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
+		{ "T4 CreateSite call (landing)", Kind::CallSite, 99908, 0x18BA850, 0xF7, { 0xE8, 0x84, 0x0F, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
+	};
+
+	inline constexpr Group kGroups[kGroupCount] = {
+		{ "S-save", kSV1, 3, kGroup_Save },
+		{ "S-sites", kP1, 6, kGroup_Sites },
+		{ "S-sites P7", kP7, 1, kGroup_Sites },
+		{ "S-create", kT2, 3, kGroup_Create },
+	};
+}

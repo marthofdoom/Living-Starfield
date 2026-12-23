@@ -12,13 +12,14 @@
 
 namespace ls::dev
 {
-	// Load: the observer seats T1 to T4b, T5, the console route and the landing call, id -> RVA -> bytes -> call target.
+	// Load: the dev build's own seats T1, T4b and T5, the console route and the landing call, id -> RVA -> bytes -> call target.
 	// One line each.
 	bool Verify(const AddressLibrary& library, const ImageView& image, bool quiet);
 	// Load: branch pool entries and the planned writes. False: nothing will be patched.
 	bool Plan(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uintptr_t base);
-	// Data load, after Verify ran again: all six seats or none. Returns how many are installed; on a failed write it
-	// undoes the earlier seats and calls Disarm.
+	// Data load, after Verify ran again and the release seats are installed: all three seats or none, and none without the
+	// S-create group (T2 to T4), whose events the test counts. Returns how many are installed; when it installs none it
+	// calls Disarm.
 	std::uint32_t Install();
 	// Data load, when Verify failed again or a seat could not be written: forgets the planned seats and the console
 	// route and the landing route, so nothing of the density test calls into the game (the automated run then fails at its

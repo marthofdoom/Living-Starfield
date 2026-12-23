@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds LivingStarfield.dll (release and the dev density-test DLL) with the local MSVC (msvc-wine) and
-# LivingStarfield.esm, and runs every check that needs no running game (Docs/PLAN-DENSITY-CHANCES.md 8.1).
+# LivingStarfield.esm, and runs every check that needs no running game (Docs/PLAN-DENSITY-CHANCES.md 8.1,
+# Docs/PLAN-STARTER.md 12.1).
 # Nothing is installed anywhere: the results stay in native/build/ and esm/build/.
 #
 # Set before running:
@@ -29,13 +30,21 @@ export TMPDIR=$OUT/tmp WINEDEBUG=-all PATH=$MSVC:$PATH
 
 echo "== guards"
 # Engine Fixes owns the Actor mask vtable slot. Only Patch.h may name it (to refuse it); HostTest checks against it.
-if grep -rniE '4CB9BE8|451614' "$HERE/src" --include='*.cpp' --include='*.h' | grep -v '^'"$HERE"'/src/dev/Patch.h:'; then
+if grep -rniE '4CB9BE8|451614' "$HERE/src" --include='*.cpp' --include='*.h' | grep -v '^'"$HERE"'/src/core/Patch.h:'; then
 	echo "FAIL the mask vtable slot is named outside Patch.h"; exit 1
 fi
 echo "ok   the mask vtable slot 0x4CB9BE8 is named only by its guard"
+# One file may change page rights and one may write game code; everything else goes through core/Seats.cpp's table and checks.
+if grep -rnE 'VirtualProtect|WriteProcessMemory' "$HERE/src" --include='*.cpp' --include='*.h' | grep -v '^'"$HERE"'/src/core/PatchMemory.cpp:'; then
+	echo "FAIL VirtualProtect is named outside core/PatchMemory.cpp"; exit 1
+fi
+if grep -rnE 'ReplaceBytes *\(' "$HERE/src" --include='*.cpp' --include='*.h' | grep -vE '^'"$HERE"'/src/core/(Seats\.cpp|PatchMemory\.cpp|Patch\.h):'; then
+	echo "FAIL ReplaceBytes is called outside core/Seats.cpp"; exit 1
+fi
+echo "ok   only core/PatchMemory.cpp names VirtualProtect; only core/Seats.cpp calls ReplaceBytes"
 # MIT only: the one third-party header is SFSE's PluginAPI.h.
 if grep -rhoE '#include *[<"][^>"]+[>"]' "$HERE/src" --include='*.cpp' --include='*.h' | sort -u \
-	| grep -vE '"(AddressLibrary|Apply|Checks|Dev|DevInternal|DevTable|FrameGate|Game|LoadWatch|Log|Options|PairWrite|Patch|PluginAPI|Ring|SettingLimits|Version)\.h"' \
+	| grep -vE '"(AddressLibrary|Apply|Checks|Dev|DevInternal|DevTable|FrameGate|Game|LoadWatch|Log|Options|PairWrite|Patch|PluginAPI|Ring|SeatTable|Seats|SettingLimits|Thunks|Version)\.h"' \
 	| grep -vE '<[a-z_]+>|<(Windows|ShlObj|Psapi|intrin)\.h>'; then
 	echo "FAIL an include that is not ours, SFSE's PluginAPI.h, Windows or the C++ library"; exit 1
 fi
@@ -67,7 +76,7 @@ while IFS= read -r -d '' f; do
 		END { if (bad || depth) exit 1 }' "$f" > "$f.tmp" || { echo "FAIL unbalanced or #else density-test block in ${f##*/}"; exit 1; }
 	mv "$f.tmp" "$f"
 done < <(find "$STRIP/src" -type f \( -name '*.cpp' -o -name '*.h' \) -print0)
-if grep -rnE 'dev::|"Dev\.h"|DT |Patch' "$STRIP/src"; then
+if grep -rnE 'dev::|"Dev\.h"|DT ' "$STRIP/src"; then
 	echo "FAIL a release source names the density test outside an #ifdef LS_DEV_DENSITYTEST block"; exit 1
 fi
 echo "ok   release sources reach the density test only inside #ifdef LS_DEV_DENSITYTEST blocks"
@@ -87,7 +96,7 @@ grep -A100 '== Overlap report' "$OUT/esmverify.txt" || true
 echo "== offline checks against the exe"
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$HERE/src/core" -I"$HERE/src/frame" -I"$HERE/src/settings" -I"$HERE/src/dev" -I"$HERE/src/game" \
 	-o "$OUT/HostTest" "$HERE/tests/HostTest.cpp" "$HERE/src/core/AddressLibrary.cpp" "$HERE/src/core/Checks.cpp" "$HERE/src/dev/DevTable.cpp" \
-	"$HERE/src/dev/PatchBytes.cpp"
+	"$HERE/src/core/PatchBytes.cpp"
 "$OUT/HostTest" "$SF_EXE" "$SF_LIB" "$ROOT/esm/ids.toml" > "$OUT/hosttest.txt" || { cat "$OUT/hosttest.txt"; exit 1; }
 grep -c '^ok' "$OUT/hosttest.txt" | sed 's/^/ok   host test checks passed: /'
 tail -n 1 "$OUT/hosttest.txt"
@@ -120,19 +129,21 @@ load_test() {
 	grep 'LS READY' "$OUT/$2.log"
 }
 
-# Exports and imports of a DLL. $1 = DLL, $2 = output file, $3 = 1 for the release rules.
+# Exports and imports of a DLL. $1 = DLL, $2 = output file.
 dll_check() {
 	dumpbin.exe /nologo /exports /imports "$1" | tr -d '\r' > "$2"
 	grep -q 'SFSEPlugin_Load' "$2" && grep -q 'SFSEPlugin_Version' "$2" || { echo "FAIL $1 does not export both SFSE entry points"; exit 1; }
 	if grep -iE '^ +[A-Za-z0-9_-]+\.dll$' "$2" | grep -viE '^ +(KERNEL32|SHELL32|ole32)\.dll$'; then
 		echo "FAIL unexpected import in $1"; exit 1
 	fi
-	# The static UCRT (libucrt.lib, winapi_thunks.obj) imports VirtualProtect, so the DLL's import table holds it whatever
-	# our code does. The release rule is that none of our own objects refers to it (no code of ours can change page rights).
-	if [ "$3" = 1 ] && grep -l 'VirtualProtect' "$(dirname "$1")"/CMakeFiles/LivingStarfield.dir/src/*.obj "$(dirname "$1")"/CMakeFiles/LivingStarfield.dir/src/*/*.obj; then
-		echo "FAIL a release object refers to VirtualProtect"; exit 1
+	# The static UCRT (libucrt.lib, winapi_thunks.obj) imports VirtualProtect too, so the import table alone proves nothing.
+	# The rule is that of our own objects only core/PatchMemory.cpp refers to it.
+	# The objects are those of this build (build.ninja), not what an older source layout left in the folder.
+	if (cd "$(dirname "$1")" && grep -oE 'CMakeFiles/LivingStarfield\.dir/[^ :|]+\.obj' build.ninja | sort -u | xargs grep -l 'VirtualProtect') \
+		| grep -v '/src/core/PatchMemory\.cpp\.obj$'; then
+		echo "FAIL an object other than PatchMemory refers to VirtualProtect"; exit 1
 	fi
-	echo "ok   $(basename "$(dirname "$1")")/LivingStarfield.dll exports SFSEPlugin_Load and SFSEPlugin_Version; imports KERNEL32, SHELL32 and ole32 only$([ "$3" = 1 ] && echo "; no release object refers to VirtualProtect (only the static UCRT does)")"
+	echo "ok   $(basename "$(dirname "$1")")/LivingStarfield.dll exports SFSEPlugin_Load and SFSEPlugin_Version; imports KERNEL32, SHELL32 and ole32 only; of our objects only PatchMemory refers to VirtualProtect"
 }
 
 # Occurrences of a string (ASCII or UTF-16) in a file. $1 = file, $2 = string.
@@ -149,16 +160,16 @@ cmp -s "$OUT/tmp/release.first" "$OUT/msvc/LivingStarfield.dll" || { echo "FAIL 
 echo "ok   two release builds are byte-identical (/Brepro)"
 
 echo "== the release DLL holds nothing of the density test"
-want=$(printf '%s\n' src/Main.cpp.obj src/core/AddressLibrary.cpp.obj src/core/Checks.cpp.obj src/core/Log.cpp.obj src/settings/Apply.cpp.obj \
-	src/settings/Options.cpp.obj | sort)
+want=$(printf '%s\n' src/Main.cpp.obj src/core/AddressLibrary.cpp.obj src/core/Checks.cpp.obj src/core/Log.cpp.obj src/core/PatchBytes.cpp.obj \
+	src/core/PatchMemory.cpp.obj src/core/Seats.cpp.obj src/core/Thunks.cpp.obj src/settings/Apply.cpp.obj src/settings/Options.cpp.obj | sort)
 got=$(grep -oE 'CMakeFiles/LivingStarfield\.dir/[^ :|]+\.obj' "$OUT/msvc/build.ninja" | sed 's,CMakeFiles/LivingStarfield\.dir/,,' | sort -u)
-if [ "$want" != "$got" ] || echo "$got" | grep -q 'Patch' || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninja" \
+if [ "$want" != "$got" ] || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninja" \
 	|| ! grep -q '^LS_DEV_DENSITYTEST:BOOL=OFF$' "$OUT/msvc/CMakeCache.txt"; then
 	echo "FAIL the release target's sources or definitions changed:"; diff <(echo "$want") <(echo "$got") || true; exit 1
 fi
-echo "ok   release target: option OFF, the same $(echo "$want" | wc -l) sources, no Patch object, no density-test definition"
+echo "ok   release target: option OFF, the same $(echo "$want" | wc -l) sources, no density-test definition"
 # Every release translation unit, preprocessed without the define, equals the same sources with the blocks removed.
-RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/Log settings/Apply settings/Options"
+RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/Log core/PatchBytes core/PatchMemory core/Seats core/Thunks settings/Apply settings/Options"
 preprocess() {  # $1 = folder holding src/ and third_party/, rest = source names; output on stdout
 	local dir=$1; shift
 	(cd "$dir" && for n in "$@"; do echo "src/$n.cpp"; done | xargs cl.exe /nologo /EP /std:c++20 /utf-8 /EHsc \
@@ -179,11 +190,32 @@ for s in LS_DEV DT\ block DT\ auto DensityTest; do
 	fi
 done
 echo "ok   the release DLL holds no \"LS_DEV\", \"DT block\", \"DT auto\" or \"DensityTest\" string (ASCII or UTF-16)"
-dll_check "$OUT/msvc/LivingStarfield.dll" "$OUT/dll.txt" 1
+dll_check "$OUT/msvc/LivingStarfield.dll" "$OUT/dll.txt"
 
 echo "== load test (own Wine prefix and home, so its log stays in the build folder)"
 load_test "$OUT/msvc" loadtest
-grep -q 'patches=0 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=0"; exit 1; }
+# The seats the finished release DLL installs, from its own log, against the table of Docs/PLAN-STARTER.md 10.1 (4.1, 5.2, 6.3).
+want_seats="SV1 0x183C987
+LD2 0x184177A
+LD1 0x18417EF
+P1 0x18B31BA
+P2 0x18B1DCB
+P3 0x18B9FF5
+P4 0x18BA02B
+P5 0x77DA3A
+P6 0x77DA65
+P7 0x18B9E88
+T2 0x18AD67F
+T3 0x18AEDAA
+T4 0x18BA947"
+release_seats() {  # $1 = log
+	local got
+	got=$(tr -d '\r' < "$1" | sed -nE 's/^\[[0-9:.]+\] LS installed ([A-Z0-9]+) .* at (0x[0-9A-F]+)$/\1 \2/p')
+	[ "$got" = "$want_seats" ] || { echo "FAIL the installed release seats are not the plan's:"; diff <(echo "$want_seats") <(echo "$got") || true; exit 1; }
+}
+release_seats "$OUT/loadtest.log"
+grep -q 'patches=13 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=13"; exit 1; }
+echo "ok   the release DLL installs exactly the 13 seats of the plan's table"
 
 if [ "$DEV" = 1 ]; then
 	echo "== build (dev density-test DLL, build/msvc-dev: never ship it)"
@@ -191,10 +223,13 @@ if [ "$DEV" = 1 ]; then
 	if [ "$(strings_in "$OUT/msvc-dev/LivingStarfield.dll" "DT block")" = 0 ]; then
 		echo "FAIL the dev DLL holds no density test (wrong configure?)"; exit 1
 	fi
-	dll_check "$OUT/msvc-dev/LivingStarfield.dll" "$OUT/dll-dev.txt" 0
+	dll_check "$OUT/msvc-dev/LivingStarfield.dll" "$OUT/dll-dev.txt"
 	echo "== load test of the dev DLL"
 	load_test "$OUT/msvc-dev" loadtest-dev
 	grep -q 'DEV BUILD (density test) - never ship' "$OUT/loadtest-dev.log" || { echo "FAIL the dev DLL's log does not say DEV BUILD"; exit 1; }
+	release_seats "$OUT/loadtest-dev.log"
+	grep -q 'patches=16 ' "$OUT/loadtest-dev.log" || { echo "FAIL the dev READY line does not say patches=16 (13 release seats, T1, T4b, T5)"; exit 1; }
+	echo "ok   the dev DLL installs the 13 release seats and its own T1, T4b and T5"
 fi
 
 echo "build.sh: every check passed (release build$([ "$DEV" = 1 ] && echo " and dev density-test build"), ESM stage $STAGE)"

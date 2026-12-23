@@ -1,9 +1,12 @@
 // Living Starfield: the settings for site density and site chances (Docs/PLAN-DENSITY-CHANCES.md, stages D and R).
 //
-// SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp); the
-// release DLL patches nothing. At PostDataLoad it finds LivingStarfield.esm, checks again and registers one permanent
-// SFSE task. The task runs several times a frame on several threads; the frame job runs only on the engine main thread,
-// once per engine frame (FrameGate). It watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load
+// SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
+// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 13 call sites in groups, each group
+// whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
+// permanent SFSE task. In this stage (W2) every seat's thunk only calls the original.
+//
+// The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
+// engine frame (FrameGate). It watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load
 // messages) and every 15th run, or at once after a load, polls the options and writes what differs (Apply.cpp).
 //
 // Why an SFSE task and not a seat of our own: marth Loot Fix owns the main-loop call site 0x1888504.
@@ -16,6 +19,8 @@
 #include "LoadWatch.h"
 #include "Log.h"
 #include "Options.h"
+#include "Seats.h"
+#include "Thunks.h"
 #include "Version.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "Dev.h"
@@ -141,6 +146,7 @@ namespace
 		const std::uint64_t gap = g_lastRunMs ? now - g_lastRunMs : 0;
 		g_lastRunMs = now;
 
+		seats::LogObserved(*Global<std::uint32_t>(kData_EngineMainThread));
 		bool  forced = false;
 		auto* const manager = *Global<std::uint8_t*>(kData_SaveLoadManager);
 		if (manager) {
@@ -220,14 +226,16 @@ namespace
 #ifdef LS_DEV_DENSITYTEST
 		const bool devOk = dev::Verify(g_state.library, g_state.library_image, true);
 #endif
-		FreeLibrary_();
 		if (bad != 0) {
 			log::Line("LS REFUSED a check changed after this plugin loaded (see the line above): nothing is applied");
+			FreeLibrary_();
 			return;
 		}
+		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
+		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST
 		if (devOk) {
-			g_state.patches = dev::Install();
+			g_state.patches += dev::Install();
 		} else {
 			dev::Disarm("a dev check failed at data load (see the line above)");  // no seat, and no console line from the automated run
 		}
@@ -309,8 +317,9 @@ extern "C" __declspec(dllexport) bool SFSEPlugin_Load(const SFSEInterface* sfse)
 	if (!messaging || !g_state.tasks) {
 		return Refuse("SFSE gave no messaging or task interface");
 	}
-#ifdef LS_DEV_DENSITYTEST
 	const auto* trampoline = static_cast<const SFSETrampolineInterface*>(sfse->QueryInterface(kInterface_Trampoline));
+	seats::Plan(g_state.library, g_state.library_image, trampoline, handle);
+#ifdef LS_DEV_DENSITYTEST
 	if (dev::Verify(g_state.library, g_state.library_image, false)) {
 		dev::Plan(trampoline, handle, Base());
 	} else {
@@ -318,7 +327,7 @@ extern "C" __declspec(dllexport) bool SFSEPlugin_Load(const SFSEInterface* sfse)
 	}
 	dev::ReadIni(GameFolder(), Base());
 #endif
-	// From here on the DLL must stay loaded: the task (and in the dev build the branch pool) points into it.
+	// From here on the DLL must stay loaded: the task and the branch pool point into it.
 	HMODULE self = nullptr;
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&SFSEPlugin_Load), &self)) {
 		return Refuse("the plugin could not pin itself in memory");

@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// Dev build only. Copied from marth Loot Fix src/probe/Ring.h, the event type made a parameter.
+// Copied from marth Loot Fix src/probe/Ring.h, the event type made a parameter.
 namespace ls
 {
 	// Bounded multi-producer, single-consumer queue in static storage. Push never waits for the consumer:

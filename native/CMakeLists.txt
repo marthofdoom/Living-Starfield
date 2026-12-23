@@ -11,12 +11,16 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
 set(LS_WARNINGS "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/wd4324;/permissive-;/utf-8;/EHsc>")
 
-# The release links no patch code (build.sh fails if its object list names Patch*).
+# The release patches code only through core/Seats.cpp (build.sh checks which sources may).
 add_library(LivingStarfield SHARED
 	src/Main.cpp
 	src/core/AddressLibrary.cpp
 	src/core/Checks.cpp
 	src/core/Log.cpp
+	src/core/PatchBytes.cpp
+	src/core/PatchMemory.cpp
+	src/core/Seats.cpp
+	src/core/Thunks.cpp
 	src/settings/Apply.cpp
 	src/settings/Options.cpp
 )
@@ -35,8 +39,6 @@ if(LS_DEV_DENSITYTEST)
 		src/dev/DevSeats.cpp
 		src/dev/DevTable.cpp
 		src/dev/Landing.cpp
-		src/dev/PatchBytes.cpp
-		src/dev/PatchMemory.cpp
 		src/dev/SiteCheck.cpp
 	)
 	target_include_directories(LivingStarfield PRIVATE src/dev)

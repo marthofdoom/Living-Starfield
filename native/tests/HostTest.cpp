@@ -1,5 +1,5 @@
-// Runs on Linux, without the game (Docs/PLAN-DENSITY-CHANCES.md 8.1 items 1 to 4). Checks every row of Checks.cpp and
-// of the dev build's DevTable.cpp against Starfield.exe and the address library with the plugin's own code, and tests
+// Runs on Linux, without the game (Docs/PLAN-DENSITY-CHANCES.md 8.1 items 1 to 4, Docs/PLAN-STARTER.md 12.1 item 1).
+// Checks every row of Checks.cpp, of SeatTable.h and of the dev build's DevTable.cpp against Starfield.exe and the address library with the plugin's own code, and tests
 // the plain logic: SettingLimits.h (against esm/ids.toml), PairWrite.h (a model with a reader and the engine's own
 // writes), the fight counter, and the FrameGate and LoadWatch tests of marth Loot Fix, unchanged.
 #include "AddressLibrary.h"
@@ -10,6 +10,7 @@
 #include "LoadWatch.h"
 #include "PairWrite.h"
 #include "Patch.h"
+#include "SeatTable.h"
 #include "SettingLimits.h"
 #include "Version.h"
 
@@ -71,6 +72,126 @@ static std::vector<std::uint32_t> CallersOf(std::uint32_t target)
 	return out;
 }
 
+// 8-byte pointers to `target` anywhere in the image.
+static int PointersTo(std::uint32_t target)
+{
+	std::uint8_t        bytes[8];
+	const std::uint64_t address = 0x140000000ull + target;
+	std::memcpy(bytes, &address, sizeof(bytes));
+	int n = 0;
+	for (auto at = g_image.begin(); (at = std::search(at, g_image.end(), std::begin(bytes), std::end(bytes))) != g_image.end(); ++at) {
+		++n;
+	}
+	return n;
+}
+
+static bool BytesAt(std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); }
+
+// The 13 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3).
+static void TestSeats(const AddressLibrary& library, const std::vector<std::uint8_t>& lib)
+{
+	using namespace seats;
+	const ImageView view{ g_image.data(), static_cast<std::uint32_t>(g_image.size()) };
+	char            line[400];
+	for (const Seat& seat : kSeats) {
+		Check(VerifySeat(seat, library, view, line, sizeof(line)), line);
+	}
+	// The table is the plan's, and the groups cover it once, in order.
+	{
+		const std::uint32_t at[kSeatCount] = { 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
+			0x18AEDAA, 0x18BA947 };
+		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 " };
+		bool                ok = kSeatCount == 13;
+		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
+			ok &= kSeats[i].At() == at[i] && std::strncmp(kSeats[i].name, tag[i], std::strlen(tag[i])) == 0 && kSeats[i].kind == Kind::CallSite &&
+			      kSeats[i].byteCount == 5 && kSeats[i].bytes[0] == 0xE8 && kSeats[i].targetId != 0;
+		}
+		std::uint32_t next = 0;
+		for (std::uint32_t g = 0; g < kGroupCount; ++g) {
+			ok &= kGroups[g].first == next && kGroups[g].count > 0 && kGroups[g].needs <= g && kGroups[kGroups[g].needs].needs == kGroups[g].needs;
+			next += kGroups[g].count;
+		}
+		ok &= next == kSeatCount && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
+		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3;
+		Check(ok, "release seats: the 13 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3");
+	}
+	// Each callee is reached only through the seats (and the calls named here): direct callers counted, no pointer to any.
+	{
+		struct Callee
+		{
+			const char*                name;
+			std::uint32_t              id, rva;
+			std::vector<std::uint32_t> callers;
+		};
+		const Callee callees[] = {
+			{ "RemoveOne", 99840, 0x18B40B0, { 0x18B1DCB, 0x18B31BA, 0x18B9E88, 0x18B9FF5, 0x18BA02B } },  // P2 P1 P7 P3 P4
+			{ "CanRemove", 83309, 0x1328C90, { 0x77DA3A, 0x77DA65, 0x18B40F5 } },                          // P5 P6, inside RemoveOne
+			{ "QueueDelete", 62400, 0xAD80D0, { 0x77DB14, 0x18B4123 } },
+			{ "CreateSite", 99802, 0x18AB8D0, { 0x18AD67F, 0x18AEDAA, 0x18BA947 } },  // T2 T3 T4
+			{ "SaveGame", 98623, 0x183C830, { 0x183C65D } },
+			{ "SaveGame part 1", 98647, 0x18425D0, { 0x183C987 } },  // SV1
+			{ "the serializer", 0, 0x1814050, { 0x183C9A0 } },
+			{ "read the save", 98380, 0x1815620, { 0x184177A } },   // LD2
+			{ "after-load work", 98652, 0x1844B30, { 0x18417EF } },  // LD1
+		};
+		for (const Callee& c : callees) {
+			const auto found = CallersOf(c.rva);
+			std::snprintf(line, sizeof(line), "%s 0x%X: exactly %zu direct caller(s), as listed, and no pointer to it", c.name, c.rva, c.callers.size());
+			Check((c.id == 0 || library.Rva(c.id) == c.rva) && found == c.callers && PointersTo(c.rva) == 0, line);
+		}
+	}
+	// What the thunks' argument lists and results rest on (Thunks.cpp).
+	Check(BytesAt(0x18B40B0, { 0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9, 0x48, 0x8B, 0x51, 0x10 }) &&
+	          BytesAt(0x1328C90, { 0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8B, 0xEC }) && BytesAt(0x1328C9E, { 0x48, 0x8B, 0xF9 }) &&
+	          BytesAt(0xAD80D0, { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20 }),
+		"RemoveOne(rcx: site record, form at +0x10), CanRemove(rcx: form) and QueueDelete start with the plan's bytes");
+	Check(BytesAt(0x18425EC, { 0x48, 0x8B, 0xF1 }) && BytesAt(0x1815620, { 0x48, 0x8B, 0xC4, 0x44, 0x88, 0x48, 0x20, 0x44, 0x88, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08 }) &&
+	          BytesAt(0x1844B5E, { 0x44, 0x0F, 0xB6, 0xFA, 0x4C, 0x8B, 0xE1 }),
+		"SV1's callee keeps rcx; LD2's stores r9b, r8b, rdx, rcx; LD1's keeps dl and rcx");
+	Check(BytesAt(0x184177F, { 0x44, 0x0F, 0xB6, 0xF0, 0x88, 0x85, 0xC0, 0x06, 0x00, 0x00, 0x84, 0xC0, 0x74, 0x7D }) && BytesAt(0x1817821, { 0xB0, 0x01 }) &&
+	          BytesAt(0x18B31BF, { 0x84, 0xC0 }) && BytesAt(0x18B9FFA, { 0x84, 0xC0 }) && BytesAt(0x18B9E8D, { 0x84, 0xC0 }) && BytesAt(0x77DA3F, { 0x84, 0xC0 }) &&
+	          BytesAt(0x77DA6A, { 0x84, 0xC0 }),
+		"LD2's caller tests al and skips LD1 on false; P1, P3, P5, P6 and P7's callers test al");
+	// A changed byte or a moved id is refused, for every seat.
+	{
+		std::vector<std::uint8_t> copy = g_image, ids = lib;
+		const ImageView           changed{ copy.data(), view.size };
+		bool                      all = true;
+		const auto                moved = [&](std::uint32_t id, const Seat& seat) {
+			std::uint32_t rva = 0;
+			std::memcpy(&rva, ids.data() + 96 + id * 4, 4);
+			const std::uint32_t wrong = rva + 8;
+			std::memcpy(ids.data() + 96 + id * 4, &wrong, 4);
+			AddressLibrary other;
+			all &= !other.Load(ids.data(), ids.size(), kGameVersion) && !VerifySeat(seat, other, view, line, sizeof(line));
+			std::memcpy(ids.data() + 96 + id * 4, &rva, 4);
+		};
+		for (const Seat& seat : kSeats) {
+			for (std::uint32_t b = 0; b < 5; ++b) {
+				copy[seat.At() + b] ^= 0x10;
+				all &= !VerifySeat(seat, library, changed, line, sizeof(line)) && std::strstr(line, "expected [");
+				copy[seat.At() + b] ^= 0x10;
+			}
+			moved(seat.id, seat);
+			moved(seat.targetId, seat);
+		}
+		Check(all, "every release seat is refused when one of its bytes differs or its id or its callee's id resolves elsewhere");
+	}
+	// Installing one group must not trip a later check: no other row or range covers a release seat.
+	{
+		bool clear = true;
+		for (const Seat& seat : kSeats) {
+			const auto apart = [&](std::uint32_t at, std::uint32_t size) { return at + size <= seat.At() || seat.At() + 5 <= at; };
+			for (const Seat& s : kChecks) clear &= apart(s.At(), s.byteCount);
+			for (const Range& r : kRanges) clear &= apart(r.At(), r.size);
+			for (const Seat& s : dev::kRows) clear &= apart(s.At(), s.byteCount);
+			for (const Range& r : dev::kDevRanges) clear &= apart(r.At(), r.size);
+			for (const Seat& s : kSeats) clear &= &s == &seat || apart(s.At(), 5);
+		}
+		Check(clear, "no check row, range or other seat covers a release seat's bytes");
+	}
+}
+
 static void TestExe(const char* exePath, const char* libPath)
 {
 	const auto exe = ReadFile(exePath);
@@ -117,6 +238,8 @@ static void TestExe(const char* exePath, const char* libPath)
 	}
 	Check(VerifyAll(library, view, nullptr, true) == 0, "VerifyAll: every release row passes");
 
+	TestSeats(library, lib);
+
 	// Each registration stub names the expected string and object: lea rdx, <name> and lea rcx, <object>.
 	const std::uint32_t stubs[5] = { kRanges[kRange_RegMaxRequests].At(), kRanges[kRange_RegMinRequests].At(), kRanges[kRange_RegMaxPoints].At(),
 		kRanges[kRange_RegMinPoints].At(), kRanges[kRange_RegPerScan].At() };
@@ -147,13 +270,7 @@ static void TestExe(const char* exePath, const char* libPath)
 	// T5 and the landing call (Docs/PLAN-LANDING.md). T5 sees every drain: one rel32 reference, and no 8-byte
 	// pointer to the drain anywhere in the image.
 	Check(callers(0x1EA3130) == std::vector<std::uint32_t>{ 0x1886327 }, "the console queue drain 0x1EA3130 has one caller, 0x1886327 in the pass (T5)");
-	{
-		const std::uint64_t  drain = 0x140000000ull + 0x1EA3130;
-		const std::uint8_t   bytes[8] = { static_cast<std::uint8_t>(drain), static_cast<std::uint8_t>(drain >> 8), static_cast<std::uint8_t>(drain >> 16),
-			  static_cast<std::uint8_t>(drain >> 24), static_cast<std::uint8_t>(drain >> 32), 0, 0, 0 };
-		Check(std::search(g_image.begin(), g_image.end(), std::begin(bytes), std::end(bytes)) == g_image.end(),
-			"no pointer to the console queue drain 0x1EA3130 in the image");
-	}
+	Check(PointersTo(0x1EA3130) == 0, "no pointer to the console queue drain 0x1EA3130 in the image");
 	Check(callers(0x17DEC70) == (std::vector<std::uint32_t>{ 0xC68FD9, 0xC7BEE1, 0x155ED0A, 0x155EE45, 0x1689434, 0x16BC5A6, 0x17C6BCA }),
 		"Land 0x17DEC70 has the seven callers of the plan: cow, the lop body, ship HUD land, lopm, the star map (two), the same-body reload");
 	const auto row = [](std::uint32_t i) { return dev::kRows[i].At(); };
@@ -251,11 +368,10 @@ static void TestExe(const char* exePath, const char* libPath)
 	Check(std::memcmp(g_image.data() + 0x18AB8D0, createSiteEntry, sizeof(createSiteEntry)) == 0,
 		"CreateSite entry stores rbx, r9, rdx (integer arguments; the thunk forwards 11 pointer-sized ones)");
 	// No row of ours touches Engine Fixes' vtable slot or marth Loot Fix's main-loop seat.
-	bool clear = true;
-	for (const Seat& s : dev::kRows) {
-		clear &= !patch::TouchesForbiddenSlot(s.At(), 5) && !(s.At() < 0x1888504 + 5 && 0x1888504 < s.At() + 5);
-	}
-	Check(clear, "no dev seat touches 0x4CB9BE8 (Starfield Engine Fixes) or 0x1888504 (marth Loot Fix S10)");
+	bool       clear = true;
+	const auto free = [](const Seat& s) { return !patch::TouchesForbiddenSlot(s.At(), 5) && !(s.At() < 0x1888504 + 5 && 0x1888504 < s.At() + 5); };
+	clear &= std::all_of(std::begin(dev::kRows), std::end(dev::kRows), free) && std::all_of(std::begin(seats::kSeats), std::end(seats::kSeats), free);
+	Check(clear, "no seat, release or dev, touches 0x4CB9BE8 (Starfield Engine Fixes) or 0x1888504 (marth Loot Fix S10)");
 	// Atomic windows: every seat's changed bytes lie in one 8-byte window inside one 64-byte line, so ReplaceBytes installs
 	// and undoes each with one locked compare-exchange. Install writes E8 rel32 over E8 rel32 (BuildRelative 0xE8), so the
 	// changed span is at most the rel32: checked for the worst case (every rel32 byte differs) and for real branch-pool
@@ -266,9 +382,10 @@ static void TestExe(const char* exePath, const char* libPath)
 			const std::uintptr_t w = patch::AtomicWindow(from, count);
 			return w != ~std::uintptr_t{ 0 } && w <= from && from + count <= w + 8 && (w & ~63ull) == ((w + 7) & ~63ull);
 		};
-		bool all = true;
-		for (std::uint32_t i = 0; i < dev::kSeatCount; ++i) {
-			const Seat&          seat = dev::kRows[i];
+		bool              all = true;
+		std::vector<Seat> every(std::begin(seats::kSeats), std::end(seats::kSeats));
+		every.insert(every.end(), dev::kRows, dev::kRows + dev::kSeatCount);
+		for (const Seat& seat : every) {
 			const std::uintptr_t at = 0x140000000ull + seat.At();
 			bool                 ok = seat.bytes[0] == 0xE8;
 			std::uint8_t         worst[patch::kPatchSize];
@@ -285,7 +402,7 @@ static void TestExe(const char* exePath, const char* libPath)
 				count = patch::ChangedSpan(seat.bytes, real, patch::kPatchSize, first);
 				ok &= count > 0 && first >= 1 && first + count <= 5 && covered(at + first, count);
 			}
-			std::snprintf(line, sizeof(line), "dev seat %s at 0x%X: E8 rel32, changed bytes 0x%X-0x%X inside one atomic window (line 0x%X)", seat.name,
+			std::snprintf(line, sizeof(line), "seat %s at 0x%X: E8 rel32, changed bytes 0x%X-0x%X inside one atomic window (line 0x%X)", seat.name,
 				seat.At(), seat.At() + 1, seat.At() + 4, (seat.At() + 1) & ~63u);
 			Check(ok, line);
 			all &= ok;
@@ -295,8 +412,8 @@ static void TestExe(const char* exePath, const char* libPath)
 		Check(patch::ChangedSpan(x, x, 5, first) == 0 && patch::ChangedSpan(x, y, 5, first) == 3 && first == 1 && patch::ChangedSpan(x, z, 5, first) == 5 &&
 		          first == 0,
 			"ChangedSpan: equal bytes trimmed at both ends, none changed gives 0, an inner equal byte is kept");
-		const std::uintptr_t t2 = 0x140000000ull + dev::kRows[dev::kSeat_T2].At();
-		Check(all && dev::kRows[dev::kSeat_T2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
+		const std::uintptr_t t2 = 0x140000000ull + seats::kSeats[seats::kT2].At();
+		Check(all && every.size() == 16 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
 		          patch::AtomicWindow(t2 + 1, 4) == t2 + 1,
 			"every seat's changed bytes lie in one atomic window; T2's full 5 bytes have none (they cross 0x18AD680), its rel32 is the aligned qword 0x18AD680");
 	}

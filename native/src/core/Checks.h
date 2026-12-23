@@ -6,13 +6,13 @@
 
 // Checks of the game code against the addresses and bytes read from Starfield.exe 1.16.244.0
 // (Docs/PLAN-DENSITY-CHANCES.md 5). No OS calls: the plugin runs them on the mapped game, HostTest on the file on disk.
-// The release DLL patches nothing: every row here is verification only. The dev build's observer seats
-// (src/dev/DevSeats.cpp, Kind::CallSite) use the same rows and the same checks.
+// The rows here are verification only: nothing at these addresses is written. The code seats (SeatTable.h, and the dev
+// build's own in src/dev/DevTable.cpp; Kind::CallSite) use the same row type and the same checks.
 namespace ls
 {
 	enum class Kind : std::uint8_t
 	{
-		CallSite,   // dev build only: rel32 of one E8 call redirected
+		CallSite,   // a code seat: the rel32 of one E8 call is redirected
 		CheckCode,  // a function we call (or whose layout we rely on): id, address and first bytes verified, never written
 		CheckData,  // a global we read or write: id -> address only
 	};

@@ -8,9 +8,6 @@ namespace ls::dev
 	// there sees every run and needs no gateway.
 	const Seat kRows[kRowCount] = {
 		{ "T1 block creation call", Kind::CallSite, 51387, 0x76DF30, 0x25A, { 0xE8, 0xD1, 0xDB, 0x13, 0x01 }, 5, 99803, 0x18ABD60 },
-		{ "T2 CreateSite call (block)", Kind::CallSite, 99804, 0x18AD2B0, 0x3CF, { 0xE8, 0x4C, 0xE2, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
-		{ "T3 CreateSite call (scan)", Kind::CallSite, 99811, 0x18AECC0, 0xEA, { 0xE8, 0x21, 0xCB, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
-		{ "T4 CreateSite call (landing)", Kind::CallSite, 99908, 0x18BA850, 0xF7, { 0xE8, 0x84, 0x0F, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
 		{ "T4b request count call", Kind::CallSite, 99803, 0x18ABD60, 0xEBA, { 0xE8, 0x81, 0x0B, 0x00, 0x00 }, 5, 99805, 0x18AD7A0 },
 		{ "T5 console queue drain call (pass)", Kind::CallSite, 99398, 0x1885CB0, 0x677, { 0xE8, 0x04, 0xCE, 0x61, 0x00 }, 5, 113579, 0x1EA3130 },
 		// The console line executor and its queue, as marth Loot Fix's dev self-test drove it (its Docs/PLAN-SELFTEST.md 3.2).

@@ -5,6 +5,7 @@
 #include "Game.h"
 #include "Log.h"
 #include "Options.h"
+#include "Thunks.h"
 
 #include <Windows.h>
 #include <Psapi.h>
@@ -191,6 +192,12 @@ namespace ls::dev
 			}
 			std::string line = Trim(text.substr(at, end - at));
 			at = end + 1;
+			if (line.rfind("bObserve", 0) == 0) {  // every call through a release seat as an `LS seat` line (Thunks.h)
+				const bool on = line.find('=') != std::string::npos && Trim(line.substr(line.find('=') + 1)) == "1";
+				seats::SetObserve(on);
+				log::Line("DT ini observe=%u", on ? 1u : 0u);
+				continue;
+			}
 			if (line.rfind("step", 0) != 0 || line.find('=') == std::string::npos) {
 				continue;
 			}

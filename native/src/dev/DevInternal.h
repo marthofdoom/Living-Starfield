@@ -14,7 +14,7 @@ namespace ls::dev
 	struct DevEvent
 	{
 		std::uint8_t  kind = 0;        // 1 block (T1), 2 site (T2 to T4)
-		char          route = 0;       // site: 'B' T2, 'S' T3, 'L' T4 (INFERRED routes; the log settles them)
+		char          route = 0;       // site: 'B' T2, 'S' T3, 'L' T4
 		std::uint8_t  resultKind = 0;  // site: 0 null (no site), 1 the source itself (no instance), 2 an instance
 		std::uint8_t  drew = 0;        // block: the request count 0x18AD7A0 ran inside the call on this thread (T4b)
 		std::uint8_t  main = 0;        // the engine main thread
