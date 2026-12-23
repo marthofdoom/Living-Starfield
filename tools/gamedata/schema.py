@@ -6,7 +6,8 @@ where code is a struct code or F; a shorter subrecord leaves the trailing names 
 '_rest'), C (condition), Raw. `many=True` collects every occurrence in a list. G is a group of subrecords that
 repeats (perk ranks, leveled entries, responses).
 
-Subrecords without a field are listed by signature, as hex, under '_other'. Names follow the record layouts as
+Subrecords without a field are listed by signature, as hex, under '_other', and those inside a component block
+(BFCB name … BFCE) under '_components'[name], apart from the record's own of the same signature. Names follow the record layouts as
 xEdit's Starfield definitions describe them; only the types below are decoded.
 """
 import struct
@@ -397,12 +398,21 @@ def _add(out, field, value):
 
 def _decode(fields, subs, i, c, out, group=None):
     """Read subrecords from `i` into `out`, up to the end of `group`; returns where it stopped."""
-    first = i
+    first, component = i, None
     while i < len(subs):
         sig, d = subs[i]
         if group and group.end is None and i > first and (sig == group.start or sig not in fields):
             return i
         f = fields.get(sig, False)
+        if sig == 'BFCB':
+            component = out.setdefault('_components', {}).setdefault(_z(d), {})
+        if component is not None and f is False:
+            if sig == 'BFCE':
+                component = None
+            elif sig != 'BFCB':
+                component.setdefault(sig, []).append(d.hex())
+            i += 1
+            continue
         if isinstance(f, G):
             item = {}
             i = _decode(f.fields, subs, i, c, item, f)

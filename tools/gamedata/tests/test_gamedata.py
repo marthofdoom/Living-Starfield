@@ -120,6 +120,20 @@ class Synthetic(unittest.TestCase):
             r = GameData(d, os.path.join(d, 'cache'), ['base.esm', 'one.esm', 'two.esm', 'three.esm']).get('Town')
             self.assertEqual(r['_other']['ACSR'], [b'aaaa'.hex(), b'bbbb'.hex()])
 
+    def test_partial_component_blocks_keep_the_records_own_fields(self):
+        with tempfile.TemporaryDirectory() as d:
+            def block(name, value):
+                return sub('BFCB', name + b'\0') + sub('NAM2', value) + sub('BFCE', b'')
+
+            def wrld(flags, *body):
+                return record('WRLD', 0x800, sub('EDID', b'World\0') + b''.join(body), flags)
+
+            plugin(d, 'base.esm', [wrld(0, block(b'One', b'base'), block(b'Two', b'kept'), sub('NAM2', b'mine'))])
+            plugin(d, 'patch.esm', [wrld(0x4000, block(b'One', b'new!'))], masters=['base.esm'])
+            r = GameData(d, os.path.join(d, 'cache'), ['base.esm', 'patch.esm']).get('World')
+            self.assertEqual(r['_other'], {'NAM2': [b'mine'.hex()]})
+            self.assertEqual(r['_components'], {'One': {'NAM2': [b'new!'.hex()]}, 'Two': {'NAM2': [b'kept'.hex()]}})
+
     def test_load_order_comes_from_the_profile(self):
         with tempfile.TemporaryDirectory() as d:
             data, profile = os.path.join(d, 'data'), os.path.join(d, 'profiles', 'P')
@@ -317,6 +331,14 @@ class GameFiles(unittest.TestCase):
         cell = next(c for c in self.gd.records('CELL') if c['edid'] == 'CityNeonCore')
         for key in ('flags', 'lighting_template'):
             self.assertIn(key, cell)
+
+    def test_partial_world_keeps_its_own_fields(self):
+        r = self.gd.get('DR010World')
+        self.assertTrue(r.get('partial_merged'))
+        full = next(self.gd.copies(r['formid']))
+        for sig in ('NAM2', 'NAM3', 'NAM4'):
+            own = [d.hex() for s, d in full.subrecords() if s == sig][-1]      # the one outside any component
+            self.assertEqual(r['_other'][sig], [own])
 
     def test_level_multiplier_of_an_actor(self):
         config = self.gd.get('Crew_Elite_Lin')['config']

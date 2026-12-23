@@ -60,7 +60,7 @@ def condition(text):
 def named(gd, value):
     """Form ids with their editor ids beside them, for reading."""
     if isinstance(value, dict):
-        return {k: v if k in ('formid', '_other', '_repeated') else named(gd, v) for k, v in value.items()}
+        return {k: v if k in ('formid', '_other', '_repeated', '_components') else named(gd, v) for k, v in value.items()}
     if isinstance(value, list):
         return [named(gd, v) for v in value]
     if isinstance(value, str) and re.fullmatch(r'[^:/\\]+\.es[mpl]:[0-9a-f]{6}', value):
@@ -72,7 +72,9 @@ def named(gd, value):
 def brief(value):
     """Undecoded subrecords as their signatures only."""
     if isinstance(value, dict):
-        return {k: ' '.join(v) if k == '_other' else brief(v) for k, v in value.items()}
+        if '_components' in value:
+            value = {**value, '_components': {k: ' '.join(v) for k, v in value['_components'].items()}}
+        return {k: ' '.join(v) if k == '_other' else v if k == '_components' else brief(v) for k, v in value.items()}
     if isinstance(value, list):
         return [brief(v) for v in value]
     return value

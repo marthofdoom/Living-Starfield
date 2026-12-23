@@ -215,7 +215,7 @@ def _merge(out, new):
             old = out.setdefault(key, {})
             for sig, chunks in value.items():
                 old[sig] = list(dict.fromkeys(old.get(sig, []) + chunks)) if sig.startswith('AC') else chunks
-        elif key in ('_other', '_repeated'):
+        elif key in ('_other', '_repeated', '_components'):
             out.setdefault(key, {}).update(value)
         elif key != 'edid' or value:
             out[key] = value

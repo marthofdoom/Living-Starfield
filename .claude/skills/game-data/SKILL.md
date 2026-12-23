@@ -61,7 +61,8 @@ Find a record:
     $PY -I tools/gamedata records NPC_ --where 'edid~Spacer' --where 'name~.' --limit 20
 
 `--where` takes `field~regex`, `=`, `!=`, `<`, `>`; dotted fields reach into structs and lists. `--full` prints the
-decoded records. Undecoded subrecords are listed by signature; `--raw` shows their hex.
+decoded records. Undecoded subrecords are listed by signature; `--raw` shows their hex. Those inside a component block are under
+`_components`, by component name.
 
 `get` also takes the editor id of a placed reference (`REFR`, `ACHR`).
 
