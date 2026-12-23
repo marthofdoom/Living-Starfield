@@ -43,6 +43,22 @@ No feature code until the open decisions below are settled. Facts read from the 
 - Regional enforcers answer for their own body first (Neon Security on Volii Alpha, and so on). The national authority is the second responder.
 - Outlaw presence is also seeded from the game's own site tags (Fleet 34, Spacers 26, Ecliptic 21, Va'ruun 11 exclusive locations). Terran Armada is an optional row.
 
+## Phase 1c — Human presence everywhere, and the presence cycle (marth, 2026-12-22)
+
+**No system is empty of people.** Vanilla marks some systems `LocTypeNoHumanPresence` (for example Enlil); Living Starfield does not honour that mark. The lowest presence level is **sparse**: settlers, spacers, pirates, prospectors. Presence spreads organically: colonies and mining operations claim new areas over time.
+- Levels per system (first draft): sparse, settled, contested, military. Human-built layouts are possible everywhere, weighted by our level.
+- Override point (READ, `_local/REVIEW-DT-VISIT.md`): `PCM_HumanPresenceCondition` (0x1C3FB6) tests the keyword on system and body and gates `PCM_BlockCreation_OEWorlds_HumanHabitation` (0x23408A); `ClusterNearLocation_Infrastructure`, `_Encampments` and `Hopetown_Encampments` test the keyword directly. On Enlil it removes 118 of 402 layouts. Our state must drive these, not the static keyword.
+
+**The presence cycle** (the logical table that makes the galaxy live and breathe):
+1. Mining (resources) brings jobs.
+2. Jobs bring settlers.
+3. Settlers bring crime: spacers.
+4. Settlers seek help: UC or Freestar arrive (by who claims or borders the system).
+5. UC or Freestar presence makes the area a target for bigger crime outfits (Crimson Fleet, Ecliptic, larger pirate groups).
+6. As UC or Freestar push crime back, peace returns; peace lets settlement grow again (civilians follow peace, as ruled earlier).
+
+**Timescale (Claude's responsibility).** It must run slow enough to feel real and fast enough that the player sees it happen. Derived from measured play pace (game days per real hour of play, how often a player revisits a system), not guessed: see `Docs/PRESENCE-TIMESCALE.md` (to be written).
+
 ## Phase 2 — Escalation as consequence, not a counter
 - SettledLevel rises because of what happens in the world (kills, clears, loot taken, factions moving in), and it falls if nobody holds the ground.
 - Occupancy follows from who wants the place and who can reach it. Dual-faction fights only happen when an attacker has an actual reason and route to be there.
