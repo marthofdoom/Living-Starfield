@@ -310,7 +310,8 @@ namespace
 
 	void Redirects(std::uint8_t* image, bool on, std::vector<Redirect>& list)
 	{
-		for (Redirect& r : list) {
+		for (std::size_t i = 0; i < list.size(); ++i) {
+			Redirect& r = list[on ? i : list.size() - 1 - i];  // backwards: two may lie over the same bytes
 			r.size = r.undo.size() + 12;
 			if (on) {
 				std::memcpy(r.saved, image + r.at, r.size);

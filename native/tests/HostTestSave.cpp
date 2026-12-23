@@ -376,6 +376,7 @@ static void TestFormat()
 	}
 }
 
+// The files of format 1 are frozen (Docs/PLAN-STARTER.md 3.4). `write` only makes one that is not there: a new format's.
 static void TestGolden(const std::string& folder, bool write)
 {
 	State carried = FullState();
@@ -394,7 +395,7 @@ static void TestGolden(const std::string& folder, bool write)
 	} files[] = { { "v1-empty", State{}, Moment{} }, { "v1-full", FullState(), FullMoment() }, { "v1-carried", carried, FullMoment() } };
 	for (const auto& f : files) {
 		const std::string path = folder + "/" + f.name;
-		if (write) {
+		if (write && !std::ifstream(path + ".lsv")) {
 			const Bytes b = WriteFile(f.state, f.moment);
 			Loaded      l;
 			ReadBytes(b, l);
@@ -405,7 +406,7 @@ static void TestGolden(const std::string& folder, bool write)
 		const Bytes       bytes{ std::istreambuf_iterator<char>(a), {} };
 		const std::string text{ std::istreambuf_iterator<char>(b), {} };
 		Loaded            l;
-		const bool        good = ReadBytes(bytes, l) == Verdict::Good && !text.empty() && Dump(l) == text;
+		const bool        good = ReadBytes(bytes, l) == Verdict::Good && !text.empty() && Dump(l) == text && Same(l.state, f.state);
 		char              what[160];
 		std::snprintf(what, sizeof(what), "golden file %s.lsv: reads as its .txt says, and the writer still makes the same %zu bytes", f.name, bytes.size());
 		Check(good && WriteFile(f.state, f.moment) == bytes, what);
@@ -425,7 +426,7 @@ static void TestGolden(const std::string& folder, bool write)
 		const Bytes       bytes{ std::istreambuf_iterator<char>(a), {} };
 		Loaded            l;
 		const bool        read = ReadBytes(bytes, l) == Verdict::Good;
-		if (write) {
+		if (write && !std::ifstream(path + ".txt")) {
 			std::ofstream(path + ".txt", std::ios::binary) << Dump(l);
 		}
 		std::ifstream     b(path + ".txt", std::ios::binary);
@@ -433,6 +434,54 @@ static void TestGolden(const std::string& folder, bool write)
 		char              what[160];
 		std::snprintf(what, sizeof(what), "golden file %s.lsv, %s", f.name, f.what);
 		Check(read && l.noLedger == f.noLedger && l.state.backfillOwed && l.state.sites.entries.size() == f.sites && l.state.spine.bodies.size() == f.bodies && !text.empty() && Dump(l) == text, what);
+	}
+}
+
+// An update of the plugin: a save made with the file of an older stage is loaded, played and saved with this one.
+static void TestUpgrade(const std::string& folder)
+{
+	const State now = FullState();
+	State       w5 = now, w4 = now;
+	w5.spine.bodies[0].flags = 6;  // BODY version 1: flag 1 on Earth was "closed", so it is not an opened one
+	w4.spine = {};
+	State w3 = w4;
+	w3.sites = {};
+	const struct
+	{
+		const char*  name;
+		const State& want;
+	} files[] = { { "w3-full", w3 }, { "w4-full", w4 }, { "w5-full", w5 }, { "v1-full", now } };
+	for (const auto& f : files) {
+		std::ifstream      in(folder + "/" + f.name + ".lsv", std::ios::binary);
+		const Bytes        bytes{ std::istreambuf_iterator<char>(in), {} };
+		Campaigns          c;
+		const std::string  campaign = FolderName(f.want.campaign);
+		Ids                ids;
+		SetCampaign(ids, f.want.campaign);
+		const std::array<float, 5> save = { static_cast<float>(ids.campaign[0]), static_cast<float>(ids.campaign[1]), static_cast<float>(ids.campaign[2]), 42, static_cast<float>(0x123456) };
+		c.files.folders[0][campaign][FileName(42, 0x123456)].bytes = bytes;
+		c.days = 208.375f;
+		c.Frame();
+		c.Load(save);
+		State want = f.want;
+		want.world.tickHour = 5001;  // no world in this session: the hour is the clock's
+		const State held = c.s.Copy();
+		bool ok = Same(held, want) && held.fromSeq == 42 && held.fromKey == 0x123456 && !Logged("!!!!") && !Logged("played without this plugin;") && !c.Precise() && c.files.bad.empty();
+		// Saved again it is a file of today.
+		c.days += 0.5f;
+		c.Frame();
+		const std::array<float, 5> next = c.Save();
+		const Bytes                made = c.files.folders[0][campaign][c.Name(next)].bytes;
+		want.world.tickHour = 5013;
+		Loaded l;
+		ok = ok && next[3] == 43 && ReadBytes(made, l) == Verdict::Good && Same(l.state, want) && l.format == 1 && l.dropped == 0 && !l.noLedger && (l.flags & kFile_Backfill) &&
+		     l.writtenFromSeq == 42 && l.writtenFromKey == 0x123456 && GetLe<std::uint16_t>(Parts(made).Find("BODY")->header.data() + 4) == 2;
+		// And it is loaded like any other. The old file is as it was.
+		c.Load(next);
+		ok = ok && Same(c.s.Copy(), want) && c.files.folders[0][campaign][FileName(42, 0x123456)].bytes == bytes;
+		char what[160];
+		std::snprintf(what, sizeof(what), "upgrade: %s.lsv through a session: every field is in today's state, the next file is one of today, a backfill stays owed", f.name);
+		Check(ok, what);
 	}
 }
 
@@ -904,6 +953,7 @@ void TestSave(const std::string& golden, bool write)
 {
 	TestFormat();
 	TestGolden(golden, write);
+	TestUpgrade(golden);
 	TestFormDisk();
 	TestSession();
 	TestRetention();

@@ -98,3 +98,14 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - `PCM_BlockCreationMinDensity_Standard` / `_POI` are distances in metres within one branch or layout; our writes arrive and are read live. A hard-coded 300 m minimum between requests makes values of 300 or less do nothing.
 - Proof: a test plugin raising `NAM9` on 0x061914 (1 to 3) and 0x23408A (`PCM_BlockCreation_OEWorlds_HumanHabitation`, 4 to 8) took Mars at N=10 from 34.0 to exactly 40.0 sites per block (as predicted), and the first landing from 40.7 to 48.3; distinct layouts 43 to 61. Details: research notes, not in the repo.
 - `LocTypeNoHumanPresence` on a system removes the human-habitation branches through `PCM_HumanPresenceCondition` (0x1C3FB6): 118 of 402 layouts on Enlil.
+
+## Placed sites, saves and form ids (READ in Starfield.exe 1.16.244, then LOG: two game sessions, 2026-12-23)
+- A load keeps the form ids only of the placed sites that are in the world when it begins. All others get new ones: every site in a new run of the game, and within one run every site the engine has removed since the save. The place (body, longitude, latitude) stays; an old id can belong to another form.
+- An examined marker (scan) of a placed site is stored per body under a 12-byte key of the engine, not under the form id: 0x13070C0 -> 0x7B7EB0 -> 0x7B8030; asked by 0x1306E80 -> 0x7B8260. A load gives the key the new form id (0x18107A0), so the scan follows the site (LOG: FF019A70 -> FF0353BA -> FF042936, still scanned). A marker placed by a plugin goes by its form id. The question works for a marker on another planet too.
+- Marker references of sites on other planets exist as forms after a load (LOG: 61 sites on 21 bodies, all resolved).
+- Vanilla removes an examined site like any other: when the player leaves the planet (0x18B1C60) and by age at a save 8 game days later (0x18B9EE0) (LOG: 34 of 38 and 3 of 7 removed, the examined one among them each time). Our guards refused both, and the site was still there.
+- The discovery event of a map marker arrives on worker threads, not on the main thread. A save asked for by a script runs on the main thread.
+- One more placed site kept in the world adds about 1.6 KB to the game's save (1,206,272 / 1,270,448 / 1,515,216 bytes with 1 / 50 / 200).
+- After a load the clock (`GameDaysPassed`) is less than 0.02 game minutes ahead of the save's (LOG, two loads).
+- A completed quest has bit 1 of the flags at `+0x114` set and bit 6 clear.
+- Not seen yet: the event of the hand scanner (`ObjectScannedEvent`) and its thread, a save from the system menu, our message on the HUD.

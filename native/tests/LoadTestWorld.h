@@ -37,7 +37,7 @@ namespace
 	}
 	void GoTo(float days) { Put<float>(g_daysPassed, 0x48, days); }
 
-	bool StartWorld()
+	void WorldModel()  // before StartSaves
 	{
 		static void*            fulls[1] = { g_masterFile };
 		constexpr std::uint32_t words[4] = { 0x00149F, 0x061990, 0x05BD8B, 0x1EF941 };
@@ -96,6 +96,10 @@ namespace
 			g_bodyAsked += GetCurrentThreadId() == Get<std::uint32_t>(Image(), kMainThreadId);
 			return *out = g_whereabouts, out;
 		}));
+	}
+	bool StartWorld()
+	{
+		WorldModel();
 		return StartSaves();
 	}
 

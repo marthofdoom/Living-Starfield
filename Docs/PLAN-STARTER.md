@@ -311,7 +311,7 @@ Size with a full ledger and every body of the installed game (DATA: 1,726 body r
 ### 3.4 Versioning rules
 
 - `native/src/save/readers/V1.cpp` is never edited after the freeze (stage W6). A new format adds `V2.cpp` and a converter to the current in-memory state.
-- `native/tests/golden/` holds one file per released format and per released section version. `HostTest` reads each and compares a text dump.
+- `native/tests/golden/` holds one file per released format and per released section version. `HostTest` reads each and compares a text dump, and the writer must still make the `v1-*` files byte for byte. The files of stages W3, W4 and W5 (`w3-full`, `w4-full`, `w5-full`) and `v1-full` also go through a whole session: loaded, played, saved again as a file of today, loaded once more. No test run writes over a golden file that is there.
 - **Frozen with stage W6 (23 December 2026):** the file and section headers, the identity hash, and every section in the table of `V1.cpp`: `PLUG`, `WRLD`, `SITE`, `SITS`, `PEND`, `UNDR`, `TOMB`, `BODY` (version 2; version 1 is still read), `BDFC`, `SYST`, `FACT`, `EVNT`, `OPTS`. Not a field is added to them, also not at the end: this reader would drop it at the next save. New values of a field that lists kinds (event kinds, flags) are no change of the format.
 - Every number in a record that is a time is a universal hour (u32). No local time is stored anywhere.
 - **New state goes into new sections**, which is not a break of the format. Such a section is written with the carry flag; `V1.cpp` hands it over unread in `state.carried`, and a reader of its own takes it from there. An older DLL carries it from file to file untouched (tested: `v1-carried`), and its plugin indexes stay right because `PLUG` only grows. But an older DLL moves `tick_hour` on without it, so **every simulated section holds the hour it was computed for** and catches up from that.
@@ -714,7 +714,7 @@ marth's ruling: keep the most recent 1,000, or a higher number that is reasonabl
 | Time at load | 2,000 form lookups at reconcile: microseconds each |
 | Rebuild cost | paid only when the player arrives at a site whose engine copy is gone, one site at a time; it does not grow with the number kept |
 | Play | `PLAN-PROCGEN.md` already tests campaigns of 2,000 sites. At the measured pace (about one arrival a play hour, tens of sites seen per landing, few of them touched) 2,000 touched sites is several hundred hours |
-| Why not more | every kept site whose engine copy we protect also stays in the **game's own** save. What one kept site adds to a `.sfs` is not measured (check K10). 2,000 is the number we are willing to try; K10 can lower `kKeepSites` or switch on the cold store below before the playthrough |
+| Why not more | every kept site whose engine copy we protect also stays in the **game's own** save. One kept site adds about 1.6 KB to a `.sfs` (LOG W6, check K10: 1,206,272, 1,270,448 and 1,515,216 bytes with 1, 50 and 200 kept), so 2,000 add about 3 MB. That stands beside saves of tens of MB; the cold store below stays off |
 
 **Past the limit.** When an insert makes the count 2,001, the entry with the oldest `last_touch_hour` that is not pinned leaves the ledger:
 
@@ -1052,7 +1052,7 @@ Each stage is one coding task for a fresh Opus agent with an Opus review. Stages
 | **W3 Per-save file** | done. (a) The six points of 4.5: `core/Notice.*` (10.3), the per-group `live` flag and the per-seat undo, the `__try/__finally` LD2 guard, `next_id` in `esm/generate.py` with its `verify.py` check, the log wording, site id and position in the observe thunks. (b) `save/*`: format 1 reader and writer, `save/FormDisk.h` (3.3), golden file, retention, bcrypt; campaign id; `PreSave`, `PreLoad`, `LoadDone`; the state machine of 4.2 and 4.3 with an empty state (`PLUG`, `OPTS`, `WRLD` header only); "no write while a load is open" (section 8) | W2 | every case of 3.5 passes in `HostTest` and `LoadTest`, with the failed load and the load that raises an access violation; the six rows of 4.5 each have their test; `Range` rows of 3.3 |
 | **W4 Ledger and protection** | `sites/*`: protected set, guards, create observers, marker queue, **two sinks** (discovered, examined), the three touches, `SITE` (with `marker_category`), `SITS`, `PEND`, `UNDR`, `TOMB`, reconcile, the backfill walk of 6.4, the limit, the count limit | W3 | 12.1 items 3 to 6 |
 | **W5 Spine** | `spine/*`: body and system tables from the engine calls of 7.2, built in the frame job; store, clock, tick driver, tunables, factions (`factions.toml`), mission bodies with the quest test of 7.7, `BODY`, `BDFC`, `SYST`, `FACT`, `EVNT`, the band global | W3 | 12.1 items 7, 8 |
-| **W6 Run and freeze** | one automated session (12.2) on the dev build, then on the release; fixes; then golden file V1 frozen, upgrade test, DLL-absent test | W1 to W5; marth's go for the launch | every K check answered; `STATUS` and `GAME-FACTS` updated |
+| **W6 Run and freeze** | done: the two sessions of 12.2, format 1 frozen (3.4), upgrade test, DLL-absent test. It was: one automated session (12.2) on the dev build, then on the release; fixes; then golden file V1 frozen, upgrade test, DLL-absent test | W1 to W5; marth's go for the launch | every K check answered, or listed as open in 12.2; `STATUS` and `GAME-FACTS` updated |
 | **W7 Map data and travel targets** | 6.6: `MapView`, `TravelToSite`, marker flags (bits 0, 1, 4, 5) after a rebuild | W6; the landing call in the release build | 12.1 item 12; K11 |
 | **W8 Travel time** | Section 16: the option record, seats TT1 to TT6 (group S-travel), the watcher and the charge in the frame job, `travel/Charge.h` | W5 (the star of a body, the ready test of 7.2); W3 | 12.1 item 13; K12 |
 
@@ -1070,11 +1070,11 @@ The ESM never loses a record between stages.
 2. Layout witnesses as `Range` rows: the record writes of `CreateSite` (0x18ABB4D to 0x18ABB9F: position at `+0`, form at `+0x10`), the walker's array formula (0x5932A2), the file list (0x598449, `+0x38`), the load function's two calls and the test between them (0x184177A to 0x184178B), the one return of 0x1815620 (`B0 01` at 0x1817821), the marker flag stores (0x208046B `83 48 18 20`; 0x206AAE8; 0x2076408), the surface map's test (0x16D3EA2).
 3. `ProtectedSet`: insert, lookup, full-table behaviour, concurrent readers with one writer, the table swap under readers.
 4. Identity: fixed test vectors (name case, negative zero, the same position with two layouts gives two identities, fixed place, weak form); the same on g++ and MSVC.
-5. Per-save file: round trip of every section; truncated file; bad CRC in header and in one section; unknown tag with and without the carry flag; **a carried section survives three saves in which `PLUG` grows**; a record longer and shorter than known; newer oldest-reader number (no write, amnesty); temp-then-rename order; a file taken back from `trash\`; every golden file.
+5. Per-save file: round trip of every section; truncated file; bad CRC in header and in one section; unknown tag with and without the carry flag; **a carried section survives three saves in which `PLUG` grows**; a record longer and shorter than known; newer oldest-reader number (no write, amnesty); temp-then-rename order; a file taken back from `trash\`; every golden file; the files of older stages through a session (3.4).
 6. Ledger: create -> touch (each of the three) -> save -> load -> reconcile with all ids resolving, with 3 of 200 missing (marked gone, precise) and with 50 of 200 missing (the walk decides: gone, precise in the first of three loads); a walk whose ids do not resolve, or an empty world, marks nothing; a gone entry, weak or not, comes back at its place; a `gone` identity created again is revived; removal ring; `PEND` pruning; `UNDR`: a run-time reference is dropped and owes the backfill, which finds the site; a plugin's is replayed; an id that is a worldspace, a cell or a location is never read as a reference; an old id that is a worldspace in no record, and an entry without a position (6.4); such entries missing after a load owe the backfill, which keeps the site under its new id in the same frame, once; twelve sites entered by a backfill are five log lines and a total; entries with an old load stamp dropped; the limit: entry 2,001 pushes out the oldest unpinned one into `TOMB`, pinned ones stay; backfill owed carried over three files and cleared by a backfill; a backfill with one unresolved marker keeps the flag and protects the record; a backfill with sites that have no location or no marker entry (`no_marker`) and none unresolved clears the flag; the walk over a stand-in manager with empty slots (`next == -1`), two bodies and three tiles; `uPlanetContentMaxSavedOverlays` counts only other planets.
 7. Spine: new campaign start values (every body present, none at level 0, the marked bodies closed); a completed quest opens its body; tick catch-up of 1, 800 and 2,400 hours gives the same state as hour-by-hour with saves in between; clock going back; `cleanup_due` for day lengths 4, 24, 50, 153 and 5,832 hours (4, 24, 50, 72, 72) and without a spin (24); landing again on the same body; the event log in order while ticks are caught up; the band 0 from the begin of a load; a body whose plugin is missing is kept and written back.
 8. Tunables: every default inside its range. Faction id 64 fails the build.
-9. `LoadTest`: the DLL in the stand-in prints READY with 13 seats; a changed byte at any seat refuses that group only; a save, a load and a removal driven through the stand-in seats produce the file, the reconcile line and a refused removal. **The state machine cases:** a load that returns false, then a good load of another campaign, then a save (the file carries the new campaign and its own state); a load left by a thrown exception; a save between `LoadDone` and the first frame (no file, globals untouched); the same save loaded twice; a save while a load is open.
+9. `LoadTest`: the DLL in the stand-in prints READY with 13 seats; a changed byte at any seat refuses that group only; a save, a load and a removal driven through the stand-in seats produce the file, the reconcile line and a refused removal. **The state machine cases:** a load that returns false, then a good load of another campaign, then a save (the file carries the new campaign and its own state); a load left by a thrown exception; a save between `LoadDone` and the first frame (no file, globals untouched); the same save loaded twice; a save while a load is open. **A session without the DLL:** a save with it, then the seats taken out, that save loaded, thirty hours, a discovery and a save, then the DLL again: the absence is seen by the clock, the backfill enters the discovery, the hours are caught up, header flag 2 is set and flag 8 is not, and the next load finds nothing amiss.
 10. `esm/verify.py`: 2.1 and 2.2.
 11. Imports: KERNEL32, SHELL32, ole32, bcrypt. Two builds byte-identical. Serialize + write of 0, 200 and 2,000 ledger entries under 5 ms without the flush (this was game check K8).
 12. W7: `MapView` over a ledger of 2,000; `TravelToSite` refuses an entry without flag 512; marker flags after a rebuild in the stand-in.
@@ -1107,6 +1107,21 @@ The list is the shorter one of the review. marth is asked again before the launc
 
 Advancing the clock by 8 days: the rig calls the calendar's own function from the frame job, `0x18778E0(calendar, hours x 3600 / TimeScale)` with the live `TimeScale` (READ, 16.1: the argument is real seconds; 192 hours on the ground are 46,080). Section 16 uses the same call.
 
+**State after stage W6** (LOG, two sessions on 23 December 2026; the second: dev 17 pass, 0 fail, 6 skipped, release pass):
+
+| Check | Answer |
+|---|---|
+| K0, K5, K6b, K7, KQ, KT | pass; Earth to Mars 78,341 (thousand km) |
+| K1b | a scripted save runs on the main thread. A menu save was not made (nothing presses keys): open, nothing depends on it |
+| K2 | dev: 60 of 60 resolve. Release over a restart: `attached=5 resolved=0` at the first load, `resolved=5 attached=0` at the second, precise both times; the save's clock 0.01 and 0.00 game minutes ahead of the file's |
+| K3 | 4 discoveries, all four sent on worker threads, none on the main thread. A scan stored by the engine's own function keeps its site. **Open:** the event of the hand scanner and its thread; it needs a human |
+| KB | 61 records on 21 bodies, `unresolved=0 unknown=0`; a marker scanned on one body answers 2 from another |
+| K4 | vanilla removed the touched site by R2 and by R4; with the guards it was refused once on each route and stayed, 31 of 37 untouched ones went. R5 was not seen to ask |
+| K8 | flush 1.1 to 5.8 ms, median 2.3 (8 saves) |
+| K10 | about 1,552 bytes of `.sfs` a kept site; our file 28,857 bytes with 200 |
+| KM | the message was sent; whether the HUD draws it is **open** (the screenshots caught a loading screen) |
+| K6, K9, K11, K12 | not run: no save near the Unity; optional; with W7; needs the star map |
+
 ### 12.3 Before the real playthrough (release build)
 
 1. K2 to K4 and K7 repeated on the release DLL, both list profiles (Baseline, Overlap).
@@ -1130,12 +1145,12 @@ Nothing is owed before coding. "Game" = the one thing the exe cannot tell; each 
 | R3 | form id <-> (file, local id) | READ (r4) | 3.3 | none |
 | R4 | body and system data | READ (r4) | 7.2 | KT: the self-check line (the calls were read, never run by us) |
 | R5 | `MapMarkerDiscoveredEvent` | READ (r4) | 6.3 | K3 prints the sink's thread |
-| R5b | all discovered markers | READ (r4) | 6.4 | **KB: do marker forms of sites on other planets resolve after a load** (INFERRED yes). If not, those records count as `unresolved`: the backfill keeps them protected and stays owed |
+| R5b | all discovered markers | READ (r4) | 6.4 | none: KB has shown that marker forms of sites on other planets resolve after a load |
 | R7 | the name route | not read | 6.3 | only if K2 fails; nothing in W3 to W8 needs it |
 | R9 | condition item layout | not read | | items 6 and 7, not this plan |
 | R10, TR4 | calendar advance | READ (r4) | 16.1 | K12 |
 | R11 | quest completed | READ (r4) | 7.7 | KQ (free line) |
-| R12 | hand-scanner marker scan | READ (r4): no seat, `ObjectScannedEvent` | 6.3 | K3: the event's thread; the sink is written for any thread |
+| R12 | hand-scanner marker scan | READ (r4): no seat, `ObjectScannedEvent` | 6.3 | still K3: the event's thread (needs a human); the sink is written for any thread |
 | R13 | star-map entries | READ (r4), partial: marker-backed entries only | 6.6 | none for W7 |
 | R14 | instance -> record | READ (r4): the walk of 6.4 | 6.3 | none |
 | R15 | record bytes `+0x28` to `+0x31` | READ (r4): `+0x2C` state, `+0x30` scanned, **set at creation too, under a condition** (0x18ABB8B; 6.4 step 3); `+0x28` the request's type (1 = landing spot), `+0x31` unknown and unused | 5.1 | none |
