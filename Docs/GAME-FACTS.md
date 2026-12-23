@@ -92,6 +92,19 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - So a never-landed planet cannot be reached by console alone: a test needs the game's own landing function called from a DLL, or a save in orbit.
 - Enlil (EnlilStar 0x5E5CD) is 21.2 ly from Narion and 24.5 ly from Alpha Centauri (STDT BNAM positions). Enlil IV: PNDT 0005DEDA, LCTN 0001B707, system keyword LocTypeNoHumanPresence.
 
+## The landing function and the ship (read in Starfield.exe 1.16.244 on 2026-12-23; RUN only on foot without a ship)
+
+- `Land` 0x17DEC70 (id 97897) tests nothing of the player's ship. Its callers do: the star map's landing (0x17E2810) asks for a ship in space (0x2116840, 0xB58D50) that is not in a grav jump (0x211A7B0); the star map's course (0x16BBDE0) undocks a docked ship (0x2139810, then 0x2138E90) and pays the fuel (0x210ED60) before it lands. Called alone it burns no fuel at any distance.
+- On foot with a home ship and no marker, `Land` looks for a landing place and the ship comes along. It makes no travel request when the cell does not resolve.
+- 0x2116840 answers with the ship whose interior the player is in, by the cell's type byte (1 or 5). That a station's interior counts too is INFERRED.
+- Typed console lines wait in a queue (0x591DC08: blocks of 32 slots of 0x130 bytes, the text at +0x50) and run in the main pass, in the drain 0x1EA3130.
+
+## Map markers set by a script (read in Starfield.exe 1.16.244 on 2026-12-23, not seen running)
+
+- Flags at +0x18 of the marker data: bit 0 visible, bit 1 fast travel allowed, bit 4 shown on the star map, bit 5 discovered; bit 2 keeps a marker off the star map. The star map wants bits 0 and 4 and a live reference (0x16841A4).
+- `SetMarkerDiscovered` (0x2080440) stores bit 5, `EnableFastTravel` (0x206C400) bit 1, `SetMarkerVisibleOnStarMap` (0x2080560) bit 4. Each marks the reference changed; only `EnableFastTravel` sends the event that refreshes the maps (0x1A1C890). None sends the discovery event. `AddToMap` stores bit 0 and shows a message.
+- The engine shows the markers of a site with 0x18BBC40: bit 4, then bits 0 and 1; it leaves out references with form flags 0x820.
+
 ## Sites per block are capped by branch quotas (READ, then PROVEN in game 2026-12-22)
 - Each planet-content branch (`PCBN`) carries a quota in `NAM9` (component +0x54), checked at 0x768260 and 0x7685D0 ("Placed too many times in this planet world"). Sites per block equal the sum of the quotas of the branches that apply: 34 on Mars, 26-29 on Enlil IV.
 - Above 10 requests per block, more requests only move sites closer to the ship; they do not add sites.

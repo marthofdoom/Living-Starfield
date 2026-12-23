@@ -12,7 +12,7 @@ Engine function names are mine unless a string in the exe gives them. Sources no
 
 Stages D and R (density, site chances, the settings group) are built and on `main`; their plan is `PLAN-DENSITY-CHANCES.md`.
 
-**Names.** The stages of this plan are W1 to W8 (the generator owns G0, G1.x). Seat groups are S-save, S-sites, S-create, S-travel. Readings are R1 to R16 and TR1 to TR4 (all delivered, section 13). Game checks are K0 to K12 and KB, KM, KQ, KT. The old probes of revision 1 are called "old probe 0 to 3". The five removal routes of 5.1 keep their log names R1 to R5; where a reading is meant, the text says "reading".
+**Names.** The stages of this plan are W1 to W8 (the generator owns G0, G1.x). Seat groups are S-save, S-sites, S-create, S-travel, S-land. Readings are R1 to R16 and TR1 to TR4 (all delivered, section 13). Game checks are K0 to K14 and KB, KM, KQ, KT. The old probes of revision 1 are called "old probe 0 to 3". The five removal routes of 5.1 keep their log names R1 to R5; where a reading is meant, the text says "reading".
 
 ---
 
@@ -749,13 +749,24 @@ marth's ruling: the finished map shows discovered installations and their status
 |---|---|---|
 | Engine copy alive (hot) | the engine's marker, with its saved flags (vanilla behaviour) | vanilla fast travel, and ours |
 | Engine copy gone, entry kept (cold, or lost) | none until the site is built again | ours |
-| Built again from the seed | at the first frame the new instance and its marker resolve, we set the marker's flags to visible, travel allowed and discovered (bits 0, 1, 5: the three stores the Papyrus natives make, then the "changed" mark, vtable `+0xB8` with 0x80000000, READ in 0.2), and store the new `marker` and `instance` in the entry. 0x1A1C890 only sends the engine's "travel marker changed" event (READ (review)); we call it as `EnableFastTravel` does, so the engine's maps refresh | both |
+| Built again from the seed | at the first frame the new instance and its marker resolve, we set the marker's flags to visible, travel allowed, shown on the star map and discovered (bits 0, 1, 4, 5: the stores the Papyrus natives make, then the "changed" mark, vtable `+0xB8` with 0x80000000, READ in 0.2), and store the new `marker` and `instance` in the entry. 0x1A1C890 only sends the engine's "travel marker changed" event (READ (review)); we call it as `EnableFastTravel` does, so the engine's maps refresh | both |
 
 Setting flag bit 5 ourselves does not fire the discovery event again (INFERRED from 0x2080440, which only stores and marks; check K11), so a rebuilt site is not "discovered" twice and gives no second reward.
 
 **Our travel call.** `TravelToSite(identity)`: the landing call of `PLAN-LANDING.md` with the entry's planet, longitude and latitude (`Land` 0x17DEC70, id 97897, RUN in the dev build; it moves to release in W7). It works for hot and cold sites alike, from the surface or from the ship, in any system. The site is built during arrival: by the engine if its copy is alive, else by the rebuild route. Travel is allowed when flag 512 is set: the site was discovered or examined. That is our rule; the engine's surface map accepts a discovered marker or one a script added (`0x120`), and knows nothing of a scan. The time charged for the trip is section 16's.
 
 **What W7 builds:** `MapView`; `TravelToSite` behind a dev console command and a function the map screen will call; the marker re-flagging after a rebuild; tests. **What it needs:** stage W6 (frozen record) and the release landing call.
+
+**As built (W7).** Files: `sites/MapView.*`, `sites/Travel.*` (class `Traveler`), `sites/Reflag.cpp`, `travel/Landing.*` (the landing call, shared with the dev build's test landings), `travel/LandSeats.*` (its addresses and the function of the map screen), `core/LandRows.cpp`, rows for the marker functions in `core/SiteRows.cpp`; dev only `dev/ConsolePeek.*` and `dev/ConsoleOrders.cpp`. No field and no section of format 1 changed.
+
+- **The landing call leaves from seat T5**, the pass's call of the console queue drain (0x1886327, in 0x1885CB0, id 99398, +0x677: `E8 04 CE 61 00` -> 0x1EA3130, id 113579). A typed `cow` runs `Land` inside that drain (RUN), so our call stands where the engine's own stands: main thread, outside the frame job. The frame job itself must not call it: it runs inside the renderer submit under SFSE's task mutex, and `Land` runs whole frames of its own (`PLAN-LANDING.md`). T5 is the 20th release seat, a group of its own (S-land); a changed byte costs the trips alone.
+- **`TravelToSite(identity)`** (`travel/LandSeats.h`), any thread, one trip at a time; `LastTrip()` says how it goes. The frame job finds the entry and its planet; the seat waits while a travel request, a writer of the planet state, a load, a reset or a save or load request is there (30 s, then it gives up), asks the ship, and calls `Land(out, body, {longitude, latitude}, 0, false, 0)`, `cow`'s own arguments. A load in between ends it. The mark of 16.3 is set only after the game has asked for the travel, so a refused trip costs nothing.
+- **The ship.** `Land` tests nothing of it; its other callers do (READ). The star map lands from a ship in space only when it does not jump (0x17E2842 to 0x17E286C), and undocks a docked one first (0x16BC1C0). We ask the same functions: ship of the player 0x2116840 (id 119881), in space 0xB58D50 (63482), grav jump under way 0x211A7B0 (119914), docked 0x2139810 (120230). In a jump, and docked in space, the trip is refused with a reason. INFERRED: aboard a station counts as docked.
+- **A trip burns no fuel and asks for no fuel or range.** The star map pays through 0x210ED60 before its landing; ours is a debug-like landing at any distance. It costs the time of section 16. Nor does it ask whether the game allows fast travel at the moment (combat, a quest's lock). Both are for the map screen to decide and to ask; until then only the dev build can start a trip.
+- **A fixed place** (kind fixed, no position in the entry) is refused: "its place is not known". It has a marker of the plugin, so the engine's own fast travel reaches it.
+- **The marker of a rebuilt site** (`Reflag.cpp`): asked for when an entry gets a new instance, and after a load for every entry that was built again before; only when the site was **discovered** (a scan or a visit leaves the engine's marker unknown in vanilla too). The marker is looked for at once, then every second for ten minutes. One that is discovered already is only written to the entry. Else bit 0 is stored, then the functions behind the Papyrus natives run: `SetMarkerVisibleOnStarMap` 0x2080560 (id 118459, bit 4), `SetMarkerDiscovered` 0x2080440 (118457, bit 5), `EnableFastTravel` 0x206C400 (118275, bit 1, last because it sends the maps' event 0x1A1C890). Each marks the reference changed. They are called with a null VM, which they touch only in their error path (READ). Bit 0 has no silent native: `AddToMap` shows a message. Bit 2 is not touched.
+- **`MapView`** is an immutable copy (sites, bodies, systems; lists by body, system, holder, condition; find by identity), made by the frame job when `MapSource::Want()` was called, held through a `shared_ptr`; a load forgets it. Each site carries the reason why a trip to it is refused, or none. 2,000 sites, 300 bodies: under 1 ms in `HostTest`.
+- **Dev console:** `ls map` (the known sites in the log, one line each with its number), `ls travel <number>`, `ls travel` (how the last one went). The game's queue 0x591DC08 is read before each drain and never written; the game then says that it does not know the command.
 
 **Reading R13 (READ (r4), partial, enough for W7).** The star map builds a body's marker entries from the component store (body -> records with position and worldspace form id, 0x772030), resolves each worldspace, and takes the markers from its persistent cell (`[ws + 0xD8]`, 0xAF02B0). It keeps an entry only for a **live reference** with flag bits 0 and 4 set and bit 2 clear (0x16841A4 to 0x16841C0); a null reference is skipped. So a cold site, whose engine copy is gone, **cannot be shown on the engine's star map as a marker**; it shows on ours, and on the engine's again once it is rebuilt and its marker flagged (add bit 4 to the three bits of the table above). This is proven for entries backed by a marker (0x1684020) only. The list builder 0x1688B60 also adds entries through 0x167BF60 (at 0x1688DCC) and 0x167D0D0 (at 0x1688DD7; it seems to be the player's own location); neither was read in full. Not read: map targets without a marker and quest targets. W7 depends on none of this.
 
@@ -903,6 +914,8 @@ DATA: five `PNDT` records of Starfield.esm carry `LocTypeNoHumanPresence`, and s
 | The two event sinks (discovered, examined) | the sender's thread: a frame task-graph job, or the UI or its queue (READ (r4); not proven main, so any thread). The sender holds engine locks | one field read of the reference, push under the queue mutex, return 0 | engine calls, the manager's lock, the state lock, logging, allocation beyond the queue's reserved space |
 | Backfill walk (6.4) | frame job | take the manager's lock `+0x300` (recursive, exclusive), copy plain values, release | call anything under that lock; take it anywhere but in the frame job |
 | TT1, TT2 (stage W8) | TT1: the thread of the fade callbacks; TT2: the thread of the ship update (neither identified; K12 prints both) | TT1: two atomic stores. TT2: a copy of at most 16 x 8 bytes under a sequence counter | engine calls, logging, allocation, any lock |
+| T5 (stage W7) | engine main thread, once a pass, behind the console drain; no lock of ours, not under SFSE's task mutex | the trip of 6.6: engine calls, `Land` (it runs whole frames, the frame job among them), logging | hold the state lock |
+| `TravelToSite`, `LastTrip`, `MapSource::Want`, `Latest` | any | atomics; `Latest` copies a pointer under a mutex of its own | |
 | TT3 to TT6 (stage W8) | the thread that hands the request in (K12 prints it) | two atomic stores; TT6 reads one byte of the request | the same |
 | Player message (10.3) | frame job only | the five engine calls of 10.3 | be called from a thunk or a worker |
 | Our worker | ours | file retention; later the generator | engine calls |
@@ -965,6 +978,8 @@ W8 as built: `travel/Charge.h` (the rule of 16.2), `travel/Watcher.*` (what the 
 - **A system's visits from orbit** (the W5 note above) are not in section 16 and are not built.
 - **The player message** of a refused group is used for S-travel as for the others (10.1), although section 11 says W8 does not use it.
 
+W7 as built: 6.6. `Land` moved from the dev table to `core/LandRows.cpp`; `CMakeLists.txt` and `build.sh` name the new files.
+
 Precise mode is tied to the load count it was decided for: from the start of a load until the frame job has resolved the ledger again, every guard says no.
 
 Rules: no OS calls in `ProtectedSet`, `Ledger`, `Identity`, `CoSaveRead/Write` byte code, `Store`, `Clock`, `Tick`, `Tunables`; they run in `HostTest` on Linux. One file per mechanism, none over about 400 lines.
@@ -979,14 +994,14 @@ Added to that layout since: `native/src/core/Notice.*` (10.3, W3), `native/src/s
 | `native/build.sh:31-38` | the forbidden-slot guard names `src/core/Patch.h` |
 | `native/build.sh:70`, `:155` | "no `Patch` in the release sources / object list" becomes: only `core/PatchMemory.cpp` may name `VirtualProtect` (`:132`), only `core/Seats.cpp` may call `ReplaceBytes`, and the release seat list equals the table of 10.1 |
 | `native/build.sh:135` | imports: KERNEL32, SHELL32, ole32, bcrypt |
-| `native/build.sh:186` | the release READY line: `patches=` 13 (or 12 without P7); 19 from stage W8 (TT1 to TT6) |
+| `native/build.sh:186` | the release READY line: `patches=` 13 (or 12 without P7); 19 from stage W8 (TT1 to TT6), 20 from W7 (T5) |
 | `native/src/Main.cpp:118-128` | `LogCampaign` moves to `save/CampaignId.cpp` |
 | `native/src/Main.cpp:137-175` | `Job()`: steps 1 to 5 of 4.3 before the poll at `:172`; the `LoadWatch` branch `:152-158` stays as the cross-check |
 | `native/src/Main.cpp:203-246` | `OnDataLoaded`: after `VerifyAll` (`:221`) plan and install the seat groups, register the marker sink, build the body and system tables; all before `AddTaskPermanent` (`:242`) |
 | `native/src/Main.cpp:313` | the trampoline query leaves the dev `#ifdef` |
 | `native/src/core/Checks.h:59-93`, `Checks.cpp:95-110` | new rows of section 14 |
 | `native/src/game/Game.h:36-65` | offsets of section 14 |
-| `native/src/dev/DevTable.cpp:11-13`, `DevSeats.cpp:186-282` | T2 to T4 rows and the plan/install code move to `core/Seats.cpp`; the dev build keeps T1, T4b, T5 and subscribes to the create events |
+| `native/src/dev/DevTable.cpp:11-13`, `DevSeats.cpp:186-282` | T2 to T4 rows and the plan/install code move to `core/Seats.cpp`; the dev build keeps T1 and T4b (T5 until W7) and subscribes to the create events and to the drain |
 | `native/tests/HostTest.cpp:74` (`TestExe`), `:806` | new rows, caller-count proofs, and the new suites of 12.1 |
 | `native/tests/LoadTest.cpp` | stand-in call sites for the seats; drives save, load (good, false, thrown), creation and removal through them |
 | `esm/ids.toml:14-23`, `:243-247` | ranges and reserved ids of 2.2; the one record of 2.1 |
@@ -1007,9 +1022,10 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | S-sites | P1 to P6; P7 optional | 5.6. Blocks the playthrough |
 | S-create | T2 to T4 | ledger entries take planet, layout and position from the fallback of 6.3, or get weak identities; the rest works |
 | S-travel (stage W8) | TT1 to TT6 | no travel time: nobody knows who started a trip (16.3) |
+| S-land (stage W7) | T5 | no direct trips to known sites (6.6); one log line, one player message. The dev build has no seats of its own then |
 | settings | none (no patch) | as today |
 
-Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes` (one locked 8-byte exchange per seat; READ: each rel32 field of the 19 seats lies inside one 64-byte line).
+Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes` (one locked 8-byte exchange per seat; READ: each rel32 field of the 20 seats lies inside one 64-byte line).
 
 ### 10.2 Mods in the test list
 
@@ -1025,6 +1041,8 @@ Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes`
 | Gallion | none | none |
 | A mod that deletes or re-creates sites through its own calls of `RemoveOne` | not seen in the list | its DLL would be a caller outside the exe; our seats do not see it; the reconcile pass marks the entry gone (6.4) |
 | A mod that changes travel time or the timescale | not in the list | section 16 adds time through the engine's own calendar call and reads the live `TimeScale` and the two flight settings at each charge, so it follows a mod that changes them; two mods that both add time would add twice. The option of 16.4 turns ours off |
+
+W7: the same search for T5 (ids 99398 and 113579, their addresses, the five bytes) and for the functions of 6.6 finds none of them in the other 7 installed DLLs; the one hit of 99398, in Starfield Engine Fixes, is the distance of a call. marth Loot Fix's 0x1888504 is another call.
 
 READ (review): the installed SFSE DLLs hold none of our seat ids apart from the two rows above and our own dev DLL. A byte search cannot see plugins that find code by pattern. Repeated for TT1 and TT2 in stage W8 (ids 97619, 119862, 99158, 119839 and their addresses): no hit in the 7 installed DLLs. Repeated for TT3 to TT6 (ids 94930, 94697, 102646, 102937, 97897, the seats and the functions): Starfield Engine Fixes redirects 0x16D3CD2 and 0x15F653C, two calls of 0x1A28CD0; none of our seats is there, and TT6 sees the trip when its replacement calls the original. Its bytes `E9 71 01 00 00` look like id 94697 and are jumps.
 
@@ -1062,7 +1080,7 @@ Each stage is one coding task for a fresh Opus agent with an Opus review. Stages
 | **W4 Ledger and protection** | `sites/*`: protected set, guards, create observers, marker queue, **two sinks** (discovered, examined), the three touches, `SITE` (with `marker_category`), `SITS`, `PEND`, `UNDR`, `TOMB`, reconcile, the backfill walk of 6.4, the limit, the count limit | W3 | 12.1 items 3 to 6 |
 | **W5 Spine** | `spine/*`: body and system tables from the engine calls of 7.2, built in the frame job; store, clock, tick driver, tunables, factions (`factions.toml`), mission bodies with the quest test of 7.7, `BODY`, `BDFC`, `SYST`, `FACT`, `EVNT`, the band global | W3 | 12.1 items 7, 8 |
 | **W6 Run and freeze** | done: the two sessions of 12.2, format 1 frozen (3.4), upgrade test, DLL-absent test. It was: one automated session (12.2) on the dev build, then on the release; fixes; then golden file V1 frozen, upgrade test, DLL-absent test | W1 to W5; marth's go for the launch | every K check answered, or listed as open in 12.2; `STATUS` and `GAME-FACTS` updated |
-| **W7 Map data and travel targets** | 6.6: `MapView`, `TravelToSite`, marker flags (bits 0, 1, 4, 5) after a rebuild | W6; the landing call in the release build | 12.1 item 12; K11 |
+| **W7 Map data and travel targets** | built; K11, K13 and K14 not run. 6.6: `MapView`, `TravelToSite`, marker flags (bits 0, 1, 4, 5) after a rebuild | W6; the landing call in the release build | 12.1 item 12; K11, K13, K14 |
 | **W8 Travel time** | Section 16: the option record, seats TT1 to TT6 (group S-travel), the watcher and the charge in the frame job, `travel/Charge.h` | W5 (the star of a body, the ready test of 7.2); W3 | 12.1 item 13; K12 |
 
 W3 is next and is one task. W4 and W5 can run side by side after W3 (they touch different folders; both add sections through the same writer interface, which W3 fixes). W7 and W8 can ship after the first playthrough save: they add no section and change no record.
@@ -1086,7 +1104,7 @@ The ESM never loses a record between stages.
 9. `LoadTest`: the DLL in the stand-in prints READY with 13 seats; a changed byte at any seat refuses that group only; a save, a load and a removal driven through the stand-in seats produce the file, the reconcile line and a refused removal. **The state machine cases:** a load that returns false, then a good load of another campaign, then a save (the file carries the new campaign and its own state); a load left by a thrown exception; a save between `LoadDone` and the first frame (no file, globals untouched); the same save loaded twice; a save while a load is open. **A session without the DLL:** a save with it, then the seats taken out, that save loaded, thirty hours, a discovery and a save, then the DLL again: the absence is seen by the clock, the backfill enters the discovery, the hours are caught up, header flag 2 is set and flag 8 is not, and the next load finds nothing amiss.
 10. `esm/verify.py`: 2.1 and 2.2.
 11. Imports: KERNEL32, SHELL32, ole32, bcrypt. Two builds byte-identical. Serialize + write of 0, 200 and 2,000 ledger entries under 5 ms without the flush (this was game check K8).
-12. W7: `MapView` over a ledger of 2,000; `TravelToSite` refuses an entry without flag 512; marker flags after a rebuild in the stand-in.
+12. W7: `MapView` over a ledger of 2,000 (each site once in each of its lists, a reader beside the writer, a load forgets it); `TravelToSite` refuses an entry without flag 512, without a place, of a planet that is not there, in a jump, docked in space; it waits for a busy game and gives up after 30 s; a load ends it at each step; `Land`'s answers; no time charged for a refusal. Marker flags after a rebuild in the stand-in: late markers, one already discovered, a disabled one, two markers, 300 at once, a load in between, a site only scanned. The names of the three natives and the calls of the ship tests against the exe. `LoadTest`: `rebuilt` (both DLLs), `maptrip` (dev: from the typed line to `Land`, a gone site, the time it costs).
 13. W8: the hours for the example trips of 16.5 from distances handed in by a stand-in for 0x911190 (the real values are DATA, computed by the test from the plugin files); the seconds handed to the calendar for the same hours at `TimeScale` 5, 15 and 30, and no call at 0 or below; a route of three legs against its straight distance; a captured route whose last entry is not the new system (straight distance used); a route whose entries carry a cell or 0 as body id (the legs still count, by star); a distance not known, raw 1.797e308, in both units (nothing charged, no infinity in the arithmetic); option off charges nothing; a body of 0 between two bodies; a load between two polls charges nothing; a pending request delays the charge; a trip the engine already charged (TT1) is not charged again; S-travel absent: nothing; a move the player did not start: charged once, and nothing with the other rule of 16.2; a galaxy or calendar that is another one costs nothing; a flight that leads to no other body does not free the next trip; the first body after a load needs two polls; another ship's jump leaves no route and no mark; an autosave asked for: charged in the second frame.
 
 ### 12.2 The one game session (dev build, automated with the existing landing call and console route; logs only)
@@ -1109,8 +1127,10 @@ The list is the shorter one of the review. marth is asked again before the launc
 | K8 | moved to `HostTest`; here only the flush time under Proton is printed | | |
 | K9 | optional: one mission-board mission to a generated place | `route=R3` | quest cleanup timing |
 | K10 | saves with 0, 50 and 200 protected sites (land and touch by the rig) | size of the `.sfs` after each | what one kept site costs in the game's own save (6.5) |
-| K11 | (with W7, may be a later session) set a marker's flags as 6.6 does | no second discovery event, no reward | re-flagging is silent |
+| K11 | (W7, later session) discover a site, let the game remove its copy, `ls travel` to it | `LS site … is built again: its marker … is discovered, flags … -> …` with bits 0, 1, 4, 5; no `LS marker … touch=1` line of that marker, no "discovered" message, no experience; the marker is on the scanner's map and on the star map, and vanilla fast travel to it is offered | re-flagging is silent and shows on both maps |
 | K12 | (with W8, may be a later session) section 16.6 | | travel time |
+| K13 | (W7, later session, dev build) `ls travel` to: a standing site on the same body; a removed one (it is K11's); one on another planet; one in another system; each once on foot and once from the pilot seat in space; then docked at a station, and with a grav jump under way | `lands:` then `ok: going`, the player at the site, his ship where vanilla's fast travel leaves it, no fuel gone; one `LS travel from=` line with the hours of the trip between bodies, none on the same body; docked and jumping: `refused:` with the reason and nothing happens. Afterwards a save and its load | `Land` from every state of the ship. RUN so far only on foot, without a ship |
+| K14 | (W7, later session, dev build) `ls map` with some hundred sites | the sites of the ledger with their places; frame time of that frame beside the others | the view is cheap enough to be made whenever the map asks |
 | KQ | log `u32 [quest + 0x114]` of one finished and one unfinished quest of the loaded save | bit 1 set, bit 6 clear; and bit 1 clear | free log line (READ, 7.7) |
 | KM | a dev ini switch sends one player message after a load | the text shows on the HUD | 10.3 (INFERRED: the route is the one `Debug.Notification` uses; that it draws is not readable) |
 
@@ -1129,7 +1149,8 @@ Advancing the clock by 8 days: the rig calls the calendar's own function from th
 | K8 | flush 1.1 to 5.8 ms, median 2.3 (8 saves) |
 | K10 | about 1,552 bytes of `.sfs` a kept site; our file 28,857 bytes with 200 |
 | KM | the message was sent; whether the HUD draws it is **open** (the screenshots caught a loading screen) |
-| K6, K9, K11, K12 | not run: no save near the Unity; optional; with W7; needs the star map |
+| K6, K9, K12 | not run: no save near the Unity; optional; needs the star map |
+| K11, K13, K14 | not run: built after the sessions (W7) |
 
 What is open of K1b, K3, K12 and R5 is on the list of 12.3.
 
@@ -1146,6 +1167,8 @@ What is open of K1b, K3, K12 and R5 is on the list of 12.3.
 9. **K1b, a save from the system menu:** the file is written, in step, and the log gives the thread id at `SV1`. Only a scripted save was made so far.
 10. **K3, a scan with the hand scanner** on a far marker: one `LS marker … touch=2` line with its site, the site is in the ledger, and still there after a load. So far the scan was stored by the engine's function and the event made by the rig.
 11. **R5, leaving a planet with more than 3 landings on it** (5.1): one of the older landing places is a touched site. It is still there on return. Only the dev build counts what P5 and P6 were asked, so once with that one too: R5 was not seen to ask so far.
+12. **K13 and K11** (dev build, they need its console commands), before anything can start a trip in the release. In the release DLL: `LS installed T5 … at 0x1886327`, and the console still works.
+13. **T5 in the release for a whole session**: the drain runs through our thunk in every pass. A console command, a save by script, a load and a quit to the main menu behave as before.
 
 ---
 
@@ -1190,8 +1213,9 @@ Not found by reading, and written around: the thread that drains the scanner's q
 - Functions called (main thread only): `LookupFormByID` 0x5DE3B0 (47401); `LookupFileByName` 0x598430 (46372); for-each-form 0x593280 (46349), first bytes `48 89 5C 24 08 48 89 6C`; `PNDT` of a body id 0x7791D0 (51562); placed site worldspace of a cell 0xAD3520 (62344); scan state of a reference 0x1306E80 (83007); event sources 0xB9C020 (64217, discovered) and 0xB9BF40 (64215, scanned), register 0x22C8E80 (123821), unregister 0x22C9010 (123822); the originals of the 13 seats.
 - Visitor for 0x593280: an object whose vtable slot 2 is `int Visit(form)`; slots 0 and 1 are never called by the walker (READ at 0x5932EF).
 - Event sink: vtable slot 1 `u32 ProcessEvent(sink, const event*, source*)` returning 0; slot 0 the destructor (READ (r4); 6.3).
-- Map marker data: `0x50A840([ref + 0xC8])` (id 44761); flags u32 `+0x18` (bit 0 visible, bit 1 travel allowed, bit 5 discovered); type u16 `+0x20`, category u16 `+0x22`. Mark a reference changed: vtable `+0xB8` `(ref, 0x80000000)`.
+- Map marker data: `0x50A840([ref + 0xC8])` (id 44761); flags u32 `+0x18` (bit 0 visible, bit 1 travel allowed, bit 4 shown on the star map, bit 5 discovered; bit 2 keeps it off the star map); type u16 `+0x20`, category u16 `+0x22`. Mark a reference changed: vtable `+0xB8` `(ref, 0x80000000)`.
 - Player singleton `[0x5F43230]` (id 922868); pending travel request 0x98 bytes at `+0xA08`, valid flag `+0xA9D` (`PLAN-LANDING.md`).
+- W7 (6.6). Called on the main thread: `Land` 0x17DEC70 (id 97897) `LandOut* (LandOut* out, u32 body, const f64 lonlat[2], u32 marker, bool ship, i32 mode)`; ship of the player 0x2116840 (119881) `(player, bool = 1)`; 0xB58D50 (63482) `bool (ref, bool = 0)`; 0x211A7B0 (119914) and 0x2139810 (120230) `bool (ship)`; markers 0x2080560 (118459) and 0x206C400 (118275) `(vm, u32 stack, ref, bool on)`, 0x2080440 (118457) `(vm, u32 stack, ref)`.
 - Travel (section 16). Called: calendar advance 0x18778E0 (id 99158) `(calendar, f32 real seconds)`; current body 0x17E2710 (id 97914) `(u32* out)`; star of a body 0x231F9B0 (id 124608) `(u32* out, u32 body id)`; distance of two bodies 0x911190 (id 56998) `f64 (u32, u32, u32 unit)`. Read: `TimeScale` `f32 [[calendar + 0x38] + 0x48]`; `fCalendarTimeScaleSpace` value `f32 [0x5EA6500]` (object 0x5EA64F8); `fSpaceshipFarTravelTimePassedScale` value `f32 [0x5E9C5B8]` (object 0x5E9C5B0); the plotted route `u32 [0x5F3A050]`, `[0x5F3A058]` (in the TT2 thunk only). Seats: 16.3. Named for the log and the checks only: flight end 0x17BCED0 (id 97619); player update 0x1A20380 (id 102632); arrival 0x1A27D80 (id 102645); travel-to-reference 0x1A28CD0 (id 102646); star map course 0x16BBDE0 (id 94697); ship course 0x210E240 (id 119842); request by body 0x16D48B0 (id 94930); hand in a request 0x1A67830 (id 102937); `Land` 0x17DEC70 (id 97897). `u32 [player + 0x37C]` bit 4: the player flies a ship.
 - Player message (10.3): 0x28CBA80 (id 1186742), 0x14915A0 (id 86800), 0x22C9300 (id 123824), 0x28CAEA0 (id 139340), carrier vtable 0x4C7E350 (id 442192).
 - NOT PINNED, say so to the coder: the thread of the guards P1 to P7, of the two sinks and of a system-menu save (all written for any thread); record bytes `+0x28` and `+0x31`. Every offset above that a stage uses gets a `Range` row in `HostTest` in that stage.
