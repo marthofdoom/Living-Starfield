@@ -143,3 +143,4 @@ Positions are metres in the model's frame; apply the part's matrix, then the pla
   pack-in's bounds, and returns marker pieces too.
 - `BlueprintShips-*.esm` are never read: their ids are refused as `unsupported (BlueprintShips)`.
 - Settings defaults live in the executable, not here.
+- Inferred, not proven (2026-12-23): the layout of a mod's extra fields in a save's plugin list (`save.py:41`); which of a full, medium and small mod wins when they override the same record under `--save` (`db.py:102`); fields the schema knows that sit inside WRLD components may still be read onto the record (`schema.py:409`). For exact form ids from a profile whose files changed after its last save, pass `--save`.
