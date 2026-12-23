@@ -30,7 +30,7 @@ RANK = {'D': 1, 'R': 2, 'W': 3}
 # PLAN-STARTER.md 2.2, written again here: {id: (editor id, kind)} and the blocks without single ids.
 RESERVED = {0x806: ('LS_SiteBranchOpen', 'GLOB'), 0x90D: ('LS_SettledBoost', 'bool'), 0x90E: ('LS_WarPace', 'numeric'),
             0x90F: ('LS_PlayerImpact', 'numeric'), 0x910: ('LS_PresencePace', 'numeric'), 0x911: ('LS_MaxWarHoursPerRest', 'numeric'),
-            0x912: ('LS_KeepWarOverUnity', 'bool'), 0x913: ('LS_HomeHubRaids', 'bool'), 0x914: ('LS_TravelTime', 'bool'),
+            0x912: ('LS_KeepWarOverUnity', 'bool'), 0x913: ('LS_HomeHubRaids', 'bool'),
             0x5000: ('LS_BlockCreation_Sites', 'PCBN')}
 RESERVED_BLOCKS = [(0x807, 0x8FF), (0x915, 0x91F), (0x920, 0x92F), (0x1000, 0x1FFF), (0x2000, 0x3FFF), (0x5001, 0x50FF), (0x5100, 0x5FFF),
                    (0x6000, 0xFFFF), (0x10000, 0xFFFFF)]
@@ -120,9 +120,9 @@ def verify(stage, use_list):
     ovr = [r for r in recs if r['fid'] >> 24 == 0]
     check(len(own) + len(ovr) == len(recs), 'every form id is Starfield.esm (index 0) or ours (index 1)')
 
-    # counts: D 5 + 1 + 3 + 6, R + 9 + 18, W + 1 global
+    # counts: D 5 + 1 + 3 + 6, R + 9 + 18, W + 1 global + 1 option
     n_glob = sum(on(g['stage'], stage) for g in T['glob']); n_opt = sum(on(o['stage'], stage) for o in T['option'])
-    want = {'D': (5, 1, 3, 6), 'R': (5, 1, 12, 24), 'W': (6, 1, 12, 24)}[stage]
+    want = {'D': (5, 1, 3, 6), 'R': (5, 1, 12, 24), 'W': (6, 1, 13, 24)}[stage]
     got = (sum(r['sig'] == 'GLOB' for r in own), sum(r['sig'] == 'GPOG' for r in own), sum(r['sig'] == 'GPOF' for r in own), len(ovr))
     check(got == want and (n_glob, 1, n_opt) == want[:3], 'record counts (our globals, group, options, overrides) %s == %s' % (got, want))
 
@@ -240,7 +240,16 @@ def verify(stage, use_list):
         check(pseq[:7] == ['EDID', 'NNAM', 'DNAM', 'TNAM', 'VNAM', 'WNAM', 'GPOD'] and all(pseq[7 + i:7 + i + 4] == ['VOVS', 'VORV', 'RESN', 'VORN'] for i in range(0, len(pseq) - 7, 4))
               and all(len(d) == sizes[s] for s, d in poi['subs'] if s in sizes), 'POI Cooldown option decodes as the plan says (order and sizes)')
     chances = vanilla_chances()
+    # Yes/no: one byte each for the kind, the default and the value; no GPOD, no step (as Ship Vendor Framework's records).
+    bools = [o for o in T['option'] if o['kind'] == 'bool']
+    check([(o['id'], o['edid'], o['default'], o['stage']) for o in bools] == [(0x914, 'LS_TravelTime', True, 'W')], 'one yes/no option: LS_TravelTime 0x914, default yes')
+    for o in bools:
+        r = byid.get(o['id'])
+        if r is None: continue
+        check([s for s, d in r['subs']] == ['EDID', 'NNAM', 'DNAM', 'TNAM', 'VNAM', 'WNAM'] and [one(r, s) for s in ('TNAM', 'VNAM', 'WNAM')] == [b'\0', b'\x01', b'\x01']
+              and one(r, 'NNAM').rstrip(b'\0') and one(r, 'DNAM').rstrip(b'\0'), '%s: yes/no, TNAM 0, VNAM = WNAM = yes, one byte each, no steps' % o['edid'])
     for o in T['option']:
+        if o['kind'] != 'numeric': continue
         r = byid.get(o['id'])
         if r is None: continue
         seq = [s for s, d in r['subs']]; e = o['edid']

@@ -1,9 +1,9 @@
 #pragma once
 #include <cstdint>
 
-// Every rate of the war and presence simulation (Docs/PRESENCE-TIMESCALE.md 5 and 8), with its limits. The clock itself is
-// not here: nothing of ours changes the game's time. Only the clean-up time (Clock.h) reads the table so far; the rules that
-// come with the simulation read the rest. Times are universal hours unless the name says days.
+// Every rate of the war and presence simulation (Docs/PRESENCE-TIMESCALE.md 5 and 8), with its limits, and the rate
+// of travel time (Docs/PLAN-STARTER.md 16.2). The clean-up time (Clock.h) and travel time (travel/Charge.h) read the table so
+// far; the rules that come with the simulation read the rest. Times are universal hours unless the name says days.
 namespace ls::spine
 {
 	struct Tunable
@@ -48,6 +48,8 @@ namespace ls::spine
 		kTune_SettlersArrive,
 		kTune_SettlersLeave,
 		kTune_SpacersGrow,
+		// Travel time: the one thing of ours that moves the game's clock.
+		kTune_JumpHoursPerLightYear,
 		kTuneCount
 	};
 
@@ -84,6 +86,7 @@ namespace ls::spine
 		{ "settlers arrive", 90, 1440, 360 },
 		{ "settlers leave", 17.5f, 280, 70 },
 		{ "spacers grow", 27.5f, 440, 110 },
+		{ "jump hours per light-year", 0, 24, 1 },
 	};
 	constexpr bool InRange(const Tunable& t) { return t.min < t.max && t.min <= t.def && t.def <= t.max; }
 	constexpr bool AllInRange()

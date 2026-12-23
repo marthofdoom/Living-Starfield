@@ -256,6 +256,7 @@ namespace ls::dev
 		Drain(ms);
 		FrameWindow(ms);
 		// Not within 10 s of a loading screen; in the automated run only from the arrival at a spot to its end.
+		TravelTick(ms);
 		SiteTick(ms, ms >= g_foundUntilMs && (!AutoEnabled() || AutoStanding()));
 		if (g_pending && ms - g_pendingMs >= kDecideMs) {
 			g_pending = false;

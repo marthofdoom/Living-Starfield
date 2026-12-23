@@ -2,7 +2,7 @@
 #include "Checks.h"
 #include "GroupRows.h"
 
-// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3 and 10.1), as table rows. No OS calls: the
+// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 10.1 and 16.3), as table rows. No OS calls: the
 // plugin verifies them on the mapped game, HostTest on the file on disk. Every seat is a 5-byte E8 rel32 whose rel32 is
 // redirected to a thunk (Thunks.cpp).
 namespace ls::seats
@@ -22,6 +22,8 @@ namespace ls::seats
 		kT2,       // CreateSite: block creation
 		kT3,       // CreateSite: planet scan
 		kT4,       // CreateSite: the player's arrival
+		kTT1,      // the calendar: the end of a flight inside a system
+		kTT2,      // the jump: a grav drive is ready
 		kSeatCount
 	};
 
@@ -31,6 +33,7 @@ namespace ls::seats
 		kGroup_Sites,
 		kGroup_SitesQuest,  // P7, optional: only with S-sites
 		kGroup_Create,
+		kGroup_Travel,
 		kGroupCount
 	};
 
@@ -58,6 +61,8 @@ namespace ls::seats
 		{ "T2 CreateSite call (block)", Kind::CallSite, 99804, 0x18AD2B0, 0x3CF, { 0xE8, 0x4C, 0xE2, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
 		{ "T3 CreateSite call (scan)", Kind::CallSite, 99811, 0x18AECC0, 0xEA, { 0xE8, 0x21, 0xCB, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
 		{ "T4 CreateSite call (landing)", Kind::CallSite, 99908, 0x18BA850, 0xF7, { 0xE8, 0x84, 0x0F, 0xFF, 0xFF }, 5, 99802, 0x18AB8D0 },
+		{ "TT1 calendar call (flight end)", Kind::CallSite, 97619, 0x17BCED0, 0x216, { 0xE8, 0xF5, 0xA7, 0x0B, 0x00 }, 5, 99158, 0x18778E0 },
+		{ "TT2 jump call (ship update)", Kind::CallSite, 119862, 0x2112320, 0x2D5, { 0xE8, 0xB6, 0xB1, 0xFF, 0xFF }, 5, 119839, 0x210D7B0 },
 	};
 
 	inline constexpr Group kGroups[kGroupCount] = {
@@ -65,6 +70,7 @@ namespace ls::seats
 		{ "S-sites", kP1, 6, kGroup_Sites, &kSitesSet },
 		{ "S-sites P7", kP7, 1, kGroup_Sites, nullptr },
 		{ "S-create", kT2, 3, kGroup_Create, nullptr },
+		{ "S-travel", kTT1, 2, kGroup_Travel, &kRouteSet },
 	};
 
 	constexpr GroupIndex GroupOf(SeatIndex seat)

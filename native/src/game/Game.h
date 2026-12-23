@@ -47,6 +47,8 @@ namespace ls::game
 	inline constexpr std::size_t  kOption_Kind = 0x7C;
 	inline constexpr std::size_t  kOption_Value = 0x74;
 	inline constexpr std::int8_t  kOptionKind_Numeric = 1;
+	inline constexpr std::int8_t  kOptionKind_YesNo = 0;
+	inline constexpr std::size_t  kOption_Yes = 0x68;  // u8: the value of a yes/no option (0x3AD78F, 0x3ADD33, 0x3ADD85)
 
 	// TESFile: compile index u8 +0x218, 0xFF = not loaded (Game.IsPluginInstalled; marth Loot Fix Game.h)
 	inline constexpr std::size_t  kFile_CompileIndex = 0x218;
@@ -59,6 +61,10 @@ namespace ls::game
 
 	// Calendar [0x5FDCDF8], null while the game resets: +0x30 the global GameDaysPassed (0x182BD55)
 	inline constexpr std::size_t kCalendar_DaysPassed = 0x30;
+	inline constexpr std::size_t kCalendar_TimeScale = 0x38;  // the global TimeScale (0x18778F2)
+
+	// The player [0x5F43230]: a travel request is waiting (0x1A20427)
+	inline constexpr std::size_t kPlayer_TravelPending = 0xA9D;  // u8
 
 	// Site record of the site manager: longitude and latitude f64 +0x00, +0x08 (radians), the instance worldspace +0x10
 	inline constexpr std::size_t kSite_Position = 0x0;
@@ -156,4 +162,6 @@ namespace ls::game
 	using ComponentStoreFn = void* (*)();                                 // 0x23FF640, id 126578
 	using DayLengthFn = void (*)(void* store, void* const* planetAndOut);  // 0x1F1AE90, id 114911
 	using DistanceFn = double (*)(std::uint32_t a, std::uint32_t b, std::uint32_t unit);  // 0x911190, id 56998
+	using CurrentBodyFn = std::uint32_t* (*)(std::uint32_t* out);         // 0x17E2710, id 97914: where the player is, in orbit too; 0 = nowhere
+	using AdvanceClockFn = void (*)(void* calendar, float realSeconds);   // 0x18778E0, id 99158
 }

@@ -22,11 +22,13 @@ namespace ls::options
 	{
 		Ok,
 		Missing,   // no form (not in this build of the ESM, or not loaded)
-		WrongType, // not a gameplay option, or not numeric
+		WrongType, // not a gameplay option, or not of the kind asked for
 	};
 
 	// The current value of option `i`, as stored (f32 +0x74).
 	Read ReadOption(std::uint32_t i, float& value);
+	// The current value of the yes/no option with this local id (u8 +0x68).
+	Read ReadYesNo(std::uint32_t local, bool& value);
 
 	// The value cell of a Starfield.esm global, or null with `why` set: not found, not type 0x0A, not constant.
 	float* GlobalValue(std::uint32_t id, const char*& why);

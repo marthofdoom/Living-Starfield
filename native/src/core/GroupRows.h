@@ -124,4 +124,32 @@ namespace ls
 	extern const Seat              kSpineRows[kSpineRowCount];
 	extern const Range             kSpineRanges[kSpineRangeCount];
 	extern const RowSet            kSpineSet;
+
+	// Group S-travel (TravelRows.cpp): what the thunks of TT1 and TT2 read, and why they may.
+	enum RouteRow : std::uint32_t
+	{
+		kData_RouteCount = 0,
+		kData_RouteEntries,
+		kRouteRowCount
+	};
+	inline constexpr std::uint32_t kRouteRangeCount = 4;
+	extern const Seat              kRouteRows[kRouteRowCount];
+	extern const Range             kRouteRanges[kRouteRangeCount];
+	extern const RowSet            kRouteSet;
+
+	// Travel time in the frame job: where the player is, the clock, the settings of the flight's rule, a yes/no option. No
+	// seat; the distances and the stars are rows of the world state. A miss: no travel time, nothing else changes.
+	enum TravelRow : std::uint32_t
+	{
+		kFn_CurrentBody = 0,
+		kFn_AdvanceClock,
+		kData_TravelPlayer,
+		kData_FlightTimeScale,  // f32, the value of fSpaceshipFarTravelTimePassedScale
+		kData_SpaceTimeScale,   // f32, the value of fCalendarTimeScaleSpace
+		kTravelRowCount
+	};
+	inline constexpr std::uint32_t kTravelRangeCount = 12;
+	extern const Seat              kTravelRows[kTravelRowCount];
+	extern const Range             kTravelRanges[kTravelRangeCount];
+	extern const RowSet            kTravelSet;
 }

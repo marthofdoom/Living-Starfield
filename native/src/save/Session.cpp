@@ -35,6 +35,7 @@ namespace ls::save
 		options_.clear();
 		blocked_.clear();
 		keys_ = 0;
+		states_ = 0;
 		cells.Forget();
 	}
 
@@ -229,6 +230,7 @@ namespace ls::save
 			loadedClock_ = true;
 		}
 		goodSeen_ = good;
+		++states_;
 		stamp_ = ended;
 		force_.store(false, std::memory_order_release);
 		have_ = true;

@@ -26,6 +26,8 @@ namespace ls::dev
 		kFn_OverlayAt,
 		kFn_Is3DLoaded,
 		kData_TES,
+		kData_NullTarget,
+		kData_FlightMetres,
 		kRowCount
 	};
 	inline constexpr std::uint32_t kDevRangeCount = 38;

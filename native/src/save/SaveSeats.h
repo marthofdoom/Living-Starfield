@@ -26,6 +26,7 @@ namespace ls::save
 	// --- the frame job ---
 	bool          LoadOpen();
 	std::uint32_t LoadsStarted();
+	std::uint32_t States();                      // Session::States
 	void          LogEvents(std::uint32_t mainThreadId);
 	void          Frame();                       // only while the group is installed
 	void          SetOptions(std::string text);

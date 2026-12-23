@@ -155,6 +155,15 @@ namespace ls::dev
 	void                     SiteCancel();   // frame job and Disarm
 	void                     SiteOnDrain();  // seat T5 only
 
+	// The log of travel time (TravelCheck.cpp), resolved from verified rows by DevSeats.cpp.
+	struct TravelRoute
+	{
+		const std::uint32_t* nullTarget = nullptr;  // the reference handle of a request without a target
+		const double*        metres = nullptr;      // the engine's distance of the last flight inside a system
+	};
+	extern TravelRoute g_travelRoute;  // filled in Plan(), emptied in Disarm()
+	void               TravelTick(std::uint64_t ms);  // frame job
+
 	// The file a console `save <name>` writes (UTF-8), empty when the game's save folder is not known.
 	std::string SaveFilePath(const std::string& name);
 	struct SaveFile

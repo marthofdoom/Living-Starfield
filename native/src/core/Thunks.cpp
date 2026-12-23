@@ -6,6 +6,7 @@
 #include "Ring.h"
 #include "SaveSeats.h"
 #include "SiteSeats.h"
+#include "TravelSeats.h"
 
 #include <Windows.h>
 
@@ -17,7 +18,7 @@ namespace ls::seats
 {
 	namespace
 	{
-		using Word = std::uintptr_t;  // one integer or pointer argument; no seat's callee takes a float
+		using Word = std::uintptr_t;  // one integer or pointer argument; only the callee of TT1 takes a float
 
 		struct SeatEvent
 		{
@@ -26,7 +27,7 @@ namespace ls::seats
 			Word          argument = 0;
 			Word          result = 0;
 			std::uint32_t site = 0;           // P1 to P7: form id of the instance worldspace, 0 = none
-			double        position[2] = {};  // P1 to P4, P7: longitude, latitude (radians)
+			double        position[2] = {};  // P1 to P4, P7: longitude, latitude (radians); TT1: the seconds, 0
 		};
 
 		Word                    g_original[kSeatCount];
@@ -195,6 +196,28 @@ namespace ls::seats
 			}
 			return note(result);
 		}
+
+		// The calendar's advance takes its seconds in xmm1 (0x18778FF) and returns nothing.
+		void FlightThunk(Word calendar, float seconds)
+		{
+			const auto original = reinterpret_cast<void (*)(Word, float)>(g_original[kTT1]);
+			if (Live<kTT1>()) {
+				travel::OnFlightCharged(GetCurrentThreadId());
+				if (g_observe.load(std::memory_order_relaxed)) {
+					SeatEvent e = Seen(kTT1, calendar);
+					e.position[0] = seconds;
+					g_events.Push(e);
+				}
+			}
+			original(calendar, seconds);
+		}
+		Word JumpThunk(Word ship)
+		{
+			if (Live<kTT2>()) {
+				travel::OnJump(GetCurrentThreadId());
+			}
+			return PassThunk<kTT2>(ship);
+		}
 	}
 
 	// The argument lists were read at each callee's entry (Docs/PLAN-STARTER.md 4.1).
@@ -214,6 +237,8 @@ namespace ls::seats
 		case kT2: return reinterpret_cast<void*>(&CreateThunk<kT2, 'B'>);
 		case kT3: return reinterpret_cast<void*>(&CreateThunk<kT3, 'S'>);
 		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, 'L'>);
+		case kTT1: return reinterpret_cast<void*>(&FlightThunk);  // rcx, xmm1
+		case kTT2: return reinterpret_cast<void*>(&JumpThunk);    // rcx the ship's part
 		default: return nullptr;
 		}
 	}
@@ -248,6 +273,8 @@ namespace ls::seats
 				std::snprintf(site, sizeof(site), " site=%08X lon=%.6f lat=%.6f", e.site, e.position[0], e.position[1]);
 			} else if (TakesForm(e.seat)) {
 				std::snprintf(site, sizeof(site), " site=%08X", e.site);
+			} else if (e.seat == kTT1) {
+				std::snprintf(site, sizeof(site), " seconds=%.3f", e.position[0]);
 			}
 			log::Line("LS seat %s tid=%u main=%u arg=%llX result=%llX%s", kSeats[e.seat].name, e.tid, e.tid == mainThreadId ? 1u : 0u,
 				static_cast<unsigned long long>(e.argument), static_cast<unsigned long long>(e.result), site);

@@ -887,13 +887,22 @@ W4 as built: `core/SiteRows.cpp` (check rows: the engine functions and layouts t
 W5 as built: `core/SpineRows.cpp` (13 check rows, 20 ranges, a set of its own: if one fails there is no world state in that session, its hours wait in the file, and saves and sites go on), `spine/WorldRecords.h` (the records of 7.3), `spine/Factions.h` with `spine/SpineTables.h` (made by `native/data/tables.py` from the two `.toml` files; the build checks that it is current and that id 64 is refused), `spine/Spine.*` (one frame), `spine/SpineSeats.*` (the engine's addresses). Tests: `tests/HostTestSpine.cpp`, `tests/LoadTestWorld.h` (scenarios `world`, `noworld`); `golden/w4-full` is a file of stage W4 and stays, `golden/w5-full` one of the first W5 build, with `BODY` version 1. Points the text of section 7 leaves open or has otherwise:
 
 - **When the tables are made again**: after a reset the frame job has seen, or when the calendar pointer has another value. The galaxy pointer cannot tell: READ, 0x95190A always stores the address of the same static object (0x62194F0).
-- **Flag 2 "visited" and flag 4 "landed"** are both set by a landing. Visits from orbit come with 0x17E2710 in W8. A visit goes on while its last hour is the current one or the one before, so a load during a visit is not a new one. Landing again on the body that was left last is another visit. A **system's** visits count only after a landing in another system: that the player left it is not seen before W8.
+- **Flag 2 "visited" and flag 4 "landed"** are both set by a landing. Visits from orbit are open: they need 0x17E2710, which W8 uses only for travel time. A visit goes on while its last hour is the current one or the one before, so a load during a visit is not a new one. Landing again on the body that was left last is another visit. A **system's** visits count only after a landing in another system: that the player left it is not seen.
 - **`known_sites`** is counted from the ledger once per universal hour, fixed places left out.
 - **The band global** is a constant that no save holds, so the load worker sets it to 0 when a load begins (7.6).
 - **A mission body opens** in the next tick after its quests are completed, not in the frame of completion; ticks caught up together all see the quests as they are now, so the event carries the first of those hours.
 - **`BDFC` and `FACT`** are read, kept and written; nothing fills them before item 8.
 - **The game faction of each row** in `factions.toml` was chosen by name and use; no rule reads it yet. Item 8's plan has to confirm them before it does; House Va'ruun, Trackers Alliance and Trade Authority are marked REVIEW in the file.
 - **Events so far**: a body opened, a made-up site identity replaced (6.1), a site that left at the limit (6.5).
+
+W8 as built: `travel/Charge.h` (the rule of 16.2), `travel/Watcher.*` (what the seats saw, and one frame of the watcher; no OS call, runs in `HostTest`), `travel/TravelSeats.*` (the engine's addresses and the option), `core/TravelRows.cpp` (the rows of S-travel, and a check set of its own for what the frame job uses: if that one fails there is no travel time in the session and the rest goes on), `dev/TravelCheck.cpp` (the `DT travel` lines of K12, also in observe mode). Tests: `tests/HostTestTravel.cpp`, whose example trips `tests/trips.py` computes from `Starfield.esm`; `tests/LoadTestWorld.h` (scenarios `trips`, `notrips`, `notripseats`). Points the text of section 16 leaves open or has otherwise:
+
+- **0x17E2710 needs a player**: READ, 0x17E262C reads `[player + 0x98]` without a test. The watcher asks only when player, calendar, galaxy and the tables of 7.2 are there.
+- **The option record missing, or of another kind**: travel time is off, with one log line.
+- **TT1's mark** lasts until the next change of body or the next load. A flight that ends at the body it began at would leave the next fast travel inside the system uncharged.
+- **The body 0 or a waiting travel request** drops the candidate: two polls in a row are needed after it.
+- **A system's visits from orbit** (the W5 note above) are not in section 16 and are not built.
+- **The player message** of a refused group is used for S-travel as for the others (10.1), although section 11 says W8 does not use it.
 
 Precise mode is tied to the load count it was decided for: from the start of a load until the frame job has resolved the ledger again, every guard says no.
 
@@ -956,7 +965,7 @@ Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes`
 | A mod that deletes or re-creates sites through its own calls of `RemoveOne` | not seen in the list | its DLL would be a caller outside the exe; our seats do not see it; the reconcile pass marks the entry gone (6.4) |
 | A mod that changes travel time or the timescale | not in the list | section 16 adds time through the engine's own calendar call and reads the live `TimeScale` and the two flight settings at each charge, so it follows a mod that changes them; two mods that both add time would add twice. The option of 16.4 turns ours off |
 
-READ (review): the installed SFSE DLLs hold none of our seat ids apart from the two rows above and our own dev DLL. A byte search cannot see plugins that find code by pattern. The census is repeated for TT1 and TT2 in stage W8.
+READ (review): the installed SFSE DLLs hold none of our seat ids apart from the two rows above and our own dev DLL. A byte search cannot see plugins that find code by pattern. Repeated for TT1 and TT2 in stage W8 (ids 97619, 119862, 99158, 119839 and their addresses): no hit in the 7 installed DLLs.
 
 ### 10.3 The player message (reading R16; built in stage W3)
 
@@ -993,7 +1002,7 @@ Each stage is one coding task for a fresh Opus agent with an Opus review. Stages
 | **W5 Spine** | `spine/*`: body and system tables from the engine calls of 7.2, built in the frame job; store, clock, tick driver, tunables, factions (`factions.toml`), mission bodies with the quest test of 7.7, `BODY`, `BDFC`, `SYST`, `FACT`, `EVNT`, the band global | W3 | 12.1 items 7, 8 |
 | **W6 Run and freeze** | one automated session (12.2) on the dev build, then on the release; fixes; then golden file V1 frozen, upgrade test, DLL-absent test | W1 to W5; marth's go for the launch | every K check answered; `STATUS` and `GAME-FACTS` updated |
 | **W7 Map data and travel targets** | 6.6: `MapView`, `TravelToSite`, marker flags (bits 0, 1, 4, 5) after a rebuild | W6; the landing call in the release build | 12.1 item 12; K11 |
-| **W8 Travel time** | Section 16: the option record, seats TT1 and TT2 (group S-travel), the watcher and the charge in the frame job, `travel/Charge.h` | W5 (the star of a body, the ready test of 7.2); W3 (the player message is not used, the option record is) | 12.1 item 13; K12 |
+| **W8 Travel time** | Section 16: the option record, seats TT1 and TT2 (group S-travel), the watcher and the charge in the frame job, `travel/Charge.h` | W5 (the star of a body, the ready test of 7.2); W3 | 12.1 item 13; K12 |
 
 W3 is next and is one task. W4 and W5 can run side by side after W3 (they touch different folders; both add sections through the same writer interface, which W3 fixes). W7 and W8 can ship after the first playthrough save: they add no section and change no record.
 

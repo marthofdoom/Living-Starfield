@@ -44,4 +44,5 @@ namespace ls::spine
 	}
 
 	void OnReset() { g_spine.OnReset(); }
+	bool HasTables() { return !g_spine.World().systems.empty(); }
 }

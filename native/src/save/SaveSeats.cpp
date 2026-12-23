@@ -211,6 +211,7 @@ namespace ls::save
 	bool          Amnesty() { return g_session.CurrentMode() == Mode::Amnesty; }
 	bool          LoadOpen() { return g_session.LoadOpen(); }
 	std::uint32_t LoadsStarted() { return g_session.LoadsStarted(); }
+	std::uint32_t States() { return g_session.States(); }
 	void          SetOptions(std::string text) { g_session.SetOptions(std::move(text)); }
 	void          GiveUp() { g_session.GiveUp(); }
 	void          LogCampaign() { save::LogCampaign(g_session.cells); }

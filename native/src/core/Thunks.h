@@ -4,7 +4,8 @@
 // The thunks behind the seats of SeatTable.h. Every thunk calls its original once with every argument and returns its
 // result unchanged, but for the guards. SV1 writes the per-save file before the original, LD2 and LD1 count the load
 // (save/SaveSeats.h). P1 to P6 answer "no" for a site the ledger keeps, without calling the original, and P7 watches
-// (sites/SiteSeats.h); T2 to T4 report the new site. Those of the sites run on any thread, most of them under the site
+// (sites/SiteSeats.h); T2 to T4 report the new site; TT1 and TT2
+// tell travel time of a flight and a jump (travel/TravelSeats.h), in observe mode too: they only watch. Those of the sites run on any thread, most of them under the site
 // manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
 namespace ls::seats
 {
@@ -40,7 +41,8 @@ namespace ls::seats
 
 	// Observe mode (off unless the dev build's test ini asks for it): every thunk calls its original, does none of its own
 	// work, and leaves an event; LogObserved, called in the frame job, writes them as `LS seat` lines. P1 to P7 carry the
-	// site: the form id of its instance worldspace, and for P1 to P4 and P7 its longitude and latitude.
+	// site: the form id of its instance worldspace, and for P1 to P4 and P7 its longitude and latitude. TT1 carries the real
+	// seconds the engine hands to the calendar.
 	void SetObserve(bool on);
 	bool Observing();
 	void LogObserved(std::uint32_t mainThreadId);

@@ -85,6 +85,8 @@ namespace ls::save
 
 		bool          LoadOpen() const { return started_.load(std::memory_order_acquire) != ended_.load(std::memory_order_acquire); }
 		std::uint32_t LoadsStarted() const { return started_.load(std::memory_order_acquire); }  // the load stamp
+		// The frame job: goes up when the state is brought in step with another save, a new game or the main menu.
+		std::uint32_t States() const { return states_; }
 		// Precise only for the very world it was decided for: from the start of a load on it is amnesty, whatever the frame job
 		// stores meanwhile.
 		Mode          CurrentMode() const { return !LoadOpen() && preciseFor_.load(std::memory_order_acquire) == LoadsStarted() + 1 ? Mode::Precise : Mode::Amnesty; }
@@ -125,6 +127,7 @@ namespace ls::save
 		bool                  startClock_ = false;  // the state was made without a file: its hours start at the next clock
 		bool                  loadedClock_ = false; // the first clock after a load
 		std::string           options_;
+		std::uint32_t         states_ = 0;       // reconciles so far; the frame job only
 		std::vector<Campaign> blocked_;          // campaigns a newer DLL has written, for this session
 		std::uint64_t         keys_ = 0;
 	};

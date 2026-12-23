@@ -11,6 +11,7 @@ namespace ls::notice
 		kFault_GroupSites,
 		kFault_GroupSitesQuest,
 		kFault_GroupCreate,
+		kFault_GroupTravel,
 		kFault_NoSeats,
 		kLastingFaults,        // the ones above stay for the session: said again after every load
 		kFault_FileMissing = kLastingFaults,

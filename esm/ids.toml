@@ -3,7 +3,7 @@
 # empty record; an option id keeps its kind (numeric or yes/no) forever, because a save loads an option by its kind.
 #
 # Read by esm/generate.py and esm/verify.py, and by native/tests/HostTest.cpp, which fails when an option's
-# min, max, step or default here differs from native/src/settings/Limits.h. Keep the format plain: one
+# min, max, step or default here differs from native/src/settings/SettingLimits.h. Keep the format plain: one
 # `key = value` per line, integers in decimal or 0x hex, strings in double quotes, no inline tables.
 
 [file]
@@ -246,6 +246,15 @@ vanilla_hi = 98
 target = "PCM_BlockCreation_HabitabilityChance03_High_Settled"
 glob = 0x2EDF20
 
+# Yes/no option (TNAM 0): travel time (PLAN-STARTER.md 16.4). native/src/settings/SettingLimits.h names it too.
+[[option]]
+id = 0x000914
+edid = "LS_TravelTime"
+stage = "W"
+kind = "bool"
+name = "Travel takes time"
+default = true
+
 # Reserved, not shipped (PLAN-STARTER.md 2.2): no record is written until its first use (a switch that does nothing is
 # not shown). An option id keeps the kind given here forever. `kind` is numeric or bool for an option, else the record type.
 [[reserved]]
@@ -293,12 +302,6 @@ stage = "later"
 [[reserved]]
 id = 0x000913
 edid = "LS_HomeHubRaids"
-kind = "bool"
-stage = "later"
-
-[[reserved]]
-id = 0x000914
-edid = "LS_TravelTime"          # default yes; ships in stage W8
 kind = "bool"
 stage = "later"
 

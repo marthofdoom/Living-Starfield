@@ -203,6 +203,8 @@ namespace ls::dev
 		g_siteRoute.overlayAt = reinterpret_cast<decltype(g_siteRoute.overlayAt)>(base + kRows[kFn_OverlayAt].At());
 		g_siteRoute.is3DLoaded = reinterpret_cast<decltype(g_siteRoute.is3DLoaded)>(base + kRows[kFn_Is3DLoaded].At());
 		g_siteRoute.tes = reinterpret_cast<void* const*>(base + kRows[kData_TES].At());
+		g_travelRoute.nullTarget = reinterpret_cast<const std::uint32_t*>(base + kRows[kData_NullTarget].At());
+		g_travelRoute.metres = reinterpret_cast<const double*>(base + kRows[kData_FlightMetres].At());
 		g_ring.Reset();
 		g_ready = true;
 		return true;
@@ -218,6 +220,7 @@ namespace ls::dev
 		g_land = {};
 		SiteCancel();
 		g_siteRoute = {};
+		g_travelRoute = {};
 		log::Line("LS dev REFUSED %s: no observer seat, no console route, no landing call", why);
 	}
 

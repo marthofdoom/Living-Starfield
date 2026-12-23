@@ -10,6 +10,11 @@ namespace
 	const void*              g_systemWords[2][3] = { { g_words[0], g_words[1], g_words[2] }, { g_words[0] } };
 	const void*              g_bodyWords[1] = { g_words[3] };
 	int                      g_walks = 0, g_borrowed = 0;
+	std::uint32_t            g_secondStar = 12;
+	constexpr std::uint32_t  kBodyOfPlayer = 0x17E2710;
+	std::uint32_t            g_whereabouts = 0;  // the body travel time sees the player at
+	int                      g_bodyAsked = 0;
+	double                   g_farOrbit = 0;  // thousands of km between the two bodies, when they share a star
 
 	// The payload of a section of this save's file; null: it is not there. `count`: of its records.
 	const std::uint8_t* SectionOf(const std::vector<std::uint8_t>& file, const char* tag, std::uint32_t& count)
@@ -72,7 +77,7 @@ namespace
 			}
 			return 1;
 		}));
-		over(kStarOf, reinterpret_cast<const void*>(+[](std::uint32_t* out, std::uint32_t body) { return *out = body == kEarthForm ? 11 : 12, out; }));
+		over(kStarOf, reinterpret_cast<const void*>(+[](std::uint32_t* out, std::uint32_t body) { return *out = body == kEarthForm ? 11 : g_secondStar, out; }));
 		over(kParentOf, reinterpret_cast<const void*>(+[](std::uint32_t* out, std::uint32_t body) { return *out = body == kEarthForm ? 11 : 12, out; }));
 		over(kSurfaceOf, reinterpret_cast<const void*>(+[](std::uint32_t body) -> void* { return g_systems[body != kEarthForm]; }));
 		over(kWordsOf, reinterpret_cast<const void*>(+[](void* planet, void** pair) -> void* {
@@ -86,7 +91,11 @@ namespace
 		over(kDayOf, reinterpret_cast<const void*>(+[](void* store, void* const* arguments) {
 			if (store == g_orbits) *static_cast<float*>(arguments[1]) = 24;
 		}));
-		over(kDistanceOf, reinterpret_cast<const void*>(+[](std::uint32_t, std::uint32_t, std::uint32_t unit) -> double { return unit == 2 ? 4.4 : 0; }));
+		over(kDistanceOf, reinterpret_cast<const void*>(+[](std::uint32_t, std::uint32_t, std::uint32_t unit) -> double { return unit == 2 ? 4.4 : g_farOrbit; }));
+		over(kBodyOfPlayer, reinterpret_cast<const void*>(+[](std::uint32_t* out) {
+			g_bodyAsked += GetCurrentThreadId() == Get<std::uint32_t>(Image(), kMainThreadId);
+			return *out = g_whereabouts, out;
+		}));
 		return StartSaves();
 	}
 
@@ -148,5 +157,121 @@ namespace
 		Check(started && Logged("LS !!!! no world state in this session, its hours wait: ") && g_walks == 0 && GoodFile(one, 4) && TickOf(one) == 2400 && Logged("mode=precise") && !Logged("LS REFUSED") &&
 		          Get<float>(g_band, 0x48) == 0,
 			"noworld: a changed function: the engine is not asked, the hours wait in the file; saves and sites go on");
+	}
+
+	// ---------------- travel time (16.3)
+
+	constexpr std::uint32_t  kFlightSpeed = 0x5E9C5B8, kSpaceScale = 0x5EA6500, kRouteCount = 0x5F3A050, kRouteEntries = 0x5F3A058;
+	alignas(16) std::uint8_t g_timeScale[0x60];
+
+	bool StartTravel()
+	{
+		g_lateRedirects.push_back({ kAdvance, {}, reinterpret_cast<const void*>(+[](std::uintptr_t calendar, float seconds) {
+			                           FakeAdvance(calendar, seconds);
+			                           const float hours = seconds * Get<float>(g_timeScale, 0x48) / 3600;
+			                           Put<float>(g_daysPassed, 0x48, Get<float>(g_daysPassed, 0x48) + hours / 24);
+		                           }),
+			{}, 0 });
+		g_lateRedirects.push_back({ kGravJump, {}, reinterpret_cast<const void*>(&FakeOne<kGravJump>), {}, 0 });
+		Put<void*>(Image(), kPlayer, g_player);
+		Put<float>(Image(), kFlightSpeed, 3e8f);
+		Put<float>(Image(), kSpaceScale, 5);
+		Put<float>(g_timeScale, 0x48, 5);
+		Put<void*>(g_calendar, 0x38, g_timeScale);
+		return StartWorld();
+	}
+	// At a body for more than a second: two polls and more. The hours it cost.
+	double Travel(std::uint32_t body)
+	{
+		const std::size_t before = g_advanced.size();
+		g_whereabouts = body;
+		Frames(100);
+		double hours = 0;
+		for (std::size_t i = before; i < g_advanced.size(); ++i) {
+			hours += g_advanced[i].calendar == reinterpret_cast<std::uintptr_t>(g_calendar) ? static_cast<double>(g_advanced[i].seconds) * 5 / 3600 : 1e9;
+		}
+		return hours;
+	}
+	bool Is(double a, double b) { return std::fabs(a - b) < 1e-4 * (std::max)(1.0, b); }
+
+	void ScenarioTrips()
+	{
+		Check(StartTravel() && Travel(kEarthForm) == 0 && g_bodyAsked > 0, "travel: installed; the first body costs nothing");
+		const std::uint32_t begun = TickOf(Save());
+		const bool          jumped = Is(Travel(kSecondBody), 4.4);
+		const float         days = Get<float>(g_daysPassed, 0x48);
+		const Kept          there = Save();
+		Check(jumped && g_advanced.size() == 1 && Is(g_advanced[0].seconds, 4.4 * 720) && std::fabs(days - (100 + 4.4f / 24)) < 1e-4f && TickOf(there) == begun + 4 &&
+		          Logged("LS travel from=0005DEB5 to=00200002 kind=straight ly=4.400 metres=0 legs=1 hours=4.4000 timescale=5"),
+			"travel: another system: one call, 3,168 real seconds at TimeScale 5; the world's ticks follow the clock");
+		// A jump over two legs, through TT2 on another thread; the engine frees its route afterwards.
+		static std::uint32_t route[4] = { 13, 0, 11, kEarthForm };
+		Put<std::uint32_t>(Image(), kRouteCount, 2);
+		Put<void*>(Image(), kRouteEntries, route);
+		std::thread([] { reinterpret_cast<OneFn>(Through(kRelease[14].at))(0x1234); }).join();
+		Put<std::uint32_t>(Image(), kRouteCount, 0);
+		Put<void*>(Image(), kRouteEntries, nullptr);
+		std::memset(route, 0, sizeof(route));
+		const bool legs = g_calls.size() == 1 && g_calls[0] == Call{ kGravJump, 0x1234, 0, 0, 0 } && Is(Travel(kEarthForm), 8.8);
+		Check(legs && Logged("kind=route ly=8.800 metres=0 legs=2 hours=8.8000"), "travel: a grav jump with a stop on the way costs its two legs");
+		// Inside a system: not flown, then flown (TT1).
+		g_secondStar = 11;
+		g_farOrbit = 78341;
+		Check(Is(Travel(kSecondBody) * 60, 21.7614) && Logged("kind=system ly=0.000 metres=78341000000 legs=1 hours=0.3627"), "travel: the same system, not flown: 22 game minutes");
+		const std::size_t calls = g_advanced.size();
+		std::thread([] { reinterpret_cast<AdvanceFn>(Through(kRelease[13].at))(reinterpret_cast<std::uintptr_t>(g_calendar), 600); }).join();
+		const bool flown = g_advanced.size() == calls + 1 && g_advanced.back().seconds == 600 && Travel(kEarthForm) == 0 && g_advanced.size() == calls + 1;
+		Check(flown && Logged("kind=flown"), "travel: flown: the engine's own time alone, once");
+		// A request that waits; a load; the option.
+		SetTravel(true);
+		const bool waits = Travel(kSecondBody) == 0;
+		SetTravel(false);
+		Check(waits && Is(Travel(kSecondBody) * 60, 21.7614), "travel: a travel request that waits holds the charge back");
+		g_whereabouts = kEarthForm;
+		Load(there);
+		Check(Travel(kEarthForm) == 0, "travel: a load on another body costs nothing");
+		const std::size_t lines = Count("LS travel from=");
+		Put<std::uint8_t>(g_yesNo, 0x68, 0);
+		const float before = Get<float>(g_daysPassed, 0x48);
+		double      off = Travel(kSecondBody);
+		off += Travel(kEarthForm);
+		g_secondStar = 12;
+		off += Travel(kSecondBody);
+		off += Travel(kEarthForm);
+		Check(off == 0 && Get<float>(g_daysPassed, 0x48) == before && Count("LS travel from=") == lines, "travel: the option off: four trips, the calendar is not called, no line");
+		Put<std::uint8_t>(g_yesNo, 0x68, 1);
+		Check(Travel(kEarthForm) == 0 && Is(Travel(kSecondBody), 4.4), "travel: on again: nothing is caught up, the next trip is charged");
+		// The player and the galaxy are gone, as in a reset.
+		const int asked = g_bodyAsked;
+		Put<void*>(Image(), kGalaxy, nullptr);
+		Travel(kEarthForm);
+		Put<void*>(Image(), kGalaxy, g_world);
+		Put<void*>(Image(), kPlayer, nullptr);
+		Travel(kEarthForm);
+		Check(g_bodyAsked == asked && !Logged("LS REFUSED") && !Logged("the frame job failed") && !Logged("LS !!!! no travel time"), "travel: without a player or a galaxy the engine is not asked");
+	}
+
+	// One changed byte in what travel time asks of the engine.
+	void ScenarioNoTrips()
+	{
+		Image()[kBodyOfPlayer + 0x9 + 3] ^= 1;
+		const bool started = StartTravel();
+		Travel(kEarthForm);
+		Check(started && Travel(kSecondBody) == 0 && g_bodyAsked == 0 && Logged("LS !!!! no travel time in this session: ") && !Logged("LS REFUSED") && GoodFile(Save(), 4) && Logged("mode=precise"),
+			"notrips: a changed function: the engine is not asked, no trip is charged; saves and the world go on");
+	}
+
+	// The seats of S-travel cannot be installed: a flight cannot be told from a fast travel.
+	void ScenarioNoTripSeats()
+	{
+		Image()[kRelease[13].at + 2] ^= 1;
+		const bool started = StartTravel();
+		Travel(kEarthForm);
+		const bool straight = Is(Travel(kSecondBody), 4.4) && Is(Travel(kEarthForm), 4.4);
+		g_secondStar = 11;
+		g_farOrbit = 78341;
+		Check(started && straight && Travel(kSecondBody) == 0 && Logged("LS !!!! seat group S-travel: not installed: ") && g_messages.size() == 1 &&
+		          g_messages[0].find("some trips take no game time") != std::string::npos,
+			"notripseats: between systems the straight distance, nothing inside one, one message");
 	}
 }

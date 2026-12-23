@@ -21,3 +21,4 @@
 00090A GPOF LS_Chance_Low_Settled numeric R
 00090B GPOF LS_Chance_Medium_Settled numeric R
 00090C GPOF LS_Chance_High_Settled numeric R
+000914 GPOF LS_TravelTime bool W

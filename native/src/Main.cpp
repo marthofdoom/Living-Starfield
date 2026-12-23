@@ -1,19 +1,19 @@
 // Living Starfield: the settings for site density and site chances (Docs/PLAN-DENSITY-CHANCES.md, stages D and R), and the
-// per-save file of the campaign (Docs/PLAN-STARTER.md, stage W3) with the site ledger and protection (stage W4) and the state
-// of the world, hour by hour (stage W5).
+// per-save file of the campaign (Docs/PLAN-STARTER.md, stage W3) with the site ledger and protection (stage W4), the state
+// of the world, hour by hour (stage W5), and travel time (stage W8).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
-// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 13 call sites in groups, each group
+// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 15 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
 // permanent SFSE task. The seats of group S-save write a file at every save and count the loads (save/SaveSeats.h); those
 // of S-sites keep the engine from deleting a site the player has touched; those of S-create and two event sinks tell the
-// ledger what there is and what was touched (sites/).
+// ledger what there is and what was touched (sites/); those of S-travel see the engine's own flights and jumps (travel/).
 //
 // The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
 // engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset on a worker. It
 // watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load messages; the seats of S-save are the
-// cross-check), brings the campaign's state in step with the save, runs the world's hourly ticks (spine/), sends player
-// messages (Notice), and every 15th run, or at once after a load, polls the options and writes what differs (Apply.cpp).
+// cross-check), brings the campaign's state in step with the save, runs the world's hourly ticks (spine/), moves the clock
+// for a trip to another world (travel/), sends player messages (Notice), and every 15th run, or at once after a load, polls the options and writes what differs (Apply.cpp).
 //
 // Why an SFSE task and not a seat of our own: marth Loot Fix owns the main-loop call site 0x1888504.
 // Lock order (plans 4.2 and 8): SFSE's task mutex, then the state lock of save/Session.h, then the file gate; the job
@@ -32,6 +32,7 @@
 #include "SiteSeats.h"
 #include "SpineSeats.h"
 #include "Thunks.h"
+#include "TravelSeats.h"
 #include "Version.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "Dev.h"
@@ -175,6 +176,7 @@ namespace
 			g_resetSeen = false;
 			g_lastRunMs = GetTickCount64();  // the pause was the reset's: no gap for the load watch
 			spine::OnReset();
+			travel::OnReset();
 			log::Line("LS a game reset has ended");
 		}
 		++g_runs;
@@ -211,6 +213,7 @@ namespace
 		}
 		if (saving) {
 			save::Frame();
+			travel::Frame(now, spine::HasTables(), save::LoadsStarted(), save::States());
 		}
 		notice::Frame(g_watchLoads);
 		const apply::DensityOverride* override_ = nullptr;
@@ -316,6 +319,11 @@ namespace
 				log::Line("LS !!!! no world state in this session, its hours wait: %s", seats::WithoutRefused(line));
 			}
 		}) && VerifySet(kSaveSet, g_state.library, g_state.library_image, [](bool, const char*) {});
+		const bool trips = VerifySet(kTravelSet, g_state.library, g_state.library_image, [](bool ok, const char* line) {
+			if (!ok) {
+				log::Line("LS !!!! no travel time in this session: %s", seats::WithoutRefused(line));
+			}
+		});
 		spine::Spine* const spine = spine::Start(Base(), dataHandler, index, world);
 		if (!save::Start(Base(), options::g_engine.lookupForm, index, sites::Start(Base(), dataHandler, ledger, count), spine, why)) {
 			seats::Refuse(seats::kGroup_Save, (std::string("the global ") + why + " of " + kEsmName + " is not there").c_str());
@@ -325,6 +333,7 @@ namespace
 			save::Open();
 		}
 		sites::Open(seats::Installed(seats::kGroup_Sites), seats::Installed(seats::kGroup_Save));
+		travel::Start(Base(), trips && world, seats::Installed(seats::kGroup_Travel));
 		SetNoticeRoute();
 		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST
@@ -340,6 +349,8 @@ namespace
 			float v = 0;
 			options += options::ReadOption(i, v) == options::Read::Ok;
 		}
+		bool yes = false;
+		options += options::ReadYesNo(limits::kTravelTimeOption, yes) == options::Read::Ok;
 		save::LogCampaign();
 		g_state.tasks->AddTaskPermanent(&g_task);
 		log::Line("LS READY version=%s game=%u.%u.%u.%u checks=%u/%u patches=%u esm=%s index=%02X options=%u main.tid=%u", LS_VERSION_TEXT, kGameVersion[0],
@@ -412,6 +423,7 @@ extern "C" __declspec(dllexport) bool SFSEPlugin_Load(const SFSEInterface* sfse)
 		return Refuse("SFSE gave no messaging or task interface");
 	}
 	notice::Reset();
+	travel::Reset(Base());
 	const auto* trampoline = static_cast<const SFSETrampolineInterface*>(sfse->QueryInterface(kInterface_Trampoline));
 	seats::Plan(g_state.library, g_state.library_image, trampoline, handle);
 #ifdef LS_DEV_DENSITYTEST

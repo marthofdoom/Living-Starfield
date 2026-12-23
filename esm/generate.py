@@ -88,7 +88,17 @@ def steps(opt):
     assert lo % st == 0 and (hi - lo) % st == 0 and (opt['default'] - lo) % st == 0, opt['edid']
     return list(range(lo, hi + 1, st))
 
+TRAVEL = ('Travel to another world takes game time. Between star systems: one hour for each light-year of the route. Inside a '
+          'system: the time the same flight takes when you fly it yourself. Landing, takeoff and docking take none. Off: only the '
+          'trips the game itself counts take time.\r\n\r\n'
+          'Needs the Living Starfield SFSE plugin (LivingStarfield.dll); without it this setting does nothing.')
+
 def option_record(opt):
+    if opt['kind'] == 'bool':   # no GPOD and no steps, one byte each (DATA: Ship Vendor Framework; the loader: 0x3AD653, 0x3AD70A)
+        assert opt['edid'] == 'LS_TravelTime'
+        yes = b'\x01' if opt['default'] else b'\0'
+        return record('GPOF', (OWN << 24) | opt['id'], 0,
+                      [(b'EDID', z(opt['edid'])), (b'NNAM', z(opt['name'])), (b'DNAM', z(TRAVEL)), (b'TNAM', b'\0'), (b'VNAM', yes), (b'WNAM', yes)])
     subs = [(b'EDID', z(opt['edid'])), (b'NNAM', z(opt['name'])), (b'DNAM', z(description(opt))),
             (b'TNAM', b'\x01'), (b'VNAM', f32(opt['default'])), (b'WNAM', f32(opt['default'])),
             (b'GPOD', f32(opt['min']) + f32(opt['max']) + f32(opt['step']))]
@@ -135,7 +145,7 @@ def build(stage, starfield=None):
             recs['GLOB'].append(record('GLOB', (OWN << 24) | g['id'], CONST if g.get('constant') else 0, [(b'EDID', z(g['edid'])), (b'FLTV', f32(0.0))]))
     shipped = [o for o in t['option'] if stage_on(o['stage'], stage)]
     for o in shipped:
-        assert o['kind'] == 'numeric'
+        assert o['kind'] in ('numeric', 'bool')
         recs['GPOF'].append(option_record(o))
     grp = t['group']
     recs['GPOG'].append(record('GPOG', (OWN << 24) | grp['id'], 0,

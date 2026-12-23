@@ -6,22 +6,41 @@ namespace ls::options
 {
 	Engine g_engine;
 
+	namespace
+	{
+		// The kind byte is read every poll: an option of the other kind reads garbage (plan 4.6).
+		Read FindOption(std::uint32_t local, std::int8_t kind, std::uint8_t*& form)
+		{
+			form = g_engine.index == game::kNotLoaded ? nullptr : static_cast<std::uint8_t*>(g_engine.lookupForm((std::uint32_t{ g_engine.index } << 24) | local));
+			if (!form) {
+				return Read::Missing;
+			}
+			const bool good = game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_GameplayOption && game::At<std::int8_t>(form, game::kOption_Kind) == kind;
+			return good ? Read::Ok : Read::WrongType;
+		}
+	}
+
 	Read ReadOption(std::uint32_t i, float& value)
 	{
-		if (g_engine.index == game::kNotLoaded || i >= limits::kOptionCount) {
+		if (i >= limits::kOptionCount) {
 			return Read::Missing;
 		}
-		void* const form = g_engine.lookupForm((std::uint32_t{ g_engine.index } << 24) | limits::kOptions[i].local);
-		if (!form) {
-			return Read::Missing;
+		std::uint8_t* form = nullptr;
+		const Read    read = FindOption(limits::kOptions[i].local, game::kOptionKind_Numeric, form);
+		if (read == Read::Ok) {
+			value = game::LoadF(form + game::kOption_Value);
 		}
-		// The kind byte is read every poll: a numeric option reads garbage if it is not 1 (plan 4.6).
-		if (game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_GameplayOption ||
-		    game::At<std::int8_t>(form, game::kOption_Kind) != game::kOptionKind_Numeric) {
-			return Read::WrongType;
+		return read;
+	}
+
+	Read ReadYesNo(std::uint32_t local, bool& value)
+	{
+		std::uint8_t* form = nullptr;
+		const Read    read = FindOption(local, game::kOptionKind_YesNo, form);
+		if (read == Read::Ok) {
+			value = game::At<std::uint8_t>(form, game::kOption_Yes) != 0;
 		}
-		value = game::LoadF(static_cast<std::uint8_t*>(form) + game::kOption_Value);
-		return Read::Ok;
+		return read;
 	}
 
 	float* GlobalValue(std::uint32_t id, const char*& why)

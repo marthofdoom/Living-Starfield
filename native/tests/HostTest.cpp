@@ -91,7 +91,7 @@ static int PointersTo(std::uint32_t target)
 
 static bool BytesAt(std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); }
 
-// The 13 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3).
+// The 15 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 16.3).
 static void TestSeats(const AddressLibrary& library, const std::vector<std::uint8_t>& lib)
 {
 	using namespace seats;
@@ -103,9 +103,9 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	// The table is the plan's, and the groups cover it once, in order.
 	{
 		const std::uint32_t at[kSeatCount] = { 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
-			0x18AEDAA, 0x18BA947 };
-		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 " };
-		bool                ok = kSeatCount == 13;
+			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5 };
+		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 " };
+		bool                ok = kSeatCount == 15;
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			ok &= kSeats[i].At() == at[i] && std::strncmp(kSeats[i].name, tag[i], std::strlen(tag[i])) == 0 && kSeats[i].kind == Kind::CallSite &&
 			      kSeats[i].byteCount == 5 && kSeats[i].bytes[0] == 0xE8 && kSeats[i].targetId != 0;
@@ -116,8 +116,8 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			next += kGroups[g].count;
 		}
 		ok &= next == kSeatCount && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
-		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3;
-		Check(ok, "release seats: the 13 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3");
+		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 2;
+		Check(ok, "release seats: the 15 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3, S-travel 2");
 	}
 	// Each callee is reached only through the seats (and the calls named here): direct callers counted, no pointer to any.
 	{
@@ -137,6 +137,8 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			{ "the serializer", 0, 0x1814050, { 0x183C9A0 } },
 			{ "read the save", 98380, 0x1815620, { 0x184177A } },   // LD2
 			{ "after-load work", 98652, 0x1844B30, { 0x18417EF } },  // LD1
+			{ "the calendar's advance", 99158, 0x18778E0, { 0x95E3BF, 0x17BD0E6, 0x1884785, 0x1A27F90, 0x1A38CCB } },  // TT1 the second
+			{ "the grav jump", 119839, 0x210D7B0, { 0x21125F5 } },  // TT2
 		};
 		for (const Callee& c : callees) {
 			const auto found = CallersOf(c.rva);
@@ -156,6 +158,23 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	          BytesAt(0x18B31BF, { 0x84, 0xC0 }) && BytesAt(0x18B9FFA, { 0x84, 0xC0 }) && BytesAt(0x18B9E8D, { 0x84, 0xC0 }) && BytesAt(0x77DA3F, { 0x84, 0xC0 }) &&
 	          BytesAt(0x77DA6A, { 0x84, 0xC0 }),
 		"LD2's caller tests al and skips LD1 on false; P1, P3, P5, P6 and P7's callers test al");
+	Check(CallersOf(0x17BCED0).empty() && PointersTo(0x17BCED0) == 1 && Get<std::uint64_t>(g_image, 0x4CA9F18) == 0x1417BCED0,
+		"the flight end is reached only as slot 4 of the table at 0x4CA9EF8");
+	Check(BytesAt(0x210D7CC, { 0x48, 0x8B, 0xF9 }) && BytesAt(0x21125F2, { 0x48, 0x8B, 0xCB }) && BytesAt(0x21125FA, { 0xE9, 0x90, 0x01, 0x00, 0x00 }) &&
+	          BytesAt(0x18778F6, { 0x48, 0x8B, 0xF1 }) && BytesAt(0x17BD0EB, { 0x48, 0x8B, 0x05 }),
+		"TT2's callee keeps rcx and its result is not used; TT1's keeps rcx and its result is not used");
+	// Travel time: the code of the rows names the globals of the rows, and the two settings are what they are called.
+	{
+		const auto name = [](std::uint32_t lea) { return reinterpret_cast<const char*>(g_image.data() + Rel32Target(lea, 7)); };
+		Check(Rel32Target(0x210D9DC, 6) == kRouteRows[kData_RouteCount].At() && Rel32Target(0x210D9ED, 7) == kRouteRows[kData_RouteEntries].At() &&
+		          Rel32Target(0x17BD0BB, 8) == kTravelRows[kData_FlightTimeScale].At() && Rel32Target(0x17BD0DF, 7) == kSpineRows[kData_SpineCalendar].At() &&
+		          Rel32Target(0x17E2719, 7) == kTravelRows[kData_TravelPlayer].At() && Rel32Target(0x17E27F6, 5) == 0x17E2610 &&
+		          Rel32Target(0x17DF2E7, 8) == kTravelRows[kData_SpaceTimeScale].At() && Rel32Target(0x82EC3, 7) + 8 == kTravelRows[kData_FlightTimeScale].At() &&
+		          std::strcmp(name(0x82EBC), "fSpaceshipFarTravelTimePassedScale") == 0 && Rel32Target(0x8C763, 7) + 8 == kTravelRows[kData_SpaceTimeScale].At() &&
+		          std::strcmp(name(0x8C75C), "fCalendarTimeScaleSpace") == 0 && Rel32Target(0x17BD0CF, 8) == dev::kRows[dev::kData_FlightMetres].At() &&
+		          Rel32Target(0x1A20434, 6) == dev::kRows[dev::kData_NullTarget].At(),
+			"travel time: route, calendar, player and the two settings are the globals the engine's own code uses");
+	}
 	// A changed byte or a moved id is refused, for every seat.
 	{
 		std::vector<std::uint8_t> copy = g_image, ids = lib;
@@ -419,7 +438,7 @@ static void TestExe(const char* exePath, const char* libPath)
 		          first == 0,
 			"ChangedSpan: equal bytes trimmed at both ends, none changed gives 0, an inner equal byte is kept");
 		const std::uintptr_t t2 = 0x140000000ull + seats::kSeats[seats::kT2].At();
-		Check(all && every.size() == 16 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
+		Check(all && every.size() == 18 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
 		          patch::AtomicWindow(t2 + 1, 4) == t2 + 1,
 			"every seat's changed bytes lie in one atomic window; T2's full 5 bytes have none (they cross 0x18AD680), its rel32 is the aligned qword 0x18AD680");
 	}
@@ -482,7 +501,11 @@ static void TestIds(const char* idsPath)
 			options.back()[line.substr(0, eq)] = Unquote(line.substr(eq + 3));
 		}
 	}
-	Check(options.size() == limits::kOptionCount, "esm/ids.toml lists 12 options, as SettingLimits.h");
+	// The yes/no option comes after the numeric ones.
+	const bool yesNo = options.size() == limits::kOptionCount + 1 && options.back()["kind"] == "bool" && options.back()["edid"] == limits::kTravelTimeName &&
+	                   std::stoul(options.back()["id"], nullptr, 0) == limits::kTravelTimeOption && options.back()["default"] == "true";
+	Check(yesNo && std::count_if(options.begin(), options.end(), [](auto& o) { return o["kind"] == "numeric"; }) == limits::kOptionCount,
+		"esm/ids.toml lists 12 numeric options and LS_TravelTime, yes by default, as SettingLimits.h");
 	for (std::size_t i = 0; i < options.size() && i < limits::kOptionCount; ++i) {
 		auto&                 o = options[i];
 		const limits::Option& l = limits::kOptions[i];
@@ -928,9 +951,9 @@ static void TestLoadWatch()
 
 int main(int argc, char** argv)
 {
-	const bool write = argc == 6 && std::strcmp(argv[5], "write") == 0;  // once per file format, by hand: the golden files
-	if (argc != 5 && !write) {
-		std::puts("usage: HostTest <Starfield.exe> <versionlib-1-16-244-0.bin> <esm/ids.toml> <tests/golden> [write]");
+	const bool write = argc == 7 && std::strcmp(argv[6], "write") == 0;  // once per file format, by hand: the golden files
+	if (argc != 6 && !write) {
+		std::puts("usage: HostTest <Starfield.exe> <versionlib-1-16-244-0.bin> <esm/ids.toml> <tests/golden> <trips.txt> [write]");
 		return 2;
 	}
 	TestExe(argv[1], argv[2]);
@@ -943,6 +966,7 @@ int main(int argc, char** argv)
 	TestSeatGroups();
 	TestSites();
 	TestSpine();
+	TestTravel(argv[5]);
 	TestSave(argv[4], write);
 	std::printf("HostTest: %d failure(s)\n", g_failures);
 	return g_failures != 0;

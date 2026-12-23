@@ -841,5 +841,8 @@ namespace
 		{ L"sites", ScenarioSites },
 		{ L"world", ScenarioWorld },
 		{ L"noworld", ScenarioNoWorld },
+		{ L"trips", ScenarioTrips },
+		{ L"notrips", ScenarioNoTrips },
+		{ L"notripseats", ScenarioNoTripSeats },
 	};
 }

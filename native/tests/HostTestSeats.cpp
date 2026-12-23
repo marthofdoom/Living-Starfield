@@ -150,7 +150,7 @@ static void TestGroupRows()
 {
 	const ImageView view{ g_image.data(), static_cast<std::uint32_t>(g_image.size()) };
 	char            line[400];
-	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet }) {
+	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet }) {
 		VerifySet(*set, g_library, view, [](bool ok, const char* l) { Check(ok, l); });
 		// One changed byte or one moved id is refused.
 		std::vector<std::uint8_t> copy = g_image, ids = g_libBytes;
@@ -184,7 +184,7 @@ static void TestGroupRows()
 			}
 			moved(range.id, [&](const AddressLibrary& l) { return VerifyRange(range, l, view, line, sizeof(line)); });
 		}
-		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : "the world state"))), n);
+		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : "travel time"))))), n);
 		Check(all && n > 50, line);
 		// An installed seat must not trip them at a later look.
 		bool clear = true;
@@ -225,7 +225,7 @@ void TestSeatGroups()
 		notice::Frame(0);
 		Check(n == kSeatCount && std::all_of(std::begin(g_live), std::end(g_live), [](bool b) { return b; }) && game.SeatsAre(false, kGroup_Save) && g_messages.empty() &&
 		          GroupWording(),
-			"groups: all 13 seats installed, every group live, no message");
+			"groups: all 15 seats installed, every group live, no message");
 	}
 	// One bad byte at each seat and each group row: that group (and what needs it) is out, nothing of it is written, one
 	// message, and no line reads REFUSED.
@@ -256,6 +256,9 @@ void TestSeatGroups()
 		}
 		for (std::uint32_t i = 0; i < kSaveRangeCount; ++i) {
 			spoil(kSaveRanges[i].At(), kGroup_Save, i & 1);
+		}
+		for (std::uint32_t i = 0; i < kRouteRangeCount; ++i) {
+			spoil(kRouteRanges[i].At(), kGroup_Travel, i & 1);
 		}
 		char what[200];
 		std::snprintf(what, sizeof(what), "groups: %d single bad bytes, at Plan or at Install: that group alone is out with its line and its message, never \"REFUSED\"", cases);

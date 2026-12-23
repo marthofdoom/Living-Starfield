@@ -38,6 +38,10 @@ namespace ls::limits
 		{ "LS_Chance_High_Settled", 0x00090C, 5, 90, 5, 90 },
 	};
 
+	// The yes/no option of travel time (PLAN-STARTER.md 16.4), default yes.
+	inline constexpr std::uint32_t kTravelTimeOption = 0x000914;
+	inline constexpr const char*   kTravelTimeName = "LS_TravelTime";
+
 	// Starfield.esm globals the options drive (type 0x0A, constant). Chances in kOptions order.
 	inline constexpr std::uint32_t kGlobalSpacingStandard = 0x25ECD0;  // PCM_BlockCreationMinDensity_Standard
 	inline constexpr std::uint32_t kGlobalSpacingPOI = 0x25ECD1;       // PCM_BlockCreationMinDensity_POI
