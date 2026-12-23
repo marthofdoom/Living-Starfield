@@ -312,8 +312,32 @@ Size with a full ledger and every body of the installed game (DATA: 1,726 body r
 
 - `native/src/save/readers/V1.cpp` is never edited after the freeze (stage W6). A new format adds `V2.cpp` and a converter to the current in-memory state.
 - `native/tests/golden/` holds one file per released format and per released section version. `HostTest` reads each and compares a text dump.
-- Record layouts of `BODY`, `BDFC`, `SYST`, `FACT` may still change until the freeze (item 8's plan may want other numbers). `SITE`, `SITS`, `PEND`, `UNDR`, `TOMB`, the headers and the identity hash are fixed by this plan.
+- **Frozen with stage W6 (23 December 2026):** the file and section headers, the identity hash, and every section in the table of `V1.cpp`: `PLUG`, `WRLD`, `SITE`, `SITS`, `PEND`, `UNDR`, `TOMB`, `BODY` (version 2; version 1 is still read), `BDFC`, `SYST`, `FACT`, `EVNT`, `OPTS`. Not a field is added to them, also not at the end: this reader would drop it at the next save. New values of a field that lists kinds (event kinds, flags) are no change of the format.
 - Every number in a record that is a time is a universal hour (u32). No local time is stored anywhere.
+- **New state goes into new sections**, which is not a break of the format. Such a section is written with the carry flag; `V1.cpp` hands it over unread in `state.carried`, and a reader of its own takes it from there. An older DLL carries it from file to file untouched (tested: `v1-carried`), and its plugin indexes stay right because `PLUG` only grows. But an older DLL moves `tick_hour` on without it, so **every simulated section holds the hour it was computed for** and catches up from that.
+
+**Judged at the freeze: do the four world records hold what the war needs?** (against `WAR-DESIGN.md` of 23 December 2026). Yes for what they are, the state of one world, one faction on one world, and one faction; none of them is wrong for it, so none was changed. What they do not hold is state of things that have no record in V1, and it goes into new sections of item 8:
+
+| Needed by `WAR-DESIGN.md` | Where |
+|---|---|
+| Holder, since when (entrenchment, pause after conquest, garrison need), who contests, level, settlers, spacers, mining, last fight | `BODY` |
+| Strength, arriving strength, morale and supply of a faction on a world | `BDFC` |
+| Reserve, income, home, morale, the rest after being beaten (`battered`) | `FACT` |
+| Visits of a system; everything else about it is computed from its worlds | `SYST` |
+| **Per front (system and faction):** stock at the front, exact morale, orbit share and until when the player has cleared it, siege (attacker, since when), staff estimates with their age, exact figures until, warned | new section |
+| **Per lane (two systems):** closed until, hits in the last ten days, convoys | new section |
+| **Forces under way** (reinforcement, shift, retreat, returning prisoners, hired Ecliptic): from, to, faction, strength, morale, hour of arrival | new section. `BDFC.arriving` is their sum per world |
+| **Per faction:** war chest, losses with their half-life, strength sent out in the last ten days, mobilised until and when last, systems lost in 30 days, days in the beaten condition, last staff day, contract | new section |
+| **Per world:** donated credits still at work and their hour, damaged share and repair hour | new section |
+| Player's pledge, war fund, what the player has scouted | new section |
+| War site slots | `WSIT`, as reserved |
+
+What item 8 must know of the frozen records:
+
+- `morale` and `supply` in `BDFC`, `morale` in `FACT` and the four shares in `BODY` are u8, in steps of 1/255. That is enough to show and to read, and **too coarse to integrate hour by hour**: a stock that follows its lane with 72 h moves by less than half a step an hour once the gap is below 0.14, so it would stop there. The exact f32 lives in the new sections; the u8 is its rounded view for the map, the story and the sites.
+- `BODY` records made before the war runs (by a visit) hold the start holder and level of 7.3. `sim_version` 0 in `WRLD` and header flag 4 say that no war has run in this campaign: the first run sets holder and level for **every** world, also for those with a record.
+- `EVNT` keeps 1,024 events, has no event ids, and one 64-bit value. The two cause events of `WAR-DESIGN.md` 4 do not fit, and hourly fights would push out the site events. The story events of the war need a section of their own; `EVNT` keeps the rare ones.
+- Forms in these sections are plugin index and local id, factions the ids of `factions.toml`, sites their identity: never a run-time form id of a site (6.4).
 
 ### 3.5 Every case
 
