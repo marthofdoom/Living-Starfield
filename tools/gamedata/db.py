@@ -223,6 +223,11 @@ def _merge(out, new):
                 out.get('_repeated', {}).pop(key, None)
 
 
+def _refuse_blueprint(text, file):
+    if file.startswith(BLUEPRINT):
+        raise LoadOrderError(f'{text}: unsupported (BlueprintShips): the library does not read {file}')
+
+
 class Ref:
     """Where the winning copy of a form is."""
 
@@ -316,6 +321,7 @@ class GameData:
         """A 'plugin:local' key from 'plugin:local' or a load order form id in hex (as the console shows it)."""
         if ':' in text:
             file, _, local = text.rpartition(':')
+            _refuse_blueprint(text, file.lower())
             return f'{file.lower()}:{int(local, 16):06x}'
         fid = int(text, 16)
         classes = {0: [], SMALL: [], MEDIUM: []}
@@ -327,12 +333,13 @@ class GameData:
         elif top == 0xfd:
             files, i, local = classes[MEDIUM], (fid >> 16) & 0xff, fid & 0xffff
         else:
-            files, i, local = classes[0], top, fid & 0xffffff
+            files, i, local = classes[0] + self.blueprint, top, fid & 0xffffff
         if top and self.fallback and not self.fallback_ids:
             raise LoadOrderError(f'{text}: the load order is a guess, so only 00xxxxxx ids are safe; give a profile '
                                  '(--profile, LS_PROFILE), use plugin:local, or allow it (--fallback-ids)')
         if i >= len(files):
             raise KeyError(f'{text}: no plugin at that load order index')
+        _refuse_blueprint(text, files[i])
         return f'{files[i]}:{local:06x}'
 
     def load_order_id(self, gid):

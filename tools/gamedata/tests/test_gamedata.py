@@ -187,6 +187,12 @@ class Synthetic(unittest.TestCase):
             self.assertEqual(gd.get('FE000800')['edid'], 'light.esm')
             self.assertEqual(gd.get('FD000800')['edid'], 'mid.esm')
             self.assertNotIn('BlueprintShips-Starfield.esm', [p.name for p in gd.plugins])
+            text(os.path.join(profile, 'loadorder.txt'), 'Starfield.esm')
+            for order in (gd, GameData(data, os.path.join(d, 'cache'), profile=profile)):
+                after = f'{sum(not p.flags & 0x500 for p in order.plugins):02X}000800'   # the next full index
+                for name in (after, 'blueprintships-starfield.esm:000800'):
+                    with self.assertRaisesRegex(KeyError, r'unsupported \(BlueprintShips\)'):
+                        order.get(name)
 
     def test_the_fixed_official_plugins_load_first(self):
         with tempfile.TemporaryDirectory() as d:

@@ -141,5 +141,5 @@ Positions are metres in the model's frame; apply the part's matrix, then the pla
   `_repeated`); `CSTY` space settings; `PNDT` temperature, density and atmosphere; `LCTN` reference lists.
 - `world.cell_refs` does not follow enable parents. `world.expand` keeps stray children that lie far outside a
   pack-in's bounds, and returns marker pieces too.
-- `BlueprintShips-*.esm` are not in the default load order.
+- `BlueprintShips-*.esm` are never read: their ids are refused as `unsupported (BlueprintShips)`.
 - Settings defaults live in the executable, not here.
