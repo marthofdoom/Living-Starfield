@@ -17,11 +17,12 @@ namespace ls::sites
 {
 	namespace
 	{
-		bool CanMove(const Site& s) { return !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed && s.planet.Any(); }
+		bool CanMove(const Site& s) { return !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed; }
 		bool IsRunTime(std::uint32_t id) { return (id >> 24) == 0xFF; }
 	}
 
-	// The instances the last walk found at this place whose form is there.
+	// The instances the last walk found at this place whose form is there. No planet: the engine had no form for it when the
+	// site was entered, and the position decides alone (two numbers of 64 bits).
 	std::vector<std::uint32_t> Ledger::HeldAt(Book& book, const FormRef& planet, double longitude, double latitude)
 	{
 		if (places_.empty()) {
@@ -40,7 +41,7 @@ namespace ls::sites
 		auto       at = std::lower_bound(places_.begin(), places_.end(), place, [](const Record& r, const auto& p) { return std::tie(r.longitude, r.latitude) < p; });
 		for (; at != places_.end() && at->longitude == longitude && at->latitude == latitude; ++at) {
 			const void* const form = engine_->forms.lookupForm(at->instance);
-			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && PlanetOf(book, at->body) == planet) {
+			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && (!planet.Any() || PlanetOf(book, at->body) == planet)) {
 				out.push_back(at->instance);
 			}
 		}
@@ -230,7 +231,7 @@ namespace ls::sites
 		if (pass == Pass::Load) {
 			// Nothing here finds a site again whose id is new and whose place nobody knows. The engine's own marks of what the
 			// player discovered or examined do: the backfill enters it anew, in this frame, before any guard is precise.
-			const auto blind = std::count_if(missing.begin(), missing.end(), [&](std::size_t i) { return data.entries[i].site.kind != kKind_Fixed && !CanMove(data.entries[i].site); });
+			const auto blind = std::count_if(missing.begin(), missing.end(), [&](std::size_t i) { return data.entries[i].site.kind != kKind_Fixed && (data.entries[i].site.flags & kSite_NoPosition); });
 			if (blind > 0) {
 				book.state.backfillOwed = true;
 				log::Line("LS %zu missing sites have no known place: the backfill looks for them", static_cast<std::size_t>(blind));

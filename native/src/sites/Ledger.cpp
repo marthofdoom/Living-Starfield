@@ -222,6 +222,9 @@ namespace ls::sites
 				s.latitude = latitude;
 				s.flags &= static_cast<std::uint16_t>(~(kSite_Weak | kSite_NoPosition));
 				std::erase_if(data.tombs, [&](const Tomb& t) { return t.identity == identity; });
+			} else if (placed && planet.Any() && !known->site.planet.Any()) {
+				known->site.planet = planet;  // its form was not there before
+				countDue_ = true;
 			}
 			DropPending(book, ref);
 			return known;

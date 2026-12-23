@@ -353,6 +353,23 @@ namespace
 			++stamp;
 			g_ledger.Renew();
 		}
+		void Restart(std::uint32_t shift)  // loaded in a new run of the game: every site and its marker have other ids, the marks stay
+		{
+			const std::map<std::uint32_t, Built>   old = w.sites;
+			std::map<std::uint32_t, std::uint32_t> flags;
+			for (const auto& [id, s] : old) {
+				if (s.marker) flags[id] = game::At<std::uint32_t>(game::At<const void*>(w.forms[s.marker].get(), game::kRef_Extra), game::kMarker_Flags);
+			}
+			w.sites.clear();
+			for (auto f = w.forms.begin(); f != w.forms.end();) f = (f->first >> 24) == 0xFF ? w.forms.erase(f) : std::next(f);
+			for (const auto& [id, s] : old) {
+				Built& now = w.Add(id + shift, s.body, s.longitude, s.latitude, s.marker ? s.marker + shift : 0, flags[id]);
+				now.scanned = s.scanned;
+				now.requested = s.requested;
+				now.scanByte = s.scanByte;
+			}
+			Load();
+		}
 		void Create(std::uint32_t instance, std::uint32_t layout = kLayout + 1)
 		{
 			const Built& s = w.sites[instance];
@@ -949,6 +966,36 @@ static void TestReconcileStrangers()
 	}
 }
 
+// Sites entered while something of their place could not be told.
+static void TestPlaces()
+{
+	{
+		// The engine gives no form for the planet: the position alone finds the site again, at every restart.
+		Run r;
+		r.Fill(5);
+		r.w.Add(0xFF000300, 25, 5, 5, 0xFF800300, 0x20);
+		r.Mark(0xFF800300);
+		r.Frame();
+		const Entry* const  e = r.Of(0xFF000300);
+		const std::uint64_t identity = e ? e->site.identity : 0;
+		bool                ok = e && !e->site.planet.Any() && !(e->site.flags & kSite_NoPosition);
+		for (std::uint32_t k = 1; k <= 4; ++k) {
+			g_log.clear();
+			r.Restart(0x1000);
+			r.Frame();
+			const Entry* const now = r.Of(0xFF000300 + k * 0x1000);
+			ok &= r.Precise() && r.state.sites.entries.size() == 6 && Count(r, kSite_Gone) == 0 && !Logged("LS backfill") && now && now->site.identity == identity && !r.Goes(0xFF000300 + k * 0x1000);
+		}
+		Check(ok, "places: a site whose planet has no form is found by its position over four restarts: no backfill, no gone entry");
+		// Its planet has one later.
+		r.w.Make(kBodyForms + 25, game::kType_Planet);
+		r.Restart(0x1000);
+		r.Frame();
+		const Entry* const named = r.Of(0xFF000300 + 5 * 0x1000);
+		Check(named && named->site.identity == identity && named->site.planet.local == kBodyForms + 25 && !Logged("LS backfill"), "places: ... and it gets its planet when that has a form");
+	}
+}
+
 // Marker events a save found in the queue, replayed by a load (UNDR).
 static void TestReplay()
 {
@@ -1330,6 +1377,7 @@ void TestSites()
 	TestRemovalAndRevival();
 	TestReconcile();
 	TestReconcileStrangers();
+	TestPlaces();
 	TestReplay();
 	TestBackfill();
 	TestLimit();
