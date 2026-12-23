@@ -1,1 +1,1 @@
-export const COMMIT = '9e5bcb7';
+export const COMMIT = '6ea1218';

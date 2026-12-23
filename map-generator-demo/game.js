@@ -1,6 +1,6 @@
 // The light shooter layer of the public preview: guards, turrets, weapons, pickups, the HUD and what the map has seen.
 // Everything is made here in code (boxes and oscillators); the generated layout is the level.
-import { CELL, UNIT, PART_GAP, WALL_T, DOOR_W, DOOR_H, stepPlayer, hits, groundUnder } from './world.js?v=9e5bcb7';
+import { CELL, UNIT, PART_GAP, WALL_T, DOOR_W, DOOR_H, stepPlayer, hits, groundUnder } from './world.js?v=6ea1218';
 
 const WEAPONS = [
   { name: 'Sidearm', ammo: 'light', dmg: 16, cd: 0.32, pellets: 1, spread: 0.012, kick: 0.022, auto: false, mag: 12, reload: 1.2, size: [0.07, 0.1, 0.28] },
