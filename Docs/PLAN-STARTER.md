@@ -1,6 +1,6 @@
 # Living Starfield groundwork: starter plugin, world-state spine, site ledger and protection (tier A plan)
 
-Revision 4, 2026-12-23. It replaces revision 3 (2026-12-22): every reading owed for stages W3 to W8 is done, the findings of the Opus review `_local/REVIEW-PLAN-STARTER-R3.md` are fixed, and the six points of the code review `_local/REVIEW-W1-W2.md` are part of stage W3 (summary in 0.5). Stages W1 and W2 are coded, reviewed and on `main` (7627b3e, 13de458). The plan covers items 2, 3 and 4 of the work list: everything that must exist before a real playthrough save. It also plans two later stages on the same base: the map data with travel targets (W7) and travel time (W8). Plan only, no code. Game: Starfield.exe 1.16.244.0, read on disk. Address ids are from `versionlib-1-16-244-0.bin` (format 5). A fresh agent codes each stage; another reviews it.
+Revision 4, 2026-12-23. It replaces revision 3 (2026-12-22): every reading owed for stages W3 to W8 is done, the findings of the Opus review `_local/REVIEW-PLAN-STARTER-R3.md` are fixed, and the six points of the code review `_local/REVIEW-W1-W2.md` are part of stage W3 (summary in 0.5). The nine findings of the review of this revision, `_local/REVIEW-PLAN-STARTER-R4.md`, are folded in (0.6). Stages W1 and W2 are coded, reviewed and on `main` (7627b3e, 13de458). The plan covers items 2, 3 and 4 of the work list: everything that must exist before a real playthrough save. It also plans two later stages on the same base: the map data with travel targets (W7) and travel time (W8). Plan only, no code. Game: Starfield.exe 1.16.244.0, read on disk. Address ids are from `versionlib-1-16-244-0.bin` (format 5). A fresh agent codes each stage; another reviews it.
 
 Every address is an RVA (image base 0x140000000). Claim marks:
 - **READ**: read in the disassembly of this exe, or in a file named beside the claim. "READ today" = read for revision 2 or 3. "READ (r4)" = read for revision 4; the scripts and the full notes are in `_local/research-tools/groundwork-plan/` (`READ-W3-W5.md`, `READ-W4.md`). "READ (review)" = read by the reviewer.
@@ -122,7 +122,23 @@ New in revision 3:
 
 **Code review of W1 and W2** (`_local/REVIEW-W1-W2.md`): its six points are in 4.5 and are work of stage W3.
 
-**One design change marth has not seen.** Travel inside a system that is not flown (16.2) is charged over the engine's own distance of the two bodies, the difference of their orbits, because the live distance exists only inside a flight. It is never more than a flown trip. Earth to Mars: 22 minutes each time.
+**One design change marth has not seen.** Travel inside a system that is not flown (16.2) is charged over the engine's own distance of the two bodies, the difference of their orbits, because the live distance exists only inside a flight. It is about the least a flown trip can cost. Earth to Mars: 22 minutes each time.
+
+### 0.6 Review of revision 4
+
+`_local/REVIEW-PLAN-STARTER-R4.md`: no SEV-1, two SEV-2, seven SEV-3. All nine are fixed in the text; every address named in a fix was read again in the exe ("READ (r4 review)").
+
+| # | Finding | Fixed in |
+|---|---|---|
+| 1 (SEV-2) | the frame job ran while a worker resets the game | 4.3 step 1 and the notes under it, 7.2, 7.4, 8, 14 |
+| 2 (SEV-2) | one site without a map marker kept the amnesty for ever | 6.4 (`no_marker` and `unresolved`), KB, 12.1 item 6 |
+| 3 | the legs of a route are taken between stars, not bodies | 16.3 step 8 |
+| 4 | "examined" of the backfill is wider than a marker scan | 6.4 step 3 |
+| 5 | an unflown trip is about, not strictly, the least a flown one costs | 0.5, 15, 16.1, 16.2 |
+| 6 | the unknown distance is not scaled: test before scaling | 16.2, 16.3 steps 8 and 9 |
+| 7 | a save during an open load carries zero globals | 8 |
+| 8 | what the star map cannot show | 6.6 |
+| 9 | the galaxy setup runs before SFSE's data-loaded message | 7.2 |
 
 ---
 
@@ -350,9 +366,9 @@ Atomics: `loadsStarted`, `loadsEnded` (u32 each), `mode` (`Amnesty` or `Precise`
 
 ### 4.3 The frame job (engine main thread; the existing SFSE task, `Main.cpp` `Job()`)
 
-New first step of every run, before the options poll. Steps 1 and 2 hold the state lock, because a save on another thread can change the globals half way through (finding 4).
+New first step of every run, before anything else in the job. Steps 2 to 5 hold the state lock where they change our state, because a save on another thread can change the globals half way through (finding 4).
 
-1. If a load is open: return.
+1. **If a load is open, or `0x187FDD0()` is true: return.** Before anything else in the job: the load watch, the state, the clock, the queues and the options poll (the poll shipped in 0.1.0 has the same window). See "The game reset" below.
 2. Read `LS_CampaignA/B/C`, `LS_SaveSeq`, `LS_SaveKey`. **Reconcile** if any of these is true: they differ from the campaign, seq and key of the state in memory; the state's load stamp is not `loadsEnded`; `forceReconcile` is set; this is the first run.
    - All zero: new campaign. `BCryptGenRandom` 72 bits (not all zero), store the three globals, seq = 0, key = 0. Empty ledger, fresh spine (7.3). If no load ended since the last reconcile it is a new game: `mode = Precise`. If the zeros came out of a load, the save is older than the plugin: **backfill owed** is set and `mode = Amnesty`.
    - Otherwise open the file (3.5). Build the state, replay `UNDR` (6.3), then build the protected set (6.4).
@@ -362,6 +378,13 @@ New first step of every run, before the options poll. Steps 1 and 2 hold the sta
 4. Clock and ticks (7.4).
 5. Drain the queues: created sites, removals, marker events (6.3). An entry whose load stamp is not `loadsEnded` is dropped and counted (finding 5).
 6. The options poll, as today.
+
+**The game reset** (READ (r4 review); finding 1 of the R4 review). 0x1896020 (id 99467) with request 0x84 posts the reset to an executor worker and does not wait for its end: 0x187FEA0 (id 99356, state 1 and an event in `[0x5FB5608]`, id 936864) -> 0x187F9D0 -> 0x1896280 (at 0x187FB9B). INFERRED: this is the quit to the main menu (0x1840EE4, 0x183DFAF). For 0x85 and 0x86 the reset runs inside 0x1896020 itself (0x18961D9), so no job of ours runs beside it. The main loop goes on during a posted reset: 0x189D520 calls the pass 0x1888410 at 0x189D7F6 and looks at the reset state only afterwards (0x189D8B2). In the pass our job runs inside 0x188B800, called at 0x1885D72; the engine's own test 0x187FDD0 follows at 0x1885D77 and skips the player update. So the engine guards its work there and ours has to guard itself. The reset destroys the calendar and nulls `[0x5FDCDF8]` (0x18976BA to 0x18976CD), deletes the galaxy (0x951C80, called at 0x1897557, nulls `[0x61E2288]` at 0x951CDD), empties the site tables (0x18B2CB0, called at 0x1896EAC) and builds the galaxy again (0x9518B0, at 0x1897B59).
+
+- `0x187FDD0()` (id 99355): no argument, bool in `al`, takes its own shared lock; true while a posted reset has state 1 and its event is not signalled. The engine calls it on the main thread every frame. INFERRED: a reset cannot start in the middle of our job, because the job that posts it (0x1884330) is itself waited for by the main loop (0x189D974 to 0x189D9B8).
+- **Null checks, at every use, never cached over a frame:** calendar `[0x5FDCDF8]`, planet state `[0x5FD9C30]`, site manager `[0x61E1D80]`, galaxy `[0x61E2288]`. Null: that step is skipped in this frame.
+- **After a reset has ended** (the job returned for it in an earlier run, or the calendar or galaxy pointer is another one than in the last run): the body and system tables are built again (7.2; they keep form ids, never pointers), and the watcher of 16.3 drops its last body. The five globals are 0 again, so step 2 starts a new campaign by itself.
+- 0x187FDD0 and the call at 0x1885D77 are rows of the main check table: a miss stands the plugin down, because no step of the job is safe without the test.
 
 The campaign is created in the frame job, not at the first save, so stamps exist from the first hour. At the main menu the globals are zero and a campaign id is made that no save ever holds; that is harmless (no file is written without a save).
 
@@ -576,7 +599,7 @@ The two numbers are in the limits table. So one site lost in a session without t
 1. **Walk every site record of every body** (READ (r4), a copy of the engine's own walk 0x18B0DC0 with 0x18BAA00). The player's own marker list (`[player + 0x850]`) holds the present surroundings only and is not used; 0x1A1C890 fills no list (review finding 6).
 
 ```
-m = [0x61E1D80]; if null: try again next frame
+m = [0x61E1D80]; if null (before data load, or in a reset: 4.3): try again next frame
 0x22C8D10(m + 0x300)
 for i in 0 .. u64 [m + 0x380]:   e = [m + 0x378] + i * 0x20;  if u32 [e + 0x18] == -1: continue
     body = u32 [e];  map = [e + 8]
@@ -589,10 +612,13 @@ for i in 0 .. u64 [m + 0x380]:   e = [m + 0x378] + i * 0x20;  if u32 [e + 0x18] 
 
    Only plain values are copied under the lock, into a vector reserved before it (no allocation under the engine's lock). It is taken in the frame job only, never in a sink or a thunk.
 2. After the lock is released, per copied record: `LookupFormByID` the instance (type 0x56); its location `loc = [ws + 0x2B0]`; `0xAC18B0(loc, visitor)` (id 62144) calls the visitor's slot 2 `(visitor, entry*)` for each entry (return 1 to go on); an entry is `+0` the reference's type form, `+8` u32 reference form id; keep those whose type form is the map marker (`[0x5EFD258]`, id 910162). `LookupFormByID` that reference, marker data, flags.
-3. A record enters the ledger with touch "discovered", hour unknown (0), when a marker of it has flag bit 5; and with touch "examined", hour unknown, when `u8 [o + 0x30]` is 1 (something in the site was scanned; the engine keeps this in the save). Planet (from `body`, 0x7791D0) and position are known; the layout is not, so the identity is weak until `PEND` or the name route supplies it. Sites not yet in the ledger are entered and protected.
-4. Clear the flag, log `LS backfill records= discovered= examined= no_marker=`, `mode = Precise` at the next reconcile.
+3. A record enters the ledger with touch "discovered", hour unknown (0), when a marker of it has flag bit 5; and with touch "examined", hour unknown, when `u8 [o + 0x30]` is 1 (something in the site was scanned; the engine keeps this in the save). That is **wider than the hand scanner's scan of the marker**: the manager's own sink 0x18B10E0 sets the byte (0x18B1329) for anything scanned inside the site. More is kept, nothing is lost. The exact test, if it is ever wanted, is 0x1306E80 (id 83007) of the marker reference = 2. Planet (from `body`, 0x7791D0) and position are known; the layout is not, so the identity is weak until `PEND` or the name route supplies it. Sites not yet in the ledger are entered and protected.
+4. Count two different things (finding 2 of the R4 review):
+   - **`no_marker`**: the location is null, or the walk 0xAC18B0 gives no entry of the map-marker type. This is normal: vanilla has a block branch for such sites (`PCM_BlockCreation_NoMapMarker` 0x15A8EF). Such a site can never have been discovered. **It does not block.**
+   - **`unresolved`**: a marker entry exists, but `LookupFormByID` of its reference is null. **Only this one blocks**: the record is protected if its instance resolves, whatever is known of its marker, the flag stays, and the backfill runs again after the next load.
+5. `unresolved` = 0: clear the flag, `mode = Precise` at the next reconcile. Always log `LS backfill records= discovered= examined= no_marker= unresolved=`.
 
-INFERRED, one log line in the game session (check KB): that the marker reference of a site on **another** planet exists as a form after a load. The route needs no loaded cell (READ), and the save loader and the star map use the same live references for other bodies. If a marker does not resolve, its record is counted as `no_marker`; **a backfill with any `no_marker` record does not clear the flag** but protects every record whose instance resolves, whatever its marker says (more is kept, nothing discovered is lost), and tries again after the next load.
+INFERRED, one log line in the game session (check KB): that the marker reference of a site on **another** planet exists as a form after a load. The route needs no loaded cell (READ), and the save loader and the star map use the same live references for other bodies. If it does not, the record is `unresolved` (step 4): more is kept, nothing discovered is lost.
 
 A backfill sees only sites the engine still holds. That is all that can be saved; what vanilla deleted before the first run of the plugin is gone.
 
@@ -643,7 +669,7 @@ Setting flag bit 5 ourselves does not fire the discovery event again (INFERRED f
 
 **What W7 builds:** `MapView`; `TravelToSite` behind a dev console command and a function the map screen will call; the marker re-flagging after a rebuild; tests. **What it needs:** stage W6 (frozen record) and the release landing call.
 
-**Reading R13 (READ (r4), partial, enough for W7).** The star map builds a body's marker entries from the component store (body -> records with position and worldspace form id, 0x772030), resolves each worldspace, and takes the markers from its persistent cell (`[ws + 0xD8]`, 0xAF02B0). It keeps an entry only for a **live reference** with flag bits 0 and 4 set and bit 2 clear (0x16841A4 to 0x16841C0); a null reference is skipped. So a cold site, whose engine copy is gone, **cannot be shown on the engine's star map**; it shows on ours, and on the engine's again once it is rebuilt and its marker flagged (add bit 4 to the three bits of the table above). Not read: map targets without a marker and quest targets; W7 does not use them.
+**Reading R13 (READ (r4), partial, enough for W7).** The star map builds a body's marker entries from the component store (body -> records with position and worldspace form id, 0x772030), resolves each worldspace, and takes the markers from its persistent cell (`[ws + 0xD8]`, 0xAF02B0). It keeps an entry only for a **live reference** with flag bits 0 and 4 set and bit 2 clear (0x16841A4 to 0x16841C0); a null reference is skipped. So a cold site, whose engine copy is gone, **cannot be shown on the engine's star map as a marker**; it shows on ours, and on the engine's again once it is rebuilt and its marker flagged (add bit 4 to the three bits of the table above). This is proven for entries backed by a marker (0x1684020) only. The list builder 0x1688B60 also adds entries through 0x167BF60 (at 0x1688DCC) and 0x167D0D0 (at 0x1688DD7; it seems to be the player's own location); neither was read in full. Not read: map targets without a marker and quest targets. W7 depends on none of this.
 
 ---
 
@@ -665,7 +691,7 @@ Run-time body ids, star ids, compile indices and table indices are never stored 
 
 READ (r4, reading R4; `READ-W3-W5.md` section 3). What revision 3 assumed is not there: an `LCTN` does not keep its system id in memory (`XNAM` is not loaded), and the data of a `PNDT` or `STDT` (system, parent, orbit, position) is not in the form but in the engine's component store, keyed by form id. The store is read only through engine functions that take its guard themselves; our code never builds that guard.
 
-**When.** In the frame job, once, at the first frame where the galaxy setup is done: the pointer at `0x61E2288` is not null (id 938414; stored at 0x951916 and 0x951A35 by 0x9518B0, which builds the body -> location map at start-up). Not at SFSE's data-loaded message: whether that comes before the setup was not read, and the frame job makes the question moot. Nothing of the spine runs before the tables exist.
+**When.** In the frame job, once, at the first frame where the galaxy setup is done: the pointer at `0x61E2288` is not null (id 938414; stored at 0x951916 and 0x951A35 by 0x9518B0, which builds the body -> location map at start-up). READ (r4 review): SFSE's data-loaded message is sent from the jump at 0x1894E9F, after the call of 0x9518B0 at 0x1894CC3 in the same function (0x1893EE0), so at start-up the setup is always done by then. The pointer alone is **not** a "finished" mark: 0x951916 stores it before the body -> location map is built. That does no harm, because the only other setup is the one inside a game reset (0x1897B59), and the frame job does not run during a posted reset (4.3 step 1). After a reset the tables are built again. Nothing of the spine runs before the tables exist.
 
 **Bodies.** Walk all `PNDT` forms (type 0xBA) with 0x593280. Body id = form id (`u32 [form + 0x54]`, equal to `+0x28` for every record of a plugin). Per body:
 
@@ -728,7 +754,7 @@ What per body costs: 1,726 records, about 97 KB in the file; an hourly tick that
 
 ### 7.4 Clock and tick
 
-- Universal time: calendar pointer **0x5FDCDF8 (id 937673)**, `[+0x30]` is the `GameDaysPassed` global, value f32 `+0x48` (READ in R1 and in the loader 0x182BD55). `hour = floor(value x 24)`. A float is exact enough: at day 4,000 its step is under a minute.
+- Universal time: calendar pointer **0x5FDCDF8 (id 937673)**, `[+0x30]` is the `GameDaysPassed` global, value f32 `+0x48` (READ in R1 and in the loader 0x182BD55). `hour = floor(value x 24)`. A float is exact enough: at day 4,000 its step is under a minute. The pointer is null while the game resets: no clock step in that frame (4.3).
 - The frame job compares `hour` with `tick_hour`. For each missing hour it runs one tick under the state lock, at most 1 ms of ticks per frame, the rest in the next frames. A sleep of 800 hours (Venus) is 800 ticks spread over a few frames; all count (marth's ruling).
 - A save between two frames stores the `tick_hour` reached; the remaining ticks run after the load. The result is the same as without the save, because the random generator state is in `WRLD`.
 - A tick in this plan: advance `tick_hour`; stamp. No simulation (`sim_version` 0). The tick function takes the rules as a table so item 8 adds them without touching the driver.
@@ -778,7 +804,7 @@ DATA: five `PNDT` records carry `LocTypeNoHumanPresence`. marth, 2026-12-22: eac
 
 | Code | Thread | May do | Must not |
 |---|---|---|---|
-| Frame job | engine main thread (SFSE task, `FrameGate`) | everything: the only writer of ledger and spine, the only engine caller, takes the state lock for each change | hold the lock across a frame; call anything that can save |
+| Frame job | engine main thread (SFSE task, `FrameGate`); returns at once while a load is open or the game resets (4.3 step 1) | everything: the only writer of ledger and spine, the only engine caller, takes the state lock for each change | hold the lock across a frame; call anything that can save |
 | `PreSave` (SV1) | READ (r4): the main thread for every route through the request handler 0x18501B0: console, autosave, quicksave, save-and-leave, and all three Papyrus natives (they only set a request bit). The system menu's save button calls 0x183C590 from the UI tick (0x2542320): INFERRED a frame-job worker in normal play (0x17C75F0), the main thread otherwise. **So SV1 has no fixed thread**; `PreSave` works on any thread | take the state lock, read and store five globals, copy the marker queue, serialize, write the file | engine calls, SFSE calls; write anything while "a load is open" is set |
 | `PreLoad`, `LoadDone` and the LD2 guard (LD2, LD1) | the save/load worker (READ (review), READ (r4): the main thread waits in 0x1840F50 for the whole load) | atomics, five float reads and stores | anything else; they do **not** take the state lock (the frame job returns at once while a load is open, and `PreSave` writes nothing then) |
 | `Guard`, `TestGuard`, `Observe` (P1 to P7) | unknown; manager write lock held | one atomic pointer read, one table probe, one ring push | engine calls, logging, allocation, the state lock |
@@ -799,7 +825,7 @@ Lock order: SFSE task mutex -> state lock -> marker-queue mutex. The manager's l
 - A system-menu save runs in the UI job; the main loop waits for that job (0x1885CF9) and 0x18501B0 ran before the job graph started. INFERRED: no load beside it.
 - One hole, not closed by any engine flag: the loading-screen frame runs the UI tick on the main thread, so a `PauseMenu` save event during a load would reach the save. INFERRED: it cannot happen, the menu is gone and takes no input. The "may save now" test 0x1846EF0 does not know about a load.
 
-So the plugin keeps its own rule and does not rely on the engine: **`PreSave` writes nothing while "a load is open" is set** (it logs `LS !!!! save during load, skipped` and the save has no file of ours: the missing-file case of 3.5 at its next load). `PreLoad` zeroes the globals without the state lock; with the rule above no `PreSave` can read them half-written. K1b prints the thread id of SV1 for a menu save and a script save; the design does not depend on the answer.
+So the plugin keeps its own rule and does not rely on the engine: **`PreSave` writes nothing while "a load is open" is set** (it logs `LS !!!! save during load, skipped`). `PreLoad` has stored zeros by then, so such a save would carry **zero globals**, not the name of a missing file: at its next load it is read as a save from before the plugin (3.5: new campaign, backfill owed). Not reachable as far as read (INFERRED, the hole above). `PreLoad` zeroes the globals without the state lock; with the rule above no `PreSave` can read them half-written. K1b prints the thread id of SV1 for a menu save and a script save; the design does not depend on the answer.
 
 ---
 
@@ -930,14 +956,14 @@ The ESM never loses a record between stages.
 3. `ProtectedSet`: insert, lookup, full-table behaviour, concurrent readers with one writer, the table swap under readers.
 4. Identity: fixed test vectors (name case, negative zero, the same position with two layouts gives two identities, fixed place, weak form); the same on g++ and MSVC.
 5. Per-save file: round trip of every section; truncated file; bad CRC in header and in one section; unknown tag with and without the carry flag; **a carried section survives three saves in which `PLUG` grows**; a record longer and shorter than known; newer oldest-reader number (no write, amnesty); temp-then-rename order; a file taken back from `trash\`; every golden file.
-6. Ledger: create -> touch (each of the three) -> save -> load -> reconcile with all ids resolving, with 3 of 200 missing (marked gone, precise) and with 50 of 200 missing (amnesty); a `gone` identity created again is revived; removal ring; `PEND` pruning; `UNDR` replay; entries with an old load stamp dropped; the limit: entry 2,001 pushes out the oldest unpinned one into `TOMB`, pinned ones stay; backfill owed carried over three files and cleared by a backfill; a backfill with one unresolved marker keeps the flag and protects the record; the walk over a stand-in manager with empty slots (`next == -1`), two bodies and three tiles; `uPlanetContentMaxSavedOverlays` counts only other planets.
+6. Ledger: create -> touch (each of the three) -> save -> load -> reconcile with all ids resolving, with 3 of 200 missing (marked gone, precise) and with 50 of 200 missing (amnesty); a `gone` identity created again is revived; removal ring; `PEND` pruning; `UNDR` replay; entries with an old load stamp dropped; the limit: entry 2,001 pushes out the oldest unpinned one into `TOMB`, pinned ones stay; backfill owed carried over three files and cleared by a backfill; a backfill with one unresolved marker keeps the flag and protects the record; a backfill with sites that have no location or no marker entry (`no_marker`) and none unresolved clears the flag; the walk over a stand-in manager with empty slots (`next == -1`), two bodies and three tiles; `uPlanetContentMaxSavedOverlays` counts only other planets.
 7. Spine: new campaign start values (every body present, none at level 0, the five mission bodies flagged); a completed quest clears its body's flag; tick catch-up of 1, 800 and 2,400 hours gives the same state as hour-by-hour with saves in between; clock going back; `cleanup_due` for day lengths 4, 24, 50, 153 and 5,832 hours (4, 24, 50, 72, 72); a body whose plugin is missing is kept and written back.
 8. Tunables: every default inside its range. Faction id 64 fails the build.
 9. `LoadTest`: the DLL in the stand-in prints READY with 13 seats; a changed byte at any seat refuses that group only; a save, a load and a removal driven through the stand-in seats produce the file, the reconcile line and a refused removal. **The state machine cases:** a load that returns false, then a good load of another campaign, then a save (the file carries the new campaign and its own state); a load left by a thrown exception; a save between `LoadDone` and the first frame (no file, globals untouched); the same save loaded twice; a save while a load is open.
 10. `esm/verify.py`: 2.1 and 2.2.
 11. Imports: KERNEL32, SHELL32, ole32, bcrypt. Two builds byte-identical. Serialize + write of 0, 200 and 2,000 ledger entries under 5 ms without the flush (this was game check K8).
 12. W7: `MapView` over a ledger of 2,000; `TravelToSite` refuses an entry without flag 512; marker flags after a rebuild in the stand-in.
-13. W8: the hours for the example trips of 16.5 from distances handed in by a stand-in for 0x911190 (the real values are DATA, computed by the test from the plugin files); the seconds handed to the calendar for the same hours at `TimeScale` 5, 15 and 30, and no call at 0 or below; a route of three legs against its straight distance; a captured route whose last entry is not the new system (straight distance used); option off charges nothing; a body of 0 between two bodies; a load between two polls charges nothing; a pending request delays the charge; a trip the engine already charged (TT1) is not charged again; S-travel absent: nothing inside a system, straight distance between systems.
+13. W8: the hours for the example trips of 16.5 from distances handed in by a stand-in for 0x911190 (the real values are DATA, computed by the test from the plugin files); the seconds handed to the calendar for the same hours at `TimeScale` 5, 15 and 30, and no call at 0 or below; a route of three legs against its straight distance; a captured route whose last entry is not the new system (straight distance used); a route whose entries carry a cell or 0 as body id (the legs still count, by star); a distance not known, raw 1.797e308, in both units (nothing charged, no infinity in the arithmetic); option off charges nothing; a body of 0 between two bodies; a load between two polls charges nothing; a pending request delays the charge; a trip the engine already charged (TT1) is not charged again; S-travel absent: nothing inside a system, straight distance between systems.
 
 ### 12.2 The one game session (dev build, automated with the existing landing call and console route; logs only)
 
@@ -951,7 +977,7 @@ The list is the shorter one of the review. marth is asked again before the launc
 | KT | first frame after the galaxy setup | the `LS spine bodies= systems=` line and the Earth-Mars self-check of 7.2 | the engine calls of 7.2 answer as read |
 | K2 | land, save, load | every created instance id of before resolves after; `K2 resolved n/n` | old probe 2: ids survive save and load |
 | K3 | teleport onto three sites until their markers show; scan one far marker with the hand scanner | `K3 marker ref= cell= site=<id> pend=1 touch= tid=` for both touches; flags of the marker before and after (`0x18`): unchanged by the scan | both events fire, on which thread; the path gives a site; `PEND` knew it |
-| KB | load a save with sites on two or more planets (the K4 saves); run the backfill walk in log-only mode | per record `KB body= ws= loc= marker= flags= scanned=`; `no_marker` = 0 | markers of other planets resolve after a load (6.4) |
+| KB | load a save with sites on two or more planets (the K4 saves); run the backfill walk in log-only mode | per record `KB body= ws= loc= marker= flags= scanned=`; `unresolved` = 0 (`no_marker` may be any number) | markers of other planets resolve after a load (6.4) |
 | K4 | discover a site on A, land on B, save; advance 8 game days; save; return to A | observe mode first: `route=R5`, `R2` on leaving, `R4` with `old=1` at the second save. Then precise mode: the touched site refused on every route and still there; an untouched one gone | refusals work (the routes are READ) |
 | K5, K6b | free log lines only (settled by reading) | site record counts around a load; campaign zero at the first frame of a new game, and no `LD2` line for it | the new-game test of 3.5 |
 | K6 | if a save near the Unity exists: go through | `campaign=0`, new campaign | New Game Plus |
@@ -989,7 +1015,7 @@ Nothing is owed before coding. "Game" = the one thing the exe cannot tell; each 
 | R3 | form id <-> (file, local id) | READ (r4) | 3.3 | none |
 | R4 | body and system data | READ (r4) | 7.2 | KT: the self-check line (the calls were read, never run by us) |
 | R5 | `MapMarkerDiscoveredEvent` | READ (r4) | 6.3 | K3 prints the sink's thread |
-| R5b | all discovered markers | READ (r4) | 6.4 | **KB: do marker forms of sites on other planets resolve after a load** (INFERRED yes). If not, the backfill keeps those records protected and stays owed |
+| R5b | all discovered markers | READ (r4) | 6.4 | **KB: do marker forms of sites on other planets resolve after a load** (INFERRED yes). If not, those records count as `unresolved`: the backfill keeps them protected and stays owed |
 | R7 | the name route | not read | 6.3 | only if K2 fails; nothing in W3 to W8 needs it |
 | R9 | condition item layout | not read | | items 6 and 7, not this plan |
 | R10, TR4 | calendar advance | READ (r4) | 16.1 | K12 |
@@ -1015,6 +1041,7 @@ Not found by reading, and written around: the thread that drains the scanner's q
 - `LCTN`: parent `+0xC0`, keywords count `+0x68`, pointer `+0x70`. Quest: flags u32 `+0x114`. Bodies (7.2): 0x231F9B0 (124608), 0x2332710 (124765), 0x786690 (51710), 0x48EC60 (43026) with release 0x34ABA0, 0x1F1AE90 (114911), store 0x23FF640 (126578) `+0x8B0`, ready pointer 0x61E2288 (938414).
 - Setting object: value `+8`. `uPlanetContentMaxSavedOverlays` 0x5E8F248 (890514); `uLandingKeepBufferSize` value 0x5E8F820 (890662).
 - Globals: site manager 0x61E1D80 (938329); planet state 0x5FD9C30 (937609), `+0x80` the body whose surface is loaded (not the body the ship orbits: 16.3); calendar 0x5FDCDF8 (937673), `[+0x30]` -> `GameDaysPassed`; My Games folder 0x5FD4260 (937452); `sLocalSavePath` 0x5904168 (820576); save/load manager 0x5E6D6E8 (883588).
+- Game reset (4.3): is a reset running 0x187FDD0 (id 99355) `bool ()`, first bytes `40 56 48 83 EC 20 BE 08`, core at 0x187FE52; the engine's own call in the frame pass at 0x1885D77 (0x1885CB0, id 99398, +0xC7: `E8 54 A0 FF FF 84 C0`); reset state `[0x5FB5608]` (936864). Pointers that a reset nulls: `[0x5FDCDF8]`, `[0x61E2288]`.
 - Functions called (main thread only): `LookupFormByID` 0x5DE3B0 (47401); `LookupFileByName` 0x598430 (46372); for-each-form 0x593280 (46349), first bytes `48 89 5C 24 08 48 89 6C`; `PNDT` of a body id 0x7791D0 (51562); placed site worldspace of a cell 0xAD3520 (62344); event sources 0xB9C020 (64217, discovered) and 0xB9BF40 (64215, scanned), register 0x22C8E80 (123821), unregister 0x22C9010 (123822); the originals of the 13 seats.
 - Visitor for 0x593280: an object whose vtable slot 2 is `int Visit(form)`; slots 0 and 1 are never called by the walker (READ at 0x5932EF).
 - Event sink: vtable slot 1 `u32 ProcessEvent(sink, const event*, source*)` returning 0; slot 0 the destructor (READ (r4); 6.3).
@@ -1054,7 +1081,7 @@ Q1 to Q5 of revision 3 are answered (approved by marth on 2026-12-22, all as rec
 | Q4 | A multi-jump route is charged jump by jump (the sum of its legs), a direct fast travel by the straight distance | 16.3. Revision 4, READ: the engine moves the player once, to the end of the route, on every route. The sum of the legs is therefore taken from the plotted route (seat TT2) for a jump from the cockpit; every other arrival in another system is a direct fast travel and pays the straight distance |
 | Q5 | Travel time moves the clock only | 16.3 |
 
-Nothing is open for marth in this revision. Two points he may want to know, neither blocks coding: the distance used under Q3 (never more than a flown trip, often less), and that a player message is HUD text in the game, not a box at the main menu (10.3).
+Nothing is open for marth in this revision. Two points he may want to know, neither blocks coding: the distance used under Q3 (about the least a flown trip can cost, often much less), and that a player message is HUD text in the game, not a box at the main menu (10.3).
 
 ---
 
@@ -1126,7 +1153,7 @@ In game hours: metres / 300,000,000 x 5 / 3600. One Earth-Sun distance is 499 se
 **The engine's own distance between two bodies (READ (r4)).** 0x911190 (id 56998) `f64 (u32 body A, u32 body B, u32 unit)`; it takes the store's reader guard itself. Callers: a condition function (0xBF90F0) and the reference form of it (0x911510).
 - Same body: 0.
 - Stars differ (0x231F9B0 of each, 0x9111DA to 0x9111F0): the straight distance of the two stars' positions (`STDT` `BNAM`, parsecs); unit 2 gives light-years (x 3.26156, 0x911454), unit 0 parsecs.
-- Same star (0x911468 to 0x9114D1): for each body the sum of the mean orbit radius (`ENAM` offset 40, km) of the body and of every parent up to the star (0x23246A0, id 124671); the result is the **difference** of the two sums; unit 1 gives thousands of km. So it is the distance of the two orbits when the bodies stand on one line with the star: the least the live distance can be.
+- Same star (0x911468 to 0x9114D1): for each body the sum of the mean orbit radius (`ENAM` offset 40, km) of the body and of every parent up to the star (0x23246A0, id 124671); the result is the **difference** of the two sums; unit 1 gives thousands of km. So it is the distance of the two **mean** orbits when the bodies stand on one line with the star: about the least the live distance can be. Not strictly the least: a flight uses live positions on eccentric orbits.
 - A position it cannot find: the largest double.
 
 ### 16.2 The rule (marth, 2026-12-22)
@@ -1140,10 +1167,10 @@ In game hours: metres / 300,000,000 x 5 / 3600. One Earth-Sun distance is 499 se
 | Grav jump from the cockpit (C3) | 0 | **1 game hour per light-year, summed over the legs of the plotted route** |
 | Any other arrival in another system (B, C4, a script) | 0 | **1 game hour per light-year, straight from system to system** |
 
-- **Both distances come from the engine's own function** `0x911190` (16.1): light-years with unit 2, the distance inside a system with unit 1 (x 1,000,000 = metres). No table of ours, no file is read, and a mod that moves a star or a planet is followed. A result above 1e15 means "not known": nothing is charged, one log line.
+- **Both distances come from the engine's own function** `0x911190` (16.1): light-years with unit 2, the distance inside a system with unit 1 (x 1,000,000 = metres). No table of ours, no file is read, and a mod that moves a star or a planet is followed. "Not known" is the largest double, returned **without** scaling (`[0x4F05138]`, loaded at 0x9111BF; the not-found branches 0x9113D9, 0x911401, 0x9114A0 and 0x9114A6 jump past the unit factors). So the **raw result is compared with 1e15 first**, before it is multiplied by 1,000,000 or by a rate: above it, or not finite, nothing is charged, one log line. The same test covers 0x17E2710 giving something that is not a body in space (a star id, for example).
 - The rate for jumps is one row of `Tunables.h` (`kJumpHoursPerLightYear` = 1.0, range 0 to 24).
 - **The light-speed rule in game hours** = metres / `fSpaceshipFarTravelTimePassedScale` x `fCalendarTimeScaleSpace` / 3600, both settings read live at the charge. If the scale is below 1,000,000 use 300,000,000 (the code default 6,000 would mean the ESM value did not load); if the space scale is outside 0.1 to 100 use 5. The rule is stated in game hours so that it does not depend on where the player stands when it is charged (review finding 1: with the ground `TimeScale` the same seconds are three times the hours).
-- **Which distance inside a system.** Vanilla's flight uses the live positions of ship and body. The engine gives those only through its far-travel globals (TR1), and trip B computes no distance at all. `0x911190` is what the game itself calls the distance of two bodies outside a flight: the difference of their orbits. It is never more than the live distance, so a trip not flown never costs more than the same trip flown, and the same trip always costs the same (Earth to Mars: 22 game minutes; flown, 21 to 105 by where the planets stand). The two end stretches the flight takes off (20 km) are below a second and are left out.
+- **Which distance inside a system.** Vanilla's flight uses the live positions of ship and body. The engine gives those only through its far-travel globals (TR1), and trip B computes no distance at all. `0x911190` is what the game itself calls the distance of two bodies outside a flight: the difference of their orbits. It is about the least the live distance can be, so a trip not flown costs about the least the same trip can cost flown, and the same trip always costs the same (Earth to Mars: 22 game minutes; flown, 21 to 105 by where the planets stand, because the orbits are not circles). The two end stretches the flight takes off (20 km) are below a second and are left out.
 - **Recorded alternatives, not built.** (1) An observer seat on the call of 0x17BED40 (0x210E450) could read vanilla's own live distance from `f64 [0x5918CD0]` for trip C2; it would not cover trip B, the common one. (2) The mean distance of two orbits, `sqrt(a1^2 + a2^2)` (Earth to Mars 76 minutes), would need the orbit data read under the store's guard or from the compressed plugin records.
 
 ### 16.3 Where the DLL adds it
@@ -1154,13 +1181,13 @@ One watcher in the frame job, two observer seats. No request and no engine formu
 
 1. `body = 0x17E2710(&out)` on the main thread. (Not `[[0x5FD9C30] + 0x80]`: READ (review), that is the body whose surface is loaded; it is 0 after an unload and does not change on an arrival in orbit.)
 2. `body == 0`: nothing; the last known body stays.
-3. A load is open, or the load stamp differs from the stamp of the last known body, or a new campaign started, or there is no last known body: the last known body becomes `body`; the candidate, the captured route and the "vanilla charged" flag are cleared. Nothing is charged. Loads and new games never cost time.
+3. A load is open, or a game reset has ended since the last poll (4.3), or the load stamp differs from the stamp of the last known body, or a new campaign started, or there is no last known body: the last known body becomes `body`; the candidate, the captured route and the "vanilla charged" flag are cleared. Nothing is charged. Loads and new games never cost time.
 4. `body` equals the last known body: clear the candidate; nothing.
 5. A travel request is pending (`u8 [player + 0xA9D]`): nothing yet.
 6. `body` must be the candidate of the poll before (the same new value on two polls in a row); else it becomes the candidate and the watcher waits.
 7. The star of each body: `0x231F9B0(&out, body)` (id 124608; takes the guard itself). If either is 0: log, take the new body, charge nothing.
-8. **Stars differ.** If a captured route is present (TT2) and usable, hours = `kJumpHoursPerLightYear` x the sum of its legs; else x the straight distance `0x911190(old, new, 2)`. A route is usable when every entry has a body id that is not 0 and the star of the last entry's body is the new star. Its legs are `0x911190(a, b, 2)` for old body -> body of entry 1 -> ... -> body of the last entry (two bodies of one system give 0 through the same-star branch being asked for light-years: READ, unit 2 there multiplies thousands of km by 1.057e-10, the right conversion).
-9. **Star the same.** If seat TT1 saw the flight's calendar call since the last body change, vanilla has charged: 0 hours. Else metres = `0x911190(old, new, 1)` x 1,000,000 and hours = the light-speed rule (16.2).
+8. **Stars differ.** If a captured route is present (TT2) and usable, hours = `kJumpHoursPerLightYear` x the sum of its legs; else x the straight distance `0x911190(old, new, 2)`. **The legs are taken between stars**, not bodies (finding 3 of the R4 review): the id at entry `+4` can be 0 or a space **cell** (READ: 0x210DA0F to 0x210DA1C test it for form type 0x49), and for a cell 0x911190 answers "not known". The star id at entry `+0` is always there; the engine compares it itself (0x210E40E). A route is usable when every entry has a star id that is not 0 and the star id of the last entry is the new star. Its legs are `0x911190(a, b, 2)` for old star (step 7) -> star of entry 1 -> ... -> star of the last entry. READ (r4 review): a star id is a valid argument, 0x231F9B0 of a star is the star itself (0x2332570 climbs from it to nothing, 0x231F860 finds it among the stars); two equal ids give 0 (0x9111C7). Each distance is tested against 1e15 before it is used; one leg not known: the straight distance.
+9. **Star the same.** If seat TT1 saw the flight's calendar call since the last body change, vanilla has charged: 0 hours. Else `d = 0x911190(old, new, 1)`; above 1e15: nothing, one log line; metres = d x 1,000,000 and hours = the light-speed rule (16.2).
 10. If the option is on and 0 < hours <= `kMaxTravelHours` (1,000, a guard): `TimeScale = f32 [[calendar + 0x38] + 0x48]`; if it is not above 0, log and charge nothing; else **`seconds = hours x 3600 / TimeScale`** and call `0x18778E0(calendar, seconds)`. Log `LS travel from= to= kind= ly= metres= legs= hours= timescale=`.
 11. The last known body becomes `body`; the candidate, the captured route and the flag are cleared.
 
