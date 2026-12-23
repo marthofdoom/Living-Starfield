@@ -1,0 +1,230 @@
+"""python -I tools/gamedata <command>   (LS_DATA names the Data folder)
+
+records TYPE [--where field~regex] [--parent FORM] [--full]   get FORMID|EDID [--raw]   gmst PATTERN
+strings ID [--plugin P]                       ba2 ls|x PATTERN [--archive GLOB] [--out DIR]
+"""
+import os
+import sys
+
+if not __package__:                 # run as a folder (-I leaves `-m` no way to find the package)
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path = [os.path.dirname(here)] + [p for p in sys.path if os.path.abspath(p or '.') != here]
+    from gamedata.__main__ import main
+    sys.exit(main())
+
+import argparse
+import json
+import re
+
+from . import ba2
+from .db import GameData, data_dir
+from .strings import TABLES
+
+
+def _values(rec, path):
+    """The values at a dotted path, lists flattened."""
+    found = [rec]
+    for key in path.split('.'):
+        found = [x[key] for x in found if isinstance(x, dict) and key in x]
+        found = [y for x in found for y in (x if isinstance(x, list) else [x])]
+    return found
+
+
+def condition(text):
+    """A --where test: field~regex, field=value, field!=value, field<number, field>number."""
+    m = re.fullmatch(r'([\w.]+)(!=|=|~|<|>)(.*)', text)
+    if not m:
+        raise SystemExit(f'--where {text}: want field~regex, field=value, field!=value, field<n or field>n')
+    path, op, want = m.groups()
+
+    def one(v):
+        if op == '~':
+            return re.search(want, str(v), re.I) is not None
+        if op in ('<', '>'):
+            return isinstance(v, (int, float)) and (v < float(want) if op == '<' else v > float(want))
+        if isinstance(v, (int, float)):
+            try:
+                return v == float(want)
+            except ValueError:
+                return False
+        return str(v).lower() == want.lower()
+
+    def test(rec):
+        values = _values(rec, path)
+        return not any(one(v) for v in values) if op == '!=' else any(one(v) for v in values)
+
+    return path, test
+
+
+def named(gd, value):
+    """Form ids with their editor ids beside them, for reading."""
+    if isinstance(value, dict):
+        return {k: v if k in ('formid', '_other', '_repeated') else named(gd, v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [named(gd, v) for v in value]
+    if isinstance(value, str) and re.fullmatch(r'[^:/\\]+\.es[mpl]:[0-9a-f]{6}', value):
+        edid = gd.edid(value)
+        return f'{value} ({edid})' if edid else value
+    return value
+
+
+def brief(value):
+    """Undecoded subrecords as their signatures only."""
+    if isinstance(value, dict):
+        return {k: ' '.join(v) if k == '_other' else brief(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [brief(v) for v in value]
+    return value
+
+
+def show(gd, rec, raw=False):
+    if not raw:
+        rec = brief(rec)
+    order = gd.load_order_id(rec['formid'])
+    if order is not None:
+        rec = {'formid': rec['formid'], 'load_order': f'{order:08X}', **{k: v for k, v in rec.items()
+                                                                          if k != 'formid'}}
+    print(json.dumps(named(gd, rec), indent=1, ensure_ascii=False))
+
+
+def cmd_records(a):
+    gd = GameData()
+    tests = [condition(w) for w in a.where]
+    n = 0
+    parent = None
+    if a.parent:
+        r = gd.find(a.parent)
+        if r is None:
+            raise SystemExit(f'no form {a.parent}')
+        parent = r.gid
+    for r in gd.refs(a.type.upper(), parent):
+        rec = None
+        if a.full or any(p.split('.')[0] not in ('edid', 'formid') for p, _ in tests):
+            rec = gd.decode(r)
+        head = rec or {'formid': r.gid, 'edid': r.edid}
+        if not all(t(head) for _, t in tests):
+            continue
+        if n == a.limit:
+            print(f'... stopped at --limit {a.limit}', file=sys.stderr)
+            break
+        n += 1
+        if a.full:
+            show(gd, rec, a.raw)
+        else:
+            name = (rec or gd.decode(r)).get('name', '')
+            print(f"{r.gid}  {head['edid']}  {name if isinstance(name, str) else ''}".rstrip())
+    print(f'{n} records', file=sys.stderr)
+
+
+def cmd_get(a):
+    gd = GameData()
+    rec = gd.get(a.name)
+    if rec is None:
+        raise SystemExit(f'no form {a.name}')
+    show(gd, rec, a.raw)
+    if rec['type'] == 'INFO':
+        for text in gd.responses(rec):
+            print('response:', text)
+
+
+def cmd_gmst(a):
+    for edid, value, plugin in GameData().gmst(a.pattern):
+        print(f'{edid} = {value!r}  [{plugin}]')
+
+
+def cmd_strings(a):
+    gd = GameData()
+    i = int(a.id, 0)
+    found = False
+    for kind in TABLES:
+        s = gd.strings.get(a.plugin, kind, i)
+        if s is not None:
+            print(f'{kind}: {s}')
+            found = True
+    if not found:
+        raise SystemExit(f'no string {i:#x} in {a.plugin}')
+
+
+def _inside_repo(path):
+    """Whether `path` lies in a git work tree and not under its `_local/`."""
+    d = os.path.abspath(path)
+    if '_local' in d.split(os.sep):
+        return False
+    while True:
+        if os.path.exists(os.path.join(d, '.git')):
+            return True
+        if d == os.path.dirname(d):
+            return False
+        d = os.path.dirname(d)
+
+
+def cmd_ba2(a):
+    want = re.compile(a.pattern, re.I)
+    data = data_dir()
+    paths = ba2.archive_paths(data, a.archive)
+    if not paths:
+        raise SystemExit(f'no archive matches {a.archive}')
+    hits = {}
+    for p in paths:                 # one archive's names in memory at a time; the last one wins
+        for name in ba2.Archive(p).entries:
+            if want.search(name):
+                hits[name] = p
+    if a.action == 'ls':
+        for name in sorted(hits)[:a.limit or None]:
+            print(f'{name}  [{os.path.basename(hits[name])}]')
+        print(f'{len(hits)} entries' + (f', first {a.limit} shown' if 0 < a.limit < len(hits) else ''),
+              file=sys.stderr)
+        return
+    if not a.out:
+        raise SystemExit('ba2 x needs --out DIR')
+    if _inside_repo(a.out):
+        raise SystemExit(f'{a.out} is in a git work tree: extract under _local/ or a scratch folder')
+    if a.limit and len(hits) > a.limit:
+        raise SystemExit(f'{len(hits)} entries match: narrow the pattern or raise --limit (0: all)')
+    by_archive = {}
+    for name, p in hits.items():
+        by_archive.setdefault(p, []).append(name)
+    for p, names in by_archive.items():
+        arc = ba2.Archive(p)
+        for name in names:
+            print(ba2.extract(arc, name, a.out))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog='gamedata', description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    sub = ap.add_subparsers(dest='command', required=True)
+    p = sub.add_parser('records', help='winning records of one type')
+    p.add_argument('type')
+    p.add_argument('--where', action='append', default=[])
+    p.add_argument('--parent', help='only those inside this cell, world, topic or quest')
+    p.add_argument('--full', action='store_true', help='print the decoded records')
+    p.add_argument('--limit', type=int, default=50)
+    p.add_argument('--raw', action='store_true', help='with --full: undecoded subrecords as hex')
+    p.set_defaults(run=cmd_records)
+    p = sub.add_parser('get', help='one record by editor id, plugin:local or load order form id')
+    p.add_argument('name')
+    p.add_argument('--raw', action='store_true', help='undecoded subrecords as hex')
+    p.set_defaults(run=cmd_get)
+    p = sub.add_parser('gmst', help='game settings that plugins set')
+    p.add_argument('pattern')
+    p.set_defaults(run=cmd_gmst)
+    p = sub.add_parser('strings', help='a localized string by id')
+    p.add_argument('id')
+    p.add_argument('--plugin', default='Starfield.esm')
+    p.set_defaults(run=cmd_strings)
+    p = sub.add_parser('ba2', help='list or extract archive entries')
+    p.add_argument('action', choices=('ls', 'x'))
+    p.add_argument('pattern', help='regex on the entry path')
+    p.add_argument('--archive', default='*', help="archive file name glob, e.g. 'Starfield - Meshes*'")
+    p.add_argument('--out')
+    p.add_argument('--limit', type=int, default=200)
+    p.set_defaults(run=cmd_ba2)
+    a = ap.parse_args()
+    try:
+        a.run(a)
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
+if __name__ == '__main__':
+    main()

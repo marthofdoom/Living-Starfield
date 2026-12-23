@@ -1,0 +1,334 @@
+"""The load order: which record wins, lookup by form id or editor id, and an index per plugin cached on disk.
+
+A plugin is indexed once (signature, form id, offset and parent of every record, plus editor ids); the records
+themselves stay in the mapped file and are decoded when asked for.
+"""
+import array
+import mmap
+import os
+import re
+import struct
+import subprocess
+import zlib
+
+import numpy as np
+
+from . import schema
+from .esm import COMPRESSED, DELETED, MEDIUM, SMALL, Plugin, find_file, subrecords, zstr
+from .strings import Strings
+
+# Official plugins in load order; a later override replaces an earlier record. The BlueprintShips-*.esm files
+# are left out: the game loads them apart from the load order.
+OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'SFBGS003.esm', 'SFBGS004.esm', 'SFBGS006.esm',
+            'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS00D.esm', 'ShatteredSpace.esm', 'SFBGS047.esm', 'SFBGS050.esm']
+INDEX_VERSION = 1
+ROW = np.dtype([('sig', 'S4'), ('fid', '<u4'), ('off', '<u8'), ('parent', '<u4')])
+# placed things and terrain: millions of records without editor ids worth finding
+NO_EDID = {b'REFR', b'ACHR', b'NAVM', b'LAND', b'PGRE', b'PHZD', b'PMIS', b'PARW', b'PBAR', b'PBEA', b'PCON',
+           b'PFLA'}
+
+
+def data_dir(path=None):
+    path = path or os.environ.get('LS_DATA')
+    if not path:
+        raise SystemExit("set LS_DATA to the game's Data folder")
+    return path
+
+
+def cache_dir(path=None):
+    """LS_CACHE, else `_local/gamedata-cache` of the main checkout, which its worktrees share."""
+    path = path or os.environ.get('LS_CACHE')
+    if path:
+        return path
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        common = subprocess.check_output(['git', '-C', here, 'rev-parse', '--git-common-dir'], text=True,
+                                         stderr=subprocess.DEVNULL).strip()
+        root = os.path.dirname(os.path.abspath(os.path.join(here, common)))
+    except (OSError, subprocess.CalledProcessError):
+        root = os.path.abspath(os.path.join(here, '..', '..'))
+    return os.path.join(root, '_local', 'gamedata-cache')
+
+
+def _first_edid(p, off, size, flags):
+    """The editor id when it is the record's first subrecord, reading as little as possible."""
+    if flags & COMPRESSED:
+        head = zlib.decompressobj().decompress(p.m[off + 28:off + 24 + size], 600)
+    else:
+        head = p.m[off + 24:off + 24 + min(size, 600)]
+    if head[:4] == b'EDID':
+        return head[6:6 + struct.unpack_from('<H', head, 4)[0]].split(b'\0')[0]
+
+
+def build_index(p):
+    """(rows sorted by form id, row numbers with an editor id, the editor ids joined by newlines)."""
+    sigs, fids, offs, parents = bytearray(), array.array('I'), array.array('Q'), array.array('I')
+    named, names, dropped = array.array('I'), [], 0
+    for off, parent in p.walk():
+        sig, size, flags, fid = p.header(off)
+        if sig not in NO_EDID and size:
+            name = _first_edid(p, off, size, flags)
+            if name:
+                named.append(len(fids))
+                names.append(name)
+        sigs += sig
+        fids.append(fid)
+        offs.append(off)
+        parents.append(parent)
+        if off - dropped > 1 << 26:         # give the pages already walked back
+            p.m.madvise(mmap.MADV_DONTNEED, 0, off & ~(mmap.PAGESIZE - 1))
+            dropped = off
+    rows = np.empty(len(fids), ROW)
+    rows['sig'] = np.frombuffer(sigs, 'S4')
+    rows['fid'] = np.frombuffer(fids, np.uint32)
+    rows['off'] = np.frombuffer(offs, np.uint64)
+    rows['parent'] = np.frombuffer(parents, np.uint32)
+    order = np.argsort(rows['fid'], kind='stable')
+    rank = np.empty(len(order), np.uint32)
+    rank[order] = np.arange(len(order), dtype=np.uint32)
+    named = rank[np.frombuffer(named, np.uint32)] if len(named) else np.zeros(0, np.uint32)
+    return rows[order], named, b'\n'.join(names)
+
+
+class Index:
+    def __init__(self, plugin, folder):
+        st = os.stat(plugin.path)
+        stamp = np.array([INDEX_VERSION, st.st_size, st.st_mtime_ns], np.int64)
+        path = os.path.join(folder, plugin.name.lower() + '.idx.npz')
+        data = None
+        if os.path.exists(path):
+            with np.load(path) as z:
+                if np.array_equal(z['stamp'], stamp):
+                    data = z['rows'], z['named'], z['names'].tobytes()
+        if data is None:
+            data = build_index(plugin)
+            os.makedirs(folder, exist_ok=True)
+            part = f'{path}.{os.getpid()}.tmp.npz'
+            np.savez(part, stamp=stamp, rows=data[0], named=data[1], names=np.frombuffer(data[2], np.uint8))
+            os.replace(part, path)
+        self.rows, self.named, self._blob = data
+        # contiguous copies: searching a column of the structured array copies it every time
+        self.fids, self.sigs = self.rows['fid'].copy(), self.rows['sig'].copy()
+        self._edids = self._by_name = None
+
+    @property
+    def edids(self):
+        """{row: editor id}"""
+        if self._edids is None:
+            names = self._blob.decode('utf-8', 'replace').split('\n') if len(self.named) else []
+            self._edids = dict(zip(self.named.tolist(), names))
+        return self._edids
+
+    @property
+    def by_name(self):
+        """{lower case editor id: row}"""
+        if self._by_name is None:
+            self._by_name = {v.lower(): k for k, v in self.edids.items()}
+        return self._by_name
+
+    def find(self, fid):
+        i = int(np.searchsorted(self.fids, np.uint32(fid)))
+        if i < len(self.fids) and self.fids[i] == fid:
+            return i
+
+
+class Ref:
+    """Where the winning copy of a form is."""
+
+    def __init__(self, gd, pi, row):
+        self.gd, self.pi, self.row = gd, pi, row
+        self.plugin, self.index = gd.plugins[pi], gd.index(pi)
+        r = self.index.rows[row]
+        self.type = r['sig'].decode('latin1')
+        self.off, self.fid = int(r['off']), int(r['fid'])
+        self.flags = self.plugin.header(self.off)[2]
+        self.gid = self.plugin.gid(self.fid)
+        self.parent = self.plugin.gid(int(r['parent']))
+
+    @property
+    def edid(self):
+        name = self.index.edids.get(self.row)
+        if name is None:
+            name = next((zstr(d) for s, d in self.subrecords() if s == 'EDID'), '')
+        return name
+
+    @property
+    def deleted(self):
+        return bool(self.flags & DELETED)
+
+    def subrecords(self):
+        return subrecords(self.plugin.body(self.off))
+
+
+class GameData:
+    def __init__(self, data=None, cache=None, plugins=None, language='en'):
+        """`plugins`: names in the Data folder or paths, in load order. Default: LS_PLUGINS (comma separated),
+        else the official plugins that are installed."""
+        self.data, self.cache = data_dir(data), cache_dir(cache)
+        if plugins is None and os.environ.get('LS_PLUGINS'):
+            plugins = os.environ['LS_PLUGINS'].split(',')
+        if plugins is None:
+            plugins = [n for n in OFFICIAL if find_file([self.data], n)]
+        self.plugins = []
+        for n in plugins:
+            path = n if os.path.sep in n else find_file([self.data], n)
+            if not path:
+                raise FileNotFoundError(f'plugin {n} not in the Data folder')
+            self.plugins.append(Plugin(path, [self.data]))
+        self.strings = Strings(self.data, language)
+        self._index = {}
+
+    def index(self, i):
+        if i not in self._index:
+            self._index[i] = Index(self.plugins[i], self.cache)
+        return self._index[i]
+
+    # form ids
+
+    def gid(self, text):
+        """A 'plugin:local' key from 'plugin:local' or a load order form id in hex (as the console shows it)."""
+        if ':' in text:
+            file, _, local = text.rpartition(':')
+            return f'{file.lower()}:{int(local, 16):06x}'
+        fid = int(text, 16)
+        classes = {0: [], SMALL: [], MEDIUM: []}
+        for p in self.plugins:
+            classes[SMALL if p.flags & SMALL else MEDIUM if p.flags & MEDIUM else 0].append(p.name.lower())
+        top = fid >> 24
+        if top == 0xfe:
+            files, i, local = classes[SMALL], (fid >> 12) & 0xfff, fid & 0xfff
+        elif top == 0xfd:
+            files, i, local = classes[MEDIUM], (fid >> 16) & 0xff, fid & 0xffff
+        else:
+            files, i, local = classes[0], top, fid & 0xffffff
+        if i >= len(files):
+            raise KeyError(f'{text}: no plugin at that load order index')
+        return f'{files[i]}:{local:06x}'
+
+    def load_order_id(self, gid):
+        file, local = gid.rsplit(':', 1)
+        classes = {0: [], SMALL: [], MEDIUM: []}
+        for p in self.plugins:
+            classes[SMALL if p.flags & SMALL else MEDIUM if p.flags & MEDIUM else 0].append(p.name.lower())
+        for flag, base, shift in ((0, 0, 24), (MEDIUM, 0xfd000000, 16), (SMALL, 0xfe000000, 12)):
+            if file in classes[flag]:
+                return base | classes[flag].index(file) << shift | int(local, 16)
+
+    # lookup
+
+    def lookup(self, gid):
+        """The winning Ref of a 'plugin:local' key, or None."""
+        file, local = gid.rsplit(':', 1)
+        for pi in range(len(self.plugins) - 1, -1, -1):
+            fid = self.plugins[pi].fid(file, int(local, 16))
+            if fid is None:
+                continue
+            row = self.index(pi).find(fid)
+            if row is not None:
+                return Ref(self, pi, row)
+
+    def find(self, name):
+        """The winning Ref of an editor id, 'plugin:local' or load order form id, or None."""
+        if ':' not in name:
+            for pi in range(len(self.plugins) - 1, -1, -1):
+                row = self.index(pi).by_name.get(name.lower())
+                if row is not None:
+                    return self.lookup(Ref(self, pi, row).gid)
+            if not re.fullmatch(r'(0x)?[0-9a-fA-F]{1,8}', name):
+                return None
+        return self.lookup(self.gid(name))
+
+    def edid(self, gid):
+        """The editor id of a form, or ''."""
+        r = gid and self.lookup(gid)
+        return r.edid if r else ''
+
+    def refs(self, sig, parent=None):
+        """The winning Ref of every form of a type, deleted ones left out. `parent`: only those inside this
+        cell, world, topic or quest."""
+        sig = sig.encode()
+        if parent is not None:
+            yield from self._children(sig, parent)
+            return
+        files = {}
+        keys, plugins, rows = [], [], []
+        for pi, p in enumerate(self.plugins):
+            index = self.index(pi)
+            pick = np.flatnonzero(index.sigs == sig)
+            fid = index.fids[pick].astype(np.int64)
+            key = np.empty(len(pick), np.int64)
+            top = fid >> 24
+            for names, mask, i, local in (
+                    (p.full, top < 0xfd, top, fid & 0xffffff),
+                    (p.medium, top == 0xfd, (fid >> 16) & 0xff, fid & 0xffff),
+                    (p.small, top == 0xfe, (fid >> 12) & 0xfff, fid & 0xfff)):
+                if not mask.any():
+                    continue
+                ids = np.array([files.setdefault(n, len(files)) for n in names] +
+                               [files.setdefault(p.name.lower(), len(files))], np.int64)
+                key[mask] = ids[np.minimum(i[mask], len(names))] << 32 | local[mask]
+            keys.append(key)
+            plugins.append(np.full(len(pick), pi, np.uint16))
+            rows.append(pick.astype(np.uint32))
+        keys, plugins, rows = np.concatenate(keys), np.concatenate(plugins), np.concatenate(rows)
+        _, last = np.unique(keys[::-1], return_index=True)      # the last plugin's copy wins
+        last = len(keys) - 1 - last
+        last.sort()                                             # load order, then form id
+        del keys
+        for start in range(0, len(last), 4096):
+            part = last[start:start + 4096]
+            for pi, row in zip(plugins[part].tolist(), rows[part].tolist()):
+                r = Ref(self, pi, row)
+                if not r.deleted:
+                    yield r
+
+    def _children(self, sig, parent):
+        file, local = parent.rsplit(':', 1)
+        for pi, p in enumerate(self.plugins):
+            fid = p.fid(file, int(local, 16))
+            if fid is None:
+                continue
+            index = self.index(pi)
+            parents = index.rows['parent']
+            for row in np.flatnonzero((parents == fid) & (index.sigs == sig)).tolist():
+                r = self.lookup(Ref(self, pi, row).gid)     # a later plugin may delete or move it
+                if r.pi == pi and r.row == row and not r.deleted:
+                    yield r
+
+    # decoded records
+
+    def decode(self, ref):
+        """A record as a dict: see schema.py. Localized strings are resolved, form ids are 'plugin:local'."""
+        out = {'formid': ref.gid, 'type': ref.type, 'plugin': ref.plugin.name, 'edid': ref.edid}
+        if ref.parent:
+            out['parent'] = ref.parent
+        if ref.deleted:
+            out['deleted'] = True
+        out.update(schema.decode(ref.type, ref.subrecords(), schema.Context(
+            ref.plugin.gid, self.strings, ref.plugin.name, ref.plugin.localized, out['edid'])))
+        return out
+
+    def get(self, name):
+        r = self.find(name)
+        return None if r is None else self.decode(r)
+
+    def records(self, sig, parent=None):
+        for r in self.refs(sig, parent):
+            yield self.decode(r)
+
+    def responses(self, info):
+        """The response texts of a decoded INFO, following its shared INFO when it has none of its own."""
+        for _ in range(4):
+            texts = [r['text'] for r in info.get('responses', []) if r.get('text')]
+            if texts or not info.get('shared_info'):
+                return texts
+            info = self.get(info['shared_info']) or {}
+        return []
+
+    def gmst(self, pattern):
+        """(editor id, value, plugin) of every game setting a plugin sets whose name matches the regex. Settings
+        no plugin sets keep the executable's default and are not here."""
+        want = re.compile(pattern, re.I)
+        for r in self.refs('GMST'):
+            if want.search(r.edid):
+                yield r.edid, self.decode(r).get('value'), r.plugin.name
