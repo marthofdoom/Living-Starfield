@@ -7,8 +7,9 @@ where code is a struct code or F; a shorter subrecord leaves the trailing names 
 repeats (perk ranks, leveled entries, responses).
 
 Subrecords without a field are listed by signature, as hex, under '_other', and those inside a component block
-(BFCB name … BFCE) under '_components'[name], apart from the record's own of the same signature. Names follow the record layouts as
-xEdit's Starfield definitions describe them; only the types below are decoded.
+(BFCB name … BFCE) under '_components'[name], apart from the record's own of the same signature.
+
+Names follow the record layouts as xEdit's Starfield definitions describe them; only the types below are decoded.
 """
 import struct
 
@@ -118,7 +119,8 @@ def C(name='conditions'):
 
     param1 and param2 are as the file writes them: a number or a form id in this plugin's numbering, by function.
     Where one names an existing form, param1_maybe_form / param2_maybe_form gives it as 'plugin:local'; for a numeric
-    parameter that is a chance match. With use_aliases or use_pack_data the parameters are indices and have no _maybe_form."""
+    parameter that is a chance match. With use_aliases or use_pack_data the parameters are indices and have no
+    _maybe_form."""
 
     def read(d, c):
         if len(d) < 28:

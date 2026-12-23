@@ -60,7 +60,8 @@ def condition(text):
 def named(gd, value):
     """Form ids with their editor ids beside them, for reading."""
     if isinstance(value, dict):
-        return {k: v if k in ('formid', '_other', '_repeated', '_components') else named(gd, v) for k, v in value.items()}
+        undecoded = ('formid', '_other', '_repeated', '_components')
+        return {k: v if k in undecoded else named(gd, v) for k, v in value.items()}
     if isinstance(value, list):
         return [named(gd, v) for v in value]
     if isinstance(value, str) and re.fullmatch(r'[^:/\\]+\.es[mpl]:[0-9a-f]{6}', value):
