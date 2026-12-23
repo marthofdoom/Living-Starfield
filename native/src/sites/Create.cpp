@@ -32,8 +32,12 @@ namespace ls::sites
 			}
 			const FormRef       ref = RefOf(book, c.instance), layout = RefOf(book, c.layout);
 			const std::uint64_t identity = IdentityOf(book, planet, layout, c.longitude, c.latitude);
+			// The creation of a site that has left the ledger can come late: it names the layout, and the site has left all the same.
+			const bool left = std::any_of(book.state.sites.pending.begin(), book.state.sites.pending.end(), [&](const Pending& p) {
+				return p.instance == ref && p.route == kRoute_Left && p.longitude == c.longitude && p.latitude == c.latitude && (!p.layout.Any() || p.layout == layout);
+			});
 			DropPending(book, ref);
-			book.state.sites.pending.push_back({ ref, planet, layout, c.longitude, c.latitude, book.hour, static_cast<std::uint8_t>(c.route) });
+			book.state.sites.pending.push_back({ ref, planet, layout, c.longitude, c.latitude, book.hour, left ? kRoute_Left : static_cast<std::uint8_t>(c.route) });
 
 			Entry* const held = ByInstance(book, ref);
 			if (held && held->site.identity != identity) {

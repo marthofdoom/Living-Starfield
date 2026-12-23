@@ -164,8 +164,13 @@ namespace ls::sites
 			if (book.LoadBegun()) {
 				return;
 			}
-			std::size_t named = 0;
+			std::size_t named = 0, left = 0;
 			for (const Found& f : touched) {
+				// The engine's mark is older than its leaving (6.5): it stays out until somebody touches it.
+				if (HasLeft(book, f.instance)) {
+					++left;
+					continue;
+				}
 				Entry* const e = Enter(book, f.instance, &named);
 				if (f.marker.have) {
 					e->site.marker = RefOf(book, f.marker.reference);
@@ -181,6 +186,9 @@ namespace ls::sites
 			}
 			if (named > kNamed) {
 				log::Line("LS ... and %zu more: %zu sites entered or came back", named - kNamed, named);
+			}
+			if (left) {
+				log::Line("LS %zu sites that had left the ledger at its limit stay out", left);
 			}
 			if (done) {
 				book.state.backfillOwed = false;

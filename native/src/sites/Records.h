@@ -74,12 +74,13 @@ namespace ls::sites
 		Site   site;
 		Status status;
 	};
-	struct Pending  // PEND, 40 bytes: created and not touched yet
+	inline constexpr std::uint8_t kRoute_Left = 0;
+	struct Pending  // PEND, 40 bytes: created and not touched yet, or left the ledger and not touched since
 	{
-		FormRef       instance, planet, layout;
+		FormRef       instance, planet, layout;  // of a weak site that left: no layout
 		double        longitude = 0, latitude = 0;
 		std::uint32_t hour = 0;
-		std::uint8_t  route = 0;  // 'B' block creation, 'S' planet scan, 'L' the player's arrival, 0 left the ledger at its limit
+		std::uint8_t  route = 0;  // 'B' block creation, 'S' planet scan, 'L' the player's arrival, kRoute_Left: at the ledger's limit
 	};
 	struct Queued  // UNDR, 12 bytes: a marker event the frame job had not seen when the save was made
 	{
