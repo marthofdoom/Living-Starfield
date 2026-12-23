@@ -208,9 +208,14 @@ class Index:
 
 
 def _merge(out, new):
-    """Lay a partial override's fields over `out`: a field it has replaces the old one, the others stay."""
+    """Lay a partial override's fields over `out`: a field it has replaces the old one, the others stay. A location's
+    AC** lists are what each plugin adds, so those collect, in load order, without exact repeats."""
     for key, value in new.items():
-        if key in ('_other', '_repeated'):
+        if key == '_other' and new.get('type') == 'LCTN':
+            old = out.setdefault(key, {})
+            for sig, chunks in value.items():
+                old[sig] = list(dict.fromkeys(old.get(sig, []) + chunks)) if sig.startswith('AC') else chunks
+        elif key in ('_other', '_repeated'):
             out.setdefault(key, {}).update(value)
         elif key != 'edid' or value:
             out[key] = value

@@ -44,7 +44,8 @@ With neither, only the official plugins are read: load order form ids outside `0
 and editor ids work), and no mod's records are seen.
 
 A partial-form override (it carries only what it changes) is merged onto the last full record and marked
-`partial_merged`. `Ref.subrecords()` is not merged: it is the winning copy's own bytes.
+`partial_merged`. An `LCTN`'s `AC**` lists are each plugin's additions, so the merged record keeps every plugin's
+(one `_other` chunk each; entries may repeat across chunks). Its `RC**` removals are not applied. `Ref.subrecords()` is not merged: it is the winning copy's own bytes.
 
 The first use of a plugin builds its index (all official plugins: under 10 s, about 600 MB peak, 120 MB of
 cache). Later queries take under a second and about 250 MB. A changed plugin is indexed again.

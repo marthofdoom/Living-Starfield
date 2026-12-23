@@ -108,6 +108,18 @@ class Synthetic(unittest.TestCase):
                              ('The Town', 'base.esm:000801', 9, 'patch.esm'))
             self.assertTrue(r['partial_merged'])
 
+    def test_partial_location_lists_add_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            def lctn(flags, *refs):
+                return record('LCTN', 0x800, sub('EDID', b'Town\0') + b''.join(sub('ACSR', x) for x in refs), flags)
+
+            plugin(d, 'base.esm', [lctn(0)])
+            plugin(d, 'one.esm', [lctn(0x4000, b'aaaa')], masters=['base.esm'])
+            plugin(d, 'two.esm', [lctn(0x4000, b'bbbb')], masters=['base.esm'])
+            plugin(d, 'three.esm', [lctn(0x4000, b'aaaa')], masters=['base.esm'])
+            r = GameData(d, os.path.join(d, 'cache'), ['base.esm', 'one.esm', 'two.esm', 'three.esm']).get('Town')
+            self.assertEqual(r['_other']['ACSR'], [b'aaaa'.hex(), b'bbbb'.hex()])
+
     def test_load_order_comes_from_the_profile(self):
         with tempfile.TemporaryDirectory() as d:
             data, profile = os.path.join(d, 'data'), os.path.join(d, 'profiles', 'P')
@@ -298,6 +310,10 @@ class GameFiles(unittest.TestCase):
         self.assertTrue(r.get('partial_merged'))
         for key in ('name', 'keywords', 'parent_location'):
             self.assertIn(key, r)
+        theirs = next(c for c in self.gd.copies(r['formid']) if c.plugin.name == 'SFBGS003.esm')
+        entries = lambda x: {x[i:i + 20] for i in range(0, len(x), 20)}         # ACSR entries are 20 bytes
+        merged = entries(b''.join(bytes.fromhex(x) for x in r['_other']['ACSR']))
+        self.assertLessEqual(entries(dict(theirs.subrecords())['ACSR']), merged)
         cell = next(c for c in self.gd.records('CELL') if c['edid'] == 'CityNeonCore')
         for key in ('flags', 'lighting_template'):
             self.assertIn(key, cell)
