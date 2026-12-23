@@ -1044,7 +1044,7 @@ Decided by marth on 2026-12-22 and built into this revision:
 | 8 | The map shows kept installations and allows travel to them | 6.6 |
 | 9 | Travel costs time; landing and takeoff free; 1 game hour per light-year; an option, default on | 16 |
 
-Q1 to Q5 of revision 3 are answered (the task for revision 4 states so; no answer differs from the recommendation). The plan is built on them:
+Q1 to Q5 of revision 3 are answered (approved by marth on 2026-12-22, all as recommended). The plan is built on them:
 
 | | Decision | In the plan |
 |---|---|---|
