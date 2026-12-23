@@ -1,9 +1,9 @@
 // The page: three.js view of one lsgen layout, walking, doors, cards, lifts, maps and the generate controls.
-import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=91a8f39';
-import { createGame } from './game.js?v=91a8f39';
-import { createSound } from './sound.js?v=91a8f39';
-import { proceduralMaps } from './textures.js?v=91a8f39';
-import { COMMIT } from './version.js?v=91a8f39';
+import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=4b37fac';
+import { createGame } from './game.js?v=4b37fac';
+import { createSound } from './sound.js?v=4b37fac';
+import { proceduralMaps } from './textures.js?v=4b37fac';
+import { COMMIT } from './version.js?v=4b37fac';
 
 // =========================================================================
 // RENDERER
@@ -328,7 +328,7 @@ function showHint(html, ms) {
 function hideHint() { $('hint').classList.add('hidden'); $('hint').classList.remove('flex'); }
 
 // ----- Generation: the wasm core in a worker; the URL carries size, holder and seed -----
-const worker = new Worker('worker.js?v=91a8f39', { type: 'module' });
+const worker = new Worker('worker.js?v=4b37fac', { type: 'module' });
 const pending = new Map();
 let nextId = 0;
 worker.onmessage = ({ data }) => {
@@ -558,6 +558,20 @@ function drawPlan(mmCtx, S, part, level, fit) {
   world.rooms.forEach((r) => {
     if (r.m.boss && r.part === part && Math.floor(r.y0 / 4) === level && knownAt(r.x, r.z)) dot(X(r.x - part * PART_GAP), Z(r.z), '#e5c158', 5);
   });
+  // Airlocks: seen ones, and all of them once the boss is down (those off the minimap sit on its edge, other floors faded).
+  const exits = game.exits();
+  exits.list.forEach((p) => {
+    const here = Math.floor(p.y / 4) === level;
+    if (!inPart(p.x) || (!exits.down && !(here && knownAt(p.x, p.z))) || (fit && !here)) return;
+    const [x, z] = [X(p.x - part * PART_GAP), Z(p.z)].map((v) => Math.max(8, Math.min(S - 8, v)));
+    mmCtx.globalAlpha = here ? 1 : 0.5;
+    mmCtx.fillStyle = '#' + p.color.toString(16).padStart(6, '0');
+    mmCtx.strokeStyle = '#fff'; mmCtx.lineWidth = 1.5;
+    mmCtx.beginPath();
+    mmCtx.rect(x - 4.5, z - 4.5, 9, 9);
+    mmCtx.fill(); mmCtx.stroke();
+    mmCtx.globalAlpha = 1;
+  });
   const fwd = camera.getWorldDirection(new THREE.Vector3());
   mmCtx.save();
   mmCtx.translate(X(player.x - part * PART_GAP), Z(player.z)); mmCtx.rotate(Math.atan2(fwd.z, fwd.x));
@@ -572,9 +586,11 @@ function drawMinimap(part, level) { drawPlan(mmCtx, mm.width, part, level, bigMa
 function drawFloorPlans() {
   const list = $('map-levels');
   list.innerHTML = '';
+  const exits = game.exits();
   for (let part = 0; part < world.data.parts; part++) {
     const levels = [...new Set(world.cells.filter((c) => c.part === part && ($('reveal').checked || game.seen(part, c.x, c.y, Math.floor(c.z / 2))))
-      .map((c) => Math.floor(c.z / 2)))].sort((a, b) => b - a);
+      .map((c) => Math.floor(c.z / 2))
+      .concat(exits.down ? exits.list.filter((p) => Math.round(p.x / PART_GAP) === part).map((p) => Math.floor(p.y / 4)) : []))].sort((a, b) => b - a);
     levels.forEach((level) => {
       const fig = document.createElement('figure');
       const cap = document.createElement('figcaption');

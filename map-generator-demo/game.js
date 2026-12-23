@@ -1,6 +1,6 @@
 // The light shooter layer of the public preview: guards, turrets, weapons, pickups, the HUD and what the map has seen.
 // Everything is made here in code (boxes and oscillators); the generated layout is the level.
-import { CELL, UNIT, PART_GAP, WALL_T, DOOR_W, DOOR_H, stepPlayer, hits, groundUnder } from './world.js?v=91a8f39';
+import { CELL, UNIT, PART_GAP, WALL_T, DOOR_W, DOOR_H, stepPlayer, hits, groundUnder } from './world.js?v=4b37fac';
 
 const WEAPONS = [
   { name: 'Sidearm', ammo: 'light', dmg: 16, cd: 0.32, pellets: 1, spread: 0.012, kick: 0.022, auto: false, size: [0.07, 0.1, 0.28] },
@@ -228,12 +228,11 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   }
   function populate() {
     const onWay = new Set((world.data.path || []).flat());
-    let bossRoom = false;
     world.data.modules.forEach((m) => {
       if (['corridor', 'stair', 'lift', 'loadlift'].includes(m.role)) return;
       const size = m.cells.filter((c) => c[3] & 1).length;
       if (!m.entrance && !state.peaceful) {
-        if (m.boss) { bossRoom = true; spots(m.i, 1).forEach((p) => addEnemy('boss', m.i, p)); }
+        if (m.boss) spots(m.i, 1).forEach((p) => addEnemy('boss', m.i, p));
         else if (m.class === 'combat') {
           const n = Math.max(1, Math.min(4, Math.round(size / 5 * holder.count)));
           spots(m.i, n).forEach((p) => addEnemy('guard', m.i, p));
@@ -259,8 +258,23 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       if (state.peaceful) drop = drop.filter((k) => k in TREASURE);
       spots(m.i, drop.length).forEach((p, k) => addItem(drop[k], p));
     });
-    state.boss = bossRoom;
+    state.boss = enemies.some((e) => e.kind === 'boss');
     state.loot = items.reduce((t, it) => t + (TREASURE[it.kind] || 0), 0);
+  }
+
+  // ----- Ways out: the airlocks of the entrance and exit-only modules -----
+  function bossDown() {
+    state.boss = enemies.some((e) => e.kind === 'boss' && e.mode !== 'dead');
+    if (state.boss) return;
+    toast('The boss is down: leave by any airlock (marked on the map)');
+  }
+  // What E does at an airlock doorway on the player's floor.
+  function exitAction() {
+    const at = (p, r) => Math.hypot(player.x - p.x, player.z - p.z) < r && Math.abs(player.y - p.y) < 1.2;
+    if (!world.exits.some((p) => at(p, 3))) return null;
+    if (state.boss) return { text: 'Defeat the boss first', run: () => { sound.play('locked'); toast('Defeat the boss first'); } };
+    if (!enemies.some((e) => e.kind === 'boss') && visited.size < 5) return null;
+    return { text: 'Leave the site', run: tally };
   }
 
   // ----- Enemies -----
@@ -394,7 +408,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       e.model.suit.emissive.setHex(0);
       sound.play(e.kind === 'boss' ? 'bossDeath' : 'death', near(Math.hypot(player.x - e.x, player.z - e.z)));
       if (e.kind === 'guard' && Math.random() < 0.45) addItem(Math.random() < 0.7 ? 'light' : 'rifle', { x: e.x + 0.4, y: e.y, z: e.z });
-      if (e.kind === 'boss') { state.boss = false; toast('The boss is down: leave by any airlock when you are done'); }
+      if (e.kind === 'boss') bossDown();
     } else if (e.kind === 'guard' || (e.kind === 'boss' && Math.random() < 0.15)) { e.mode = 'pain'; e.t = 0.22; sound.play('pain', near(Math.hypot(player.x - e.x, player.z - e.z))); }
     else alert(e);
   }
@@ -527,12 +541,9 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   return {
     get dead() { return state.dead || state.done; },
     // What E does at an airlock
-    action() {
-      if (state.boss || (!enemies.some((e) => e.kind === 'boss') && visited.size < 5)) return null;
-      const door = world.signs.find((s) => (s.text === 'SURFACE AIRLOCK' || s.text === 'EXIT ONLY')
-        && Math.hypot(player.x - s.x, player.z - s.z) < 2.2 && Math.abs(player.y + 3 - s.y) < 1.5);
-      return door ? { text: 'Leave the site', run: tally } : null;
-    },
+    action: () => (world ? exitAction() : null),
+    // The airlocks for the maps: `down` once the boss is dead, when they are shown whether or not they have been seen.
+    exits: () => ({ down: !state.boss && enemies.some((e) => e.kind === 'boss'), list: world.exits }),
     // Has the player seen this column of cells on this level?
     seen: (p, x, y, level) => seen.has(p + ':' + x + ':' + y + ':' + level),
     // Called with a freshly built world; `into` is its scene group, dropped with it.

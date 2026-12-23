@@ -30,7 +30,7 @@ function styleOf(m) {
 function buildWorld(data) {
   if (!data || !Array.isArray(data.modules) || !Array.isArray(data.joins)) throw new Error('Not an lsgen dump (no modules/joins)');
   if (data.declined) throw new Error('The generator declined this seed: there is no layout');
-  const w = { data, boxes: [], pipes: [], doors: [], lifts: [], pads: [], lights: [], signs: [], pickups: [],
+  const w = { data, boxes: [], pipes: [], doors: [], lifts: [], pads: [], lights: [], signs: [], exits: [], pickups: [],
     cells: [], rooms: [], quick: [], spawn: null, warnings: [] };
   const mods = data.modules;
   // box: render + collide unless said otherwise
@@ -146,6 +146,7 @@ function buildWorld(data) {
       onEdge(e, -DOOR_W / 2 - 0.2, -DOOR_W / 2, WALL_T, WALL_T + 0.2, e.y, e.y + DOOR_H + 0.2, 'trim', null, deco);
       onEdge(e, DOOR_W / 2, DOOR_W / 2 + 0.2, WALL_T, WALL_T + 0.2, e.y, e.y + DOOR_H + 0.2, 'trim', null, deco);
       sign(e, m.exitOnly ? 'EXIT ONLY' : 'SURFACE AIRLOCK', '', col);
+      w.exits.push({ x: e.x, y: e.y, z: e.z, color: col, i: m.i });
     });
   });
 
