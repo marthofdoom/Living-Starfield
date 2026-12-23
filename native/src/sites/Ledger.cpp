@@ -44,7 +44,7 @@ namespace ls::sites
 	void Ledger::Renew()
 	{
 		due_ = true;
-		broken_ = full_ = tried_ = grownLogged_ = walked_ = false;
+		unproven_ = full_ = tried_ = grownLogged_ = walked_ = false;
 		limitDue_ = countDue_ = true;
 		visited_ = visitedHour_ = 0;
 		extra_.clear();
@@ -138,6 +138,21 @@ namespace ls::sites
 		Protect(entry, id);
 	}
 
+	// A gone entry whose place is this one: the same planet and position. A layout tells two places apart only when both are
+	// known; an entry from the backfill has none. Of several the one touched last.
+	Entry* Ledger::GoneAt(Book& book, const FormRef& planet, const FormRef& layout, double longitude, double latitude)
+	{
+		Entry* best = nullptr;
+		for (Entry& e : book.state.sites.entries) {
+			const Site& s = e.site;
+			if ((s.flags & kSite_Gone) && !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed && planet.Any() && s.planet == planet && s.longitude == longitude && s.latitude == latitude &&
+				(!s.layout.Any() || !layout.Any() || s.layout == layout) && (!best || s.lastTouchHour > best->site.lastTouchHour)) {
+				best = &e;
+			}
+		}
+		return best;
+	}
+
 	void Ledger::Leave(Entry& entry, Removal why)
 	{
 		Site& s = entry.site;
@@ -183,7 +198,16 @@ namespace ls::sites
 		}
 		const std::uint64_t identity = placed ? IdentityOf(book, planet, layout, longitude, latitude) : 0;
 
-		if (Entry* const known = ByInstance(book, ref)) {
+		Entry* known = ByInstance(book, ref);
+		if (!known) {
+			known = identity ? ByIdentity(book, identity) : nullptr;
+			known = known || !placed ? known : GoneAt(book, planet, layout, longitude, latitude);
+			if (known) {
+				Attach(*known, ref, instance, true);
+				log::Line("LS site %016llX is back as %08X, revivals=%u", static_cast<unsigned long long>(known->site.identity), instance, unsigned{ known->site.revivals });
+			}
+		}
+		if (known) {
 			if ((known->site.flags & kSite_Weak) && identity && !ByIdentity(book, identity)) {
 				log::Line("LS site %016llX is now known as %016llX", static_cast<unsigned long long>(known->site.identity), static_cast<unsigned long long>(identity));
 				Site& s = known->site;
@@ -193,15 +217,10 @@ namespace ls::sites
 				s.longitude = longitude;
 				s.latitude = latitude;
 				s.flags &= static_cast<std::uint16_t>(~(kSite_Weak | kSite_NoPosition));
+				std::erase_if(data.tombs, [&](const Tomb& t) { return t.identity == identity; });
 			}
 			DropPending(book, ref);
 			return known;
-		}
-		if (Entry* const back = identity ? ByIdentity(book, identity) : nullptr) {
-			Attach(*back, ref, instance, true);
-			DropPending(book, ref);
-			log::Line("LS site %016llX is back as %08X, revivals=%u", static_cast<unsigned long long>(identity), instance, unsigned{ back->site.revivals });
-			return back;
 		}
 
 		Entry e;
@@ -229,6 +248,7 @@ namespace ls::sites
 	{
 		Site&               s = entry.site;
 		const std::uint32_t when = std::max(hour, 1u);  // 0 means never
+		const std::uint16_t before = s.flags;
 		const std::uint32_t stamp = hourKnown ? when : 0;
 		switch (touch) {
 		case kTouch_Discovered:
@@ -252,8 +272,11 @@ namespace ls::sites
 			entry.status.visitedLast = when;
 			break;
 		}
-		// A touch the backfill finds has no hour of its own, but it is younger than the last file: it is not the oldest.
-		s.lastTouchHour = std::max(s.lastTouchHour, when);
+		// A touch the backfill finds has no hour of its own. New to the entry, it is younger than the last file: not the oldest.
+		// One the entry has already says nothing: else every known site would be equally young and the limit had no order.
+		if (hourKnown || s.flags != before) {
+			s.lastTouchHour = std::max(s.lastTouchHour, when);
+		}
 	}
 
 	// ---------------------------------------------------------------- the frame job
@@ -265,7 +288,7 @@ namespace ls::sites
 		}
 		walked_ = false;
 		if (due_) {
-			Resolve(book, false);
+			Resolve(book, Pass::Load);
 			if (due_) {
 				return;  // the site manager is not there yet: everything waits, in amnesty
 			}
@@ -283,7 +306,11 @@ namespace ls::sites
 		}
 		if (book.nowMs - lastLight_ >= kLightPassMs) {
 			lastLight_ = book.nowMs;
-			Resolve(book, true);
+			walked_ = false;  // a walk of before DrainGone may name what is gone since
+			Resolve(book, Pass::Light);
+			if (book.state.backfillOwed && !tried_) {
+				Backfill(book);  // that pass found too many missing
+			}
 		}
 		if (limitDue_) {
 			Limit(book);

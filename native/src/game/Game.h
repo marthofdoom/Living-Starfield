@@ -64,7 +64,7 @@ namespace ls::game
 	inline constexpr std::size_t kSite_Position = 0x0;
 	inline constexpr std::size_t kSite_Form = 0x10;
 	inline constexpr std::size_t kSite_Requester = 0x20;  // form* or null: a quest asked for the site
-	inline constexpr std::size_t kSite_Scanned = 0x30;    // u8: something in the site was scanned
+	inline constexpr std::size_t kSite_Scanned = 0x30;    // u8: something in the site was scanned; CreateSite sets it as well (0x18ABB8B): for the log only
 
 	// Site manager [0x61E1D80] and its containers (the engine's own walk: 0x18B0DC0, 0x18BAA00)
 	inline constexpr std::size_t   kManager_Lock = 0x300;
@@ -106,6 +106,10 @@ namespace ls::game
 	inline constexpr std::size_t  kScanned_Kind = 0x12;
 	inline constexpr std::uint8_t kScannedKind_Marker = 6;
 
+	// What 0x1306E80 answers: 0 nothing to scan, 1 not scanned, 2 scanned. It reads the planet state without a test for null, and
+	// for a reference of another planet it may read that planet's biome map from disk (0x7BCD0F)
+	inline constexpr std::uint8_t kScanState_Scanned = 2;
+
 	// Planet state [0x5FD9C30]: the body whose surface is loaded
 	inline constexpr std::size_t kPlanetState_Body = 0x80;  // u32
 
@@ -129,5 +133,6 @@ namespace ls::game
 	using PlanetFormFn = void* (*)(std::uint32_t body);                   // 0x7791D0, id 51562
 	using MarkerDataFn = void* (*)(void* extraList);                      // 0x50A840, id 44761
 	using WalkLocationFn = std::uint32_t (*)(void* location, void* visitor);  // 0xAC18B0, id 62144
+	using ScanStateFn = std::uint8_t (*)(void* reference);                // 0x1306E80, id 83007
 	using CanRemoveFn = bool (*)(void* instance);                         // 0x1328C90, id 83309
 }

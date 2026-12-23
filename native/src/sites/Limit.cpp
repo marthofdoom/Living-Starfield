@@ -59,7 +59,12 @@ namespace ls::sites
 			data.entries[i].site.flags |= kSite_Pinned;
 		}
 		for (const std::size_t i : leave) {
-			Site& s = data.entries[i].site;
+			const Site& s = data.entries[i].site;
+			// While the game still has it, a touch can bring it back (6.5): only PEND can tell its identity then.
+			if (ids[i] && !(s.flags & (kSite_Weak | kSite_NoPosition))) {
+				DropPending(book, s.instance);
+				data.pending.push_back({ s.instance, s.planet, s.layout, s.longitude, s.latitude, book.hour, 0 });
+			}
 			data.tombs.push_back({ s.identity, book.hour, kRemoval_Limit, s.flags });
 			log::Line("LS site %016llX leaves the ledger, last touched at hour %u: the game may delete it now", static_cast<unsigned long long>(s.identity), s.lastTouchHour);
 		}

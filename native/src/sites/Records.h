@@ -79,7 +79,7 @@ namespace ls::sites
 		FormRef       instance, planet, layout;
 		double        longitude = 0, latitude = 0;
 		std::uint32_t hour = 0;
-		std::uint8_t  route = 0;  // 'B' block creation, 'S' planet scan, 'L' the player's arrival
+		std::uint8_t  route = 0;  // 'B' block creation, 'S' planet scan, 'L' the player's arrival, 0 left the ledger at its limit
 	};
 	struct Queued  // UNDR, 12 bytes: a marker event the frame job had not seen when the save was made
 	{

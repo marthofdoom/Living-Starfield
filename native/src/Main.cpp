@@ -244,7 +244,8 @@ namespace
 				Job();
 			} catch (...) {
 				g_stopped = true;
-				log::Line("LS !!!! the frame job failed (C++ exception): no more settings are applied until the game restarts");
+				save::GiveUp();  // the guards would go on with a list of kept sites that no longer grows
+				log::Line("LS !!!! the frame job failed (C++ exception): no more settings are applied until the game restarts, and every site is kept; mode=amnesty backfill=1");
 			}
 		}
 		void Destroy() override {}

@@ -78,6 +78,8 @@ namespace ls::save
 		// site may be given up before that is known.
 		void Frame(const Clock& clock);
 		void SetOptions(std::string text);  // for section OPTS
+		// The frame job will not run again in this session: amnesty for good, and the files saved from now on owe the backfill.
+		void GiveUp();
 
 		bool          LoadOpen() const { return started_.load(std::memory_order_acquire) != ended_.load(std::memory_order_acquire); }
 		std::uint32_t LoadsStarted() const { return started_.load(std::memory_order_acquire); }  // the load stamp

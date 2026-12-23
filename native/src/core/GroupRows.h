@@ -75,6 +75,7 @@ namespace ls
 		kFn_PlanetForm,
 		kFn_MarkerData,
 		kFn_WalkLocation,
+		kFn_ScanState,
 		kFn_DiscoveredSource,
 		kFn_ScannedSource,
 		kFn_AddSink,
@@ -84,7 +85,7 @@ namespace ls
 		kData_MarkerType,
 		kSiteRowCount
 	};
-	inline constexpr std::uint32_t kSiteRangeCount = 21;
+	inline constexpr std::uint32_t kSiteRangeCount = 23;
 	extern const Seat              kSiteRows[kSiteRowCount];
 	extern const Range             kSiteRanges[kSiteRangeCount];
 	extern const RowSet            kSitesSet;

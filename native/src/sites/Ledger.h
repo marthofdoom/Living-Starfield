@@ -39,6 +39,7 @@ namespace ls::sites
 		game::PlanetFormFn   planetForm = nullptr;
 		game::MarkerDataFn   markerData = nullptr;
 		game::WalkLocationFn walkLocation = nullptr;
+		game::ScanStateFn    scanState = nullptr;
 		game::ManagerLockFn  lock = nullptr, unlock = nullptr;
 		game::CanRemoveFn    canRemove = nullptr;
 		// Null or pointing to null while the game resets: read again at every use.
@@ -55,7 +56,7 @@ namespace ls::sites
 	{
 		std::uint32_t body = 0, instance = 0;  // body id, form id (0 = no instance)
 		double        longitude = 0, latitude = 0;
-		bool          scanned = false, requested = false;
+		bool          scanByte = false, requested = false;  // scanByte: game::kSite_Scanned
 	};
 	// False: the manager is not there now.
 	bool Walk(const Engine& engine, std::vector<Record>& records);
@@ -108,7 +109,7 @@ namespace ls::sites
 		};
 		void Renew();  // the state was made anew, or a load failed: everything is resolved again
 		void Frame(Book& book);
-		bool Settled() const { return engine_ && !due_ && !broken_ && !full_; }  // the guards may trust the protected set
+		bool Settled() const { return engine_ && !due_ && !unproven_ && !full_; }  // the guards may trust the protected set
 		std::size_t Protected() const { return protected_.Count(); }
 
 	private:
@@ -153,6 +154,7 @@ namespace ls::sites
 		Entry*        Enter(Book& book, std::uint32_t instance);
 		void          Mark(Book& book, Entry& entry, Touch touch, std::uint32_t hour, bool hourKnown);
 		void          Attach(Entry& entry, const FormRef& instance, std::uint32_t id, bool revived);
+		Entry*        GoneAt(Book& book, const FormRef& planet, const FormRef& layout, double longitude, double latitude);
 		void          Leave(Entry& entry, Removal why);
 		void          Protect(Entry& entry, std::uint32_t id);
 		void          DropPending(Book& book, const FormRef& instance);
@@ -168,7 +170,14 @@ namespace ls::sites
 
 		void DrainCreated(Book& book);
 		void DrainGone(Book& book);
-		void Resolve(Book& book, bool light);
+		enum class Pass : std::uint8_t
+		{
+			Load,    // after a load, at a campaign's start
+			Light,   // once a minute
+			Walked,  // behind a backfill that ran to its end
+		};
+		void Resolve(Book& book, Pass pass);
+		void FindMoved(Book& book, std::vector<std::size_t>& missing, bool gone, std::size_t& moved, std::size_t& back);
 		void Backfill(Book& book);
 		void Limit(Book& book);
 		void Rebuild(Book& book);
@@ -187,9 +196,9 @@ namespace ls::sites
 
 		// The frame job only.
 		bool                       due_ = true;      // to be resolved
-		bool                       broken_ = false;  // too many entries did not resolve: amnesty until the next load
+		bool                       unproven_ = false;  // entries are missing and the walk could not show that ids work: amnesty until the next load
 		bool                       full_ = false;    // the protected set had no room
-		bool                       tried_ = false;   // the backfill has run in this world
+		bool                       tried_ = false;   // the backfill has run in this world, for what is missing now
 		bool                       rebuild_ = false;
 		bool                       limitDue_ = false, countDue_ = false;
 		std::uint32_t              countBody_ = 0;

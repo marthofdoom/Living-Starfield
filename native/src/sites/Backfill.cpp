@@ -77,7 +77,7 @@ namespace ls::sites
 						r.instance = form ? At<std::uint32_t>(form, game::kForm_Id) : 0;
 						r.longitude = At<double>(o, game::kSite_Position);
 						r.latitude = At<double>(o, game::kSite_Position + 8);
-						r.scanned = At<std::uint8_t>(o, game::kSite_Scanned) == 1;
+						r.scanByte = At<std::uint8_t>(o, game::kSite_Scanned) == 1;
 						r.requested = At<const void*>(o, game::kSite_Requester) != nullptr;
 						records.push_back(r);
 					}
@@ -94,7 +94,8 @@ namespace ls::sites
 	void Ledger::Backfill(Book& book)
 	{
 		const void* const markerType = *engine_->markerType;
-		if (!markerType || (!walked_ && !Walk(*engine_, records_))) {
+		// The scan state is read through the planet state, which is null while the game resets.
+		if (!markerType || !*static_cast<void* const volatile*>(engine_->planetState) || (!walked_ && !Walk(*engine_, records_))) {
 			return;  // tried again in the next frame
 		}
 		walked_ = true;
@@ -107,15 +108,16 @@ namespace ls::sites
 			bool          discovered = false, examined = false;
 		};
 		std::vector<Found> touched;
-		std::uint32_t      discovered = 0, examined = 0, noMarker = 0, unresolved = 0;
+		std::uint32_t      discovered = 0, examined = 0, scanBytes = 0, noMarker = 0, unresolved = 0, unknown = 0;
 		for (const Record& r : records_) {
 			const void* const world = r.instance ? engine_->forms.lookupForm(r.instance) : nullptr;
 			if (!world || At<std::uint8_t>(world, game::kForm_Type) != game::kType_Worldspace) {
-				continue;  // nothing is built there
+				unknown += r.instance != 0;  // the engine holds it and its id says nothing: then no id can be trusted
+				continue;                    // else nothing is built there
 			}
 			Found f;
 			f.instance = r.instance;
-			f.examined = r.scanned;
+			scanBytes += r.scanByte;
 			void* const   location = At<void*>(world, game::kWorld_Location);
 			MarkerEntries markers(markerType);
 			if (location) {
@@ -127,6 +129,9 @@ namespace ls::sites
 				void* const extra = reference ? At<void*>(reference, game::kRef_Extra) : nullptr;
 				const void* data = extra ? engine_->markerData(extra) : nullptr;
 				open = open || !reference;
+				// Not the record's byte +0x30: the engine sets that for every site it makes (0x18ABB8B). For the log only, so that
+				// a session shows both.
+				f.examined = f.examined || (data && engine_->scanState(reference) == game::kScanState_Scanned);
 				if (data && (!f.marker.have || (At<std::uint32_t>(data, game::kMarker_Flags) & game::kMarkerFlag_Discovered))) {
 					f.marker = MarkerOf(id, reference);
 					f.discovered = f.discovered || (At<std::uint32_t>(data, game::kMarker_Flags) & game::kMarkerFlag_Discovered) != 0;
@@ -146,6 +151,7 @@ namespace ls::sites
 			}
 		}
 
+		const bool done = unresolved == 0 && unknown == 0;
 		{
 			const std::lock_guard hold(book.lock);
 			if (book.LoadBegun()) {
@@ -165,16 +171,16 @@ namespace ls::sites
 					Mark(book, *e, kTouch_Examined, book.hour, false);
 				}
 			}
-			if (unresolved == 0) {
+			if (done) {
 				book.state.backfillOwed = false;
 				book.trusted = true;  // the ledger now knows this world; what still does not resolve is judged by 6.4
 			}
 			rebuild_ = true;
 		}
-		log::Line("LS backfill records=%zu discovered=%u examined=%u no_marker=%u unresolved=%u: %s", records_.size(), discovered, examined, noMarker, unresolved,
-			unresolved ? "still owed, every site is kept until the next load" : "done");
-		if (unresolved == 0) {
-			Resolve(book, false);
+		log::Line("LS backfill records=%zu discovered=%u examined=%u scan_byte=%u no_marker=%u unresolved=%u unknown=%u: %s", records_.size(), discovered, examined, scanBytes, noMarker,
+			unresolved, unknown, done ? "done" : "still owed, every site is kept until the next load");
+		if (done) {
+			Resolve(book, Pass::Walked);
 		}
 	}
 }

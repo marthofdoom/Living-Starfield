@@ -29,5 +29,6 @@ namespace ls::save
 	void          LogEvents(std::uint32_t mainThreadId);
 	void          Frame();                       // only while the group is installed
 	void          SetOptions(std::string text);
+	void          GiveUp();                      // the frame job has failed and will not run again
 	void          LogCampaign();
 }

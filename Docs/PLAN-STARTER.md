@@ -140,6 +140,20 @@ New in revision 3:
 | 8 | what the star map cannot show | 6.6 |
 | 9 | the galaxy setup runs before SFSE's data-loaded message | 7.2 |
 
+Point 4 was itself wrong, see 0.7.
+
+### 0.7 Review of stage W4
+
+`_local/REVIEW-W4.md`: no SEV-1, two SEV-2, three SEV-3, all fixed in code and text.
+
+| # | Finding | Fixed in |
+|---|---|---|
+| 1 (SEV-2) | `CreateSite` sets byte `+0x30` of the record itself, so the backfill took nearly every site for examined | 6.4 step 3: the scan state 0x1306E80 of the marker is asked |
+| 2 (SEV-2) | more missing sites than the limit meant amnesty for ever | 6.4: the backfill's walk decides, missing sites are `gone` with their seed, and a gone site can come back by its place |
+| 3 | a site that left at the limit lost its identity | 6.5 point 4: it goes back to `PEND` |
+| 4 | a backfill made every known site equally young | 6.4 step 3 |
+| 5 | a frame job that failed left the guards precise | 4.3 |
+
 ---
 
 ## 1. Scope
@@ -386,6 +400,8 @@ New first step of every run, before anything else in the job. Steps 2 to 5 hold 
 - **After a reset has ended** (the job returned for it in an earlier run, or the calendar or galaxy pointer is another one than in the last run): the body and system tables are built again (7.2; they keep form ids, never pointers), and the watcher of 16.3 drops its last body. The five globals are 0 again, so step 2 starts a new campaign by itself.
 - 0x187FDD0 and the call at 0x1885D77 are rows of the main check table: a miss stands the plugin down, because no step of the job is safe without the test.
 
+**The frame job fails** (a C++ exception; it never runs again): the session goes to amnesty for good and backfill owed is set, so every site is kept and each file saved from then on is repaired at its next load.
+
 The campaign is created in the frame job, not at the first save, so stamps exist from the first hour. At the main menu the globals are zero and a campaign id is made that no save ever holds; that is harmless (no file is written without a save).
 
 `PreSave()` (the saving thread): take the state lock. Write only if the state is in step (3.5): `seq += 1`; `key` = 24 random bits (not 0); store **all five** globals; copy the marker-event queue into `UNDR` without emptying it; serialize; release the lock; write the file (3.2). In every other case release the lock and do nothing. Then the original. Budget: 5 ms without the flush; the log prints serialize, write and flush times separately.
@@ -422,7 +438,7 @@ Also carried from that review: `bcrypt` is linked in W3 (first use: the campaign
 ### 5.1 The engine side (READ, revision 1; re-read today where marked)
 
 - Manager singleton: pointer at **0x61E1D80 (id 938329)**; may be null before data load. Lock `+0x300`: READ (r4), an exclusive, recursive lock `{u32 owner thread, u32 state}`, taken with **0x22C8D10 (id 123819)** and released with **0x2B6720 (id 35640)**, both `(lock*)`. It has no read form; 0x22CC350 belongs to another lock type and must never be used on it. The body map is the object at `+0x358`: entries at `+0x378`, capacity (u64) at `+0x380`; `+0x360` is not a table. Layout and walk: 6.4.
-- Site record `o` (READ today, 0.2): `+0x00` longitude and latitude (two doubles), `+0x10` instance form (owning reference), `+0x20` requesting form (quest) or null, `+0x28` u32, `+0x2C` u32 state (1 or 2 = markers handled, 2 = shown on the star map), `+0x30` u8 = something in the site was scanned (set at 0x18B1329 by the manager's own sink), `+0x31` u8. The body id is not in the record: it is the key of the body entry that holds it.
+- Site record `o` (READ today, 0.2): `+0x00` longitude and latitude (two doubles), `+0x10` instance form (owning reference), `+0x20` requesting form (quest) or null, `+0x28` u32, `+0x2C` u32 state (1 or 2 = markers handled, 2 = shown on the star map), `+0x30` u8 = something in the site was scanned (set at 0x18B1329 by the manager's own sink, and by `CreateSite` itself at 0x18ABB9C: it says nothing about a scan), `+0x31` u8. The body id is not in the record: it is the key of the body entry that holds it.
 - The instance is a `TESWorldSpace` (type 0x56) kept in `DisposableInstancedFormDB`. Form id `u32 [form + 0x28]`, flags `u32 [form + 0x20]`.
 - A block of land carries the game hour of its last visit at `+0x20` (u32, -1 = never).
 
@@ -544,7 +560,7 @@ A site enters the ledger at the first of three touches. Each is defined in engin
 | **Examined** | the engine's `ObjectScannedEvent` with kind 6 (map marker), for a marker inside the site. It is sent once per successful scan by the hand scanner's scan action (0x1599D32 to 0x1599D88 in 0x1599560). For the player this is: pointing the scanner at a far "unknown" marker and scanning it | READ (r4). A scan is not a discovery: marker flag bit 5 stays clear and no discovery event follows. No seat is needed |
 | **Visited** | the player's cell lies inside the site: player reference -> cell `[+0xB0]` -> worldspace `[+0x110]` and exterior data `[+0x58]` -> `0xAD3520` gives the placed site worldspace, and that is the site's instance. Polled once a second by the frame job | READ and RUN (the dev site check used this path) |
 
-Revision 3's fallback ("marker flag bit 8 set and bit 5 clear") is dropped (review finding 3): bit 8 is written by Papyrus `AddToMap`, not by a scan. If the scan sink cannot be registered, examined sites are caught when they are discovered or visited, and by the scanned mark of the backfill walk (6.4); the record and the limit work the same.
+Revision 3's fallback ("marker flag bit 8 set and bit 5 clear") is dropped (review finding 3): bit 8 is written by Papyrus `AddToMap`, not by a scan. If the scan sink cannot be registered, examined sites are caught when they are discovered or visited, and by the scan state the backfill asks for (6.4); the record and the limit work the same.
 
 **Creation (seats T2 to T4, observers, READ and RUN in the dev build):**
 
@@ -585,13 +601,25 @@ The sink object is one vtable pointer: slot 0 the destructor, slot 1 `u32 Proces
 |---|---|---|
 | good | none | `Precise` (if backfill is not owed) |
 | good | at most `max(3, 2% of the live entries)` | each is marked `gone`, reason "missing", with one log line naming it; its seed stays, so it can come back (6.1). `Precise` |
-| good | more | something is wrong with ids as a whole: nothing is marked, entries are flagged `unverified`, `Amnesty` for the session, one loud line with the count |
-| bad or missing | any | `Amnesty`; backfill owed (3.5) |
+| good | more | nothing is marked yet: entries are flagged `unverified`, one loud line with the count, **backfill owed is set and the walk runs in the same frame**; then the rule below |
+| bad or missing | any | entries are flagged `unverified`; `Amnesty`; backfill owed (3.5); then the rule below |
 
-The two numbers are in the limits table. So one site lost in a session without the DLL costs one log line, not amnesty for ever.
+The two numbers are in the limits table. So one site lost in a session without the DLL costs one log line.
+
+**After a backfill that ran to its end** (W4 review, finding 2): what is still missing, however many, is marked `gone` with reason "missing". It is never a tombstone: planet, layout and position stay, so the site can be built again. Then `Precise`. The walk is trusted for this only if it proves itself: it copied at least one instance id, and **every** instance id it copied resolves to a worldspace. Then ids work, and an entry found neither by its id nor by its place is really not in this world. A guard can only keep a copy the engine still has, so amnesty would protect nothing for it.
+
+| The walk | Result |
+|---|---|
+| an instance id does not resolve (`unknown` above 0), or a marker does not (`unresolved` above 0) | the backfill is not done: nothing is marked, `Amnesty` for the session, the flag stays, judged again after the next load |
+| all resolve, but the engine holds no instance at all, and entries are missing | the same |
+| all resolve, at least one | missing entries are `gone`, the flag is cleared, `Precise` |
+
+The light pass follows the same rule: when it finds more missing than the limit, the backfill runs in that frame, again if it has run before in this world.
+
+**A gone site comes back** when the engine holds its place again (a wrong "gone", or a rebuild on arrival). Matched by identity, or by planet and position when the layout is unknown on one side (an entry from a backfill is weak and has none); two known and different layouts are two places. It keeps its history, `revivals` goes up, and a weak entry gets its identity if `PEND` knows the layout. Where: at the pass after a load, which walks the records whenever a gone entry has a position; at a creation (`DrainCreated`); at a touch (`Enter`). READ (W4 review): `RemoveOne` clears only the instance of the record, and on arrival 0x18BA850 builds sites again for records without one, with the same layout and position (0x18BA8E3 to 0x18BA947, seat T4).
 
 - The reconcile and the backfill use the walk above too: an entry whose instance id no longer resolves but whose planet and position match a live record is re-attached to that record's instance.
-- This rests on old probe 2 (INFERRED: an instance form keeps its id through save and load). READ (review): the record loader 0x18B3E30 reads the instance form by its raw saved id and the 16 position bytes unchanged; not read: that the worldspace form itself is created again under that id. One log line in the game session settles it (K2). If it fails, every load ends in the third row, which is safe but keeps everything; the fix is then the name route (R7), which the stored fields already allow.
+- This rests on old probe 2 (INFERRED: an instance form keeps its id through save and load). READ (review): the record loader 0x18B3E30 reads the instance form by its raw saved id and the 16 position bytes unchanged; not read: that the worldspace form itself is created again under that id. One log line in the game session settles it (K2). If it fails, the entries are found again by planet and position at each load (`attached=` in the log line).
 - The protected set is a view. The ledger is the truth.
 
 **Backfill** (review finding 6). "Backfill owed" means: sites may have been discovered without us (before the plugin, in a session without the DLL, or while our file was lost), and the ledger does not know them. While it is owed, `mode` stays `Amnesty` and header flag 8 is written into every file, from file to file, across sessions. It is cleared only when a backfill has run to its end in the current world:
@@ -612,11 +640,12 @@ for i in 0 .. u64 [m + 0x380]:   e = [m + 0x378] + i * 0x20;  if u32 [e + 0x18] 
 
    Only plain values are copied under the lock, into a vector reserved before it (no allocation under the engine's lock). It is taken in the frame job only, never in a sink or a thunk.
 2. After the lock is released, per copied record: `LookupFormByID` the instance (type 0x56); its location `loc = [ws + 0x2B0]`; `0xAC18B0(loc, visitor)` (id 62144) calls the visitor's slot 2 `(visitor, entry*)` for each entry (return 1 to go on); an entry is `+0` the reference's type form, `+8` u32 reference form id; keep those whose type form is the map marker (`[0x5EFD258]`, id 910162). `LookupFormByID` that reference, marker data, flags.
-3. A record enters the ledger with touch "discovered", hour unknown (0), when a marker of it has flag bit 5; and with touch "examined", hour unknown, when `u8 [o + 0x30]` is 1 (something in the site was scanned; the engine keeps this in the save). That is **wider than the hand scanner's scan of the marker**: the manager's own sink 0x18B10E0 sets the byte (0x18B1329) for anything scanned inside the site. More is kept, nothing is lost. The exact test, if it is ever wanted, is 0x1306E80 (id 83007) of the marker reference = 2. Planet (from `body`, 0x7791D0) and position are known; the layout is not, so the identity is weak until `PEND` or the name route supplies it. Sites not yet in the ledger are entered and protected.
+3. A record enters the ledger with touch "discovered", hour unknown (0), when a marker of it has flag bit 5; and with touch "examined", hour unknown, when the scan state of a marker of it is 2: `u8 0x1306E80(reference)` (id 83007), the test behind Papyrus `ObjectReference.IsScanned` (0x2076660, id 118370). **Not** when `u8 [o + 0x30]` is 1: the manager's sink sets that byte for a scan (0x18B1329), but `CreateSite` sets it too, for every site but the landing spots (0x18ABB8B to 0x18ABB9C: argument 8 is 1 and argument 6 is not 1). The byte is only counted in the log line (`scan_byte=`). READ: 0x1306E80 takes the body from the reference (0x7BCBD0) and looks the scan up by body and form id; it needs the planet state `[0x5FD9C30]`, so the backfill waits while that is null; for a marker on another planet it opens that planet's biome map from disk if it is not loaded (0x7BCD0F to 0x7BCD4C), so a first backfill over many planets can hold one frame. If the body or the map is not found the answer is "not scanned", and the site is caught at its next touch. That it finds the body of a marker on another planet is INFERRED (check KB). `last_touch_hour` is set to now only by a touch that is new to the entry: a known site keeps its age. Planet (from `body`, 0x7791D0) and position are known; the layout is not, so the identity is weak until `PEND` or the name route supplies it. Sites not yet in the ledger are entered and protected.
 4. Count two different things (finding 2 of the R4 review):
    - **`no_marker`**: the location is null, or the walk 0xAC18B0 gives no entry of the map-marker type. This is normal: vanilla has a block branch for such sites (`PCM_BlockCreation_NoMapMarker` 0x15A8EF). Such a site can never have been discovered. **It does not block.**
    - **`unresolved`**: a marker entry exists, but `LookupFormByID` of its reference is null. **Only this one blocks**: the record is protected if its instance resolves, whatever is known of its marker, the flag stays, and the backfill runs again after the next load.
-5. `unresolved` = 0: clear the flag, `mode = Precise` at the next reconcile. Always log `LS backfill records= discovered= examined= no_marker= unresolved=`.
+   - **`unknown`**: the record has an instance whose id does not resolve to a worldspace. It blocks as well: ids cannot be trusted, and the site could not be looked at.
+5. `unresolved` = 0 and `unknown` = 0: clear the flag, judge what is missing by the rule above, `Precise` in the same frame. Always log `LS backfill records= discovered= examined= scan_byte= no_marker= unresolved= unknown=`.
 
 INFERRED, one log line in the game session (check KB): that the marker reference of a site on **another** planet exists as a form after a load. The route needs no loaded cell (READ), and the save loader and the star map use the same live references for other bodies. If it does not, the record is `unresolved` (step 4): more is kept, nothing discovered is lost.
 
@@ -642,7 +671,7 @@ marth's ruling: keep the most recent 1,000, or a higher number that is reasonabl
 1. Pinned entries never leave: a site `CanRemove` refuses (the player's ship or outpost is there), a quest-requested site that is alive, a site the player is in, a site with an open mission of ours. If everything is pinned, the ledger grows past the limit and logs it.
 2. The entry becomes a `TOMB` record (16 bytes: identity, hour, reason, flags; newest 4,096 kept, 64 KB). Its `SITS` is dropped. Its data in `layouts.lsl` and `story.lss` stays (those files are append-only).
 3. Its id leaves the protected set (table rebuild, 5.2). From then on vanilla's rules apply to the engine copy: it is deleted by age or by count like any untouched site.
-4. It no longer shows on our map (6.6). If the player finds the place again while the engine still holds it, it is revived by identity (6.1) with its history reset.
+4. It no longer shows on our map (6.6). If the player finds the place again while the engine still holds it, it is revived by identity (6.1) with its history reset and its tombstone taken out. For that, an entry with a live instance goes back to `PEND` (route 0) with its layout when it leaves; a weak entry has none and gets a new weak identity.
 5. One log line; `EVNT` kind "left the ledger".
 
 **Hot and cold.** Flag 16 ("engine copy protected") marks the entries whose instance the guards keep. In stages W4 to W6 every live entry is hot: all 2,000 are protected. The record already holds the seed, so a **cold store** can be switched on later without a new format: only the entries on the player's current body and the 200 touched most recently stay hot (the scope `PLAN-PROCGEN.md` D23 uses); the others lose their engine copy to vanilla's clean-up and are built again from the seed on arrival. The cold store needs a rebuild route (the generator's pipeline, its 7.1) and is not part of this plan's first six stages; K10 says how soon it is needed.
@@ -849,7 +878,7 @@ W4 as built: `core/SiteRows.cpp` (check rows: the engine functions and layouts t
 
 - **Far markers** (6.3 says to skip cells with form flags 0x2400). READ: 0x400 is the persistent cell of a worldspace, and a marker is a persistent reference whose own cell is not attached while it is far away; skipping it would lose exactly the markers a scanner examines. For such a cell, or none, the worldspace comes from 0x565C60 (id 45851) and counts as a site only when 0xAD3520 gives that same worldspace back; otherwise the marker is a fixed place.
 - **Order in the frame job** (4.3): the clock step runs before the ledger, because only it can tell that the save was played on without the DLL.
-- **A touch the backfill finds** has hour 0 for "discovered" or "examined" but the current hour as `last_touch_hour`, so it is not the first to leave at the limit.
+- **A touch the backfill finds** has hour 0 for "discovered" or "examined" but, when it is new to the entry, the current hour as `last_touch_hour`, so it is not the first to leave at the limit.
 - **A site that left at the limit** comes back at its next touch, not at its bare creation.
 
 Precise mode is tied to the load count it was decided for: from the start of a load until the frame job has resolved the ledger again, every guard says no.
@@ -967,7 +996,7 @@ The ESM never loses a record between stages.
 3. `ProtectedSet`: insert, lookup, full-table behaviour, concurrent readers with one writer, the table swap under readers.
 4. Identity: fixed test vectors (name case, negative zero, the same position with two layouts gives two identities, fixed place, weak form); the same on g++ and MSVC.
 5. Per-save file: round trip of every section; truncated file; bad CRC in header and in one section; unknown tag with and without the carry flag; **a carried section survives three saves in which `PLUG` grows**; a record longer and shorter than known; newer oldest-reader number (no write, amnesty); temp-then-rename order; a file taken back from `trash\`; every golden file.
-6. Ledger: create -> touch (each of the three) -> save -> load -> reconcile with all ids resolving, with 3 of 200 missing (marked gone, precise) and with 50 of 200 missing (amnesty); a `gone` identity created again is revived; removal ring; `PEND` pruning; `UNDR` replay; entries with an old load stamp dropped; the limit: entry 2,001 pushes out the oldest unpinned one into `TOMB`, pinned ones stay; backfill owed carried over three files and cleared by a backfill; a backfill with one unresolved marker keeps the flag and protects the record; a backfill with sites that have no location or no marker entry (`no_marker`) and none unresolved clears the flag; the walk over a stand-in manager with empty slots (`next == -1`), two bodies and three tiles; `uPlanetContentMaxSavedOverlays` counts only other planets.
+6. Ledger: create -> touch (each of the three) -> save -> load -> reconcile with all ids resolving, with 3 of 200 missing (marked gone, precise) and with 50 of 200 missing (the walk decides: gone, precise in the first of three loads); a walk whose ids do not resolve, or an empty world, marks nothing; a gone entry, weak or not, comes back at its place; a `gone` identity created again is revived; removal ring; `PEND` pruning; `UNDR` replay; entries with an old load stamp dropped; the limit: entry 2,001 pushes out the oldest unpinned one into `TOMB`, pinned ones stay; backfill owed carried over three files and cleared by a backfill; a backfill with one unresolved marker keeps the flag and protects the record; a backfill with sites that have no location or no marker entry (`no_marker`) and none unresolved clears the flag; the walk over a stand-in manager with empty slots (`next == -1`), two bodies and three tiles; `uPlanetContentMaxSavedOverlays` counts only other planets.
 7. Spine: new campaign start values (every body present, none at level 0, the five mission bodies flagged); a completed quest clears its body's flag; tick catch-up of 1, 800 and 2,400 hours gives the same state as hour-by-hour with saves in between; clock going back; `cleanup_due` for day lengths 4, 24, 50, 153 and 5,832 hours (4, 24, 50, 72, 72); a body whose plugin is missing is kept and written back.
 8. Tunables: every default inside its range. Faction id 64 fails the build.
 9. `LoadTest`: the DLL in the stand-in prints READY with 13 seats; a changed byte at any seat refuses that group only; a save, a load and a removal driven through the stand-in seats produce the file, the reconcile line and a refused removal. **The state machine cases:** a load that returns false, then a good load of another campaign, then a save (the file carries the new campaign and its own state); a load left by a thrown exception; a save between `LoadDone` and the first frame (no file, globals untouched); the same save loaded twice; a save while a load is open.
@@ -988,7 +1017,7 @@ The list is the shorter one of the review. marth is asked again before the launc
 | KT | first frame after the galaxy setup | the `LS spine bodies= systems=` line and the Earth-Mars self-check of 7.2 | the engine calls of 7.2 answer as read |
 | K2 | land, save, load | every created instance id of before resolves after; `K2 resolved n/n` | old probe 2: ids survive save and load |
 | K3 | teleport onto three sites until their markers show; scan one far marker with the hand scanner | `K3 marker ref= cell= site=<id> pend=1 touch= tid=` for both touches; flags of the marker before and after (`0x18`): unchanged by the scan | both events fire, on which thread; the path gives a site; `PEND` knew it |
-| KB | load a save with sites on two or more planets (the K4 saves); run the backfill walk in log-only mode | per record `KB body= ws= loc= marker= flags= scanned=`; `unresolved` = 0 (`no_marker` may be any number) | markers of other planets resolve after a load (6.4) |
+| KB | load a save with sites on two or more planets (the K4 saves); run the backfill walk in log-only mode | per record `KB body= ws= loc= marker= flags= scanned=` (the answer of 0x1306E80) and the record's byte beside it; `unresolved` and `unknown` = 0 (`no_marker` may be any number); a marker scanned on another planet answers 2 | markers of other planets resolve after a load, and their scan state is found (6.4) |
 | K4 | discover a site on A, land on B, save; advance 8 game days; save; return to A | observe mode first: `route=R5`, `R2` on leaving, `R4` with `old=1` at the second save. Then precise mode: the touched site refused on every route and still there; an untouched one gone | refusals work (the routes are READ) |
 | K5, K6b | free log lines only (settled by reading) | site record counts around a load; campaign zero at the first frame of a new game, and no `LD2` line for it | the new-game test of 3.5 |
 | K6 | if a save near the Unity exists: go through | `campaign=0`, new campaign | New Game Plus |
@@ -1034,7 +1063,7 @@ Nothing is owed before coding. "Game" = the one thing the exe cannot tell; each 
 | R12 | hand-scanner marker scan | READ (r4): no seat, `ObjectScannedEvent` | 6.3 | K3: the event's thread; the sink is written for any thread |
 | R13 | star-map entries | READ (r4), partial: marker-backed entries only | 6.6 | none for W7 |
 | R14 | instance -> record | READ (r4): the walk of 6.4 | 6.3 | none |
-| R15 | record bytes `+0x28` to `+0x31` | READ (r4): `+0x2C` state, `+0x30` scanned; `+0x28`, `+0x31` unknown and unused | 5.1 | none |
+| R15 | record bytes `+0x28` to `+0x31` | READ (r4): `+0x2C` state, `+0x30` scanned, **set at creation too** (0x18ABB8B; W4 review); `+0x28` the request's type (1 = landing spot), `+0x31` unknown and unused | 5.1 | none |
 | R16 | player message | READ (r4) | 10.3 | KM: that the text draws |
 | TR1 to TR3 | travel time | READ (r4) | 16.7 | K12 |
 
@@ -1046,14 +1075,14 @@ Not found by reading, and written around: the thread that drains the scanner's q
 
 - `TESForm`: flags u32 `+0x20` (bit 2 used by the site code, bit 6 constant global), form id u32 `+0x28`, type u8 `+0x2E`.
 - `TESGlobal` (0x0A): value f32 `+0x48`. Worldspace 0x56. `LCTN` 0x75. `PNDT` 0xBA (body id `+0x54`). `STDT` 0xBF.
-- Site record: position 2 x f64 `+0x00`, instance worldspace `+0x10`, requesting form `+0x20`, state u32 `+0x2C`, scanned u8 `+0x30`. Site manager: lock `+0x300` (acquire 0x22C8D10, id 123819; release 0x2B6720, id 35640), body map entries `+0x378`, capacity `+0x380`; entry, tile map and tile as in 6.4. Worldspace: location `+0x2B0`; location entries walker 0xAC18B0 (id 62144); map marker type form `[0x5EFD258]` (id 910162).
+- Site record: position 2 x f64 `+0x00`, instance worldspace `+0x10`, requesting form `+0x20`, state u32 `+0x2C`, scanned u8 `+0x30` (no sign of a scan: 6.4 step 3). Site manager: lock `+0x300` (acquire 0x22C8D10, id 123819; release 0x2B6720, id 35640), body map entries `+0x378`, capacity `+0x380`; entry, tile map and tile as in 6.4. Worldspace: location `+0x2B0`; location entries walker 0xAC18B0 (id 62144); map marker type form `[0x5EFD258]` (id 910162).
 - Reference: position 3 x f32 `+0x8C`, cell `+0xB0`. Cell: flags u8 `+0x48` (bit 0 interior), exterior data `+0x58`, worldspace `+0x110`.
 - Data handler `[0x5FD9B28]` (937572): form arrays at `+ (type + 5) x 0x18`; file list `+0x1570`; loaded files by kind `+0x1580`. `TESFile`: name `+0x38`, flags `+0x1B8`, indices `+0x218`, `+0x219`, `+0x21A` (3.3). File of an id 0x5B62A0 (id 1015183); local to run-time id 0x5B78C0 (id 1015184).
 - `LCTN`: parent `+0xC0`, keywords count `+0x68`, pointer `+0x70`. Quest: flags u32 `+0x114`. Bodies (7.2): 0x231F9B0 (124608), 0x2332710 (124765), 0x786690 (51710), 0x48EC60 (43026) with release 0x34ABA0, 0x1F1AE90 (114911), store 0x23FF640 (126578) `+0x8B0`, ready pointer 0x61E2288 (938414).
 - Setting object: value `+8`. `uPlanetContentMaxSavedOverlays` 0x5E8F248 (890514); `uLandingKeepBufferSize` value 0x5E8F820 (890662).
 - Globals: site manager 0x61E1D80 (938329); planet state 0x5FD9C30 (937609), `+0x80` the body whose surface is loaded (not the body the ship orbits: 16.3); calendar 0x5FDCDF8 (937673), `[+0x30]` -> `GameDaysPassed`; My Games folder 0x5FD4260 (937452); `sLocalSavePath` 0x5904168 (820576); save/load manager 0x5E6D6E8 (883588).
 - Game reset (4.3): is a reset running 0x187FDD0 (id 99355) `bool ()`, first bytes `40 56 48 83 EC 20 BE 08`, core at 0x187FE52; the engine's own call in the frame pass at 0x1885D77 (0x1885CB0, id 99398, +0xC7: `E8 54 A0 FF FF 84 C0`); reset state `[0x5FB5608]` (936864). Pointers that a reset nulls: `[0x5FDCDF8]`, `[0x61E2288]`.
-- Functions called (main thread only): `LookupFormByID` 0x5DE3B0 (47401); `LookupFileByName` 0x598430 (46372); for-each-form 0x593280 (46349), first bytes `48 89 5C 24 08 48 89 6C`; `PNDT` of a body id 0x7791D0 (51562); placed site worldspace of a cell 0xAD3520 (62344); event sources 0xB9C020 (64217, discovered) and 0xB9BF40 (64215, scanned), register 0x22C8E80 (123821), unregister 0x22C9010 (123822); the originals of the 13 seats.
+- Functions called (main thread only): `LookupFormByID` 0x5DE3B0 (47401); `LookupFileByName` 0x598430 (46372); for-each-form 0x593280 (46349), first bytes `48 89 5C 24 08 48 89 6C`; `PNDT` of a body id 0x7791D0 (51562); placed site worldspace of a cell 0xAD3520 (62344); scan state of a reference 0x1306E80 (83007); event sources 0xB9C020 (64217, discovered) and 0xB9BF40 (64215, scanned), register 0x22C8E80 (123821), unregister 0x22C9010 (123822); the originals of the 13 seats.
 - Visitor for 0x593280: an object whose vtable slot 2 is `int Visit(form)`; slots 0 and 1 are never called by the walker (READ at 0x5932EF).
 - Event sink: vtable slot 1 `u32 ProcessEvent(sink, const event*, source*)` returning 0; slot 0 the destructor (READ (r4); 6.3).
 - Map marker data: `0x50A840([ref + 0xC8])` (id 44761); flags u32 `+0x18` (bit 0 visible, bit 1 travel allowed, bit 5 discovered); type u16 `+0x20`, category u16 `+0x22`. Mark a reference changed: vtable `+0xB8` `(ref, 0x80000000)`.

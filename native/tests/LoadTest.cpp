@@ -103,7 +103,7 @@ namespace
 	constexpr std::uint32_t kGroupLast[4] = { 0x18417EF, 0x77DA65, 0x18B9E88, 0x18BA947 };  // the last seat written: a failure there undoes the others
 	constexpr std::uint32_t kGroupSeats[4] = { 0x0007, 0x01F8, 0x0200, 0x1C00 };             // bits of kRelease
 	constexpr std::uint32_t kAllRelease = 0x1FFF, kAllDevOwn = 0xE000;                       // bits of ChangedSeats
-	constexpr std::uint32_t kSaveGame1 = 0x18425D0, kReadSave = 0x1815620, kAfterLoad = 0x1844B30, kRemoveOne = 0x18B40B0, kCanRemove = 0x1328C90;
+	constexpr std::uint32_t kSaveGame1 = 0x18425D0, kReadSave = 0x1815620, kAfterLoad = 0x1844B30, kRemoveOne = 0x18B40B0, kCanRemove = 0x1328C90, kScanState = 0x1306E80;
 	constexpr std::uint32_t kBlockCreation = 0x18ABD60, kCreateSite = 0x18AB8D0, kRequestCount = 0x18AD7A0, kDrain = 0x1EA3130;
 	constexpr std::uint32_t kLand = 0x17DEC70, kPlanetOf = 0x7791D0;  // dev: checked 8 bytes; the stubs start at +10, before any push
 	constexpr std::uint32_t kPlanetState = 0x5FD9C30, kPlayer = 0x5F43230, kNullCell = 0x61FAEB0, kPlanetContent = 0x61E1D80;

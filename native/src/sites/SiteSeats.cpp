@@ -87,6 +87,7 @@ namespace ls::sites
 		e.planetForm = At<game::PlanetFormFn>(kFn_PlanetForm);
 		e.markerData = At<game::MarkerDataFn>(kFn_MarkerData);
 		e.walkLocation = At<game::WalkLocationFn>(kFn_WalkLocation);
+		e.scanState = At<game::ScanStateFn>(kFn_ScanState);
 		e.lock = At<game::ManagerLockFn>(kFn_ManagerLock);
 		e.unlock = At<game::ManagerLockFn>(kFn_ManagerUnlock);
 		e.canRemove = At<game::CanRemoveFn>(kFn_CanRemove);

@@ -44,8 +44,8 @@ namespace ls::sites
 				Leave(*held, kRemoval_Missing);  // the engine has given its id to another site
 				log::Line("LS site %016llX: gone, its form id is another site's now", static_cast<unsigned long long>(held->site.identity));
 			}
-			// The same place again: planet, layout and position. A site that left at the ledger's limit waits for a touch (6.5).
-			if (identity && ByIdentity(book, identity)) {
+			// The same place again: planet, layout and position; the layout of an entry from the backfill is not known. A site that left at the ledger's limit waits for a touch (6.5).
+			if ((identity && ByIdentity(book, identity)) || GoneAt(book, planet, layout, c.longitude, c.latitude)) {
 				Enter(book, c.instance);
 			}
 		} while (created_.Pop(c));

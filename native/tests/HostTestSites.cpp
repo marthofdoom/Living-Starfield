@@ -36,7 +36,7 @@ namespace
 		std::uint32_t instance = 0, body = 0;
 		double        longitude = 0, latitude = 0;
 		std::uint32_t marker = 0;  // reference id, 0 = no marker in it
-		bool          scanned = false, requested = false, noLocation = false;
+		bool          scanned = false, requested = false, scanByte = true;  // scanned: its marker; scanByte: +0x30 of the record, set by CreateSite
 		std::uint32_t cell = 0;
 	};
 	struct Table  // one of the engine's hash tables, entries of 0x20
@@ -66,7 +66,7 @@ namespace
 		std::map<std::uint32_t, Built>                 sites;  // by instance
 		std::map<std::uint32_t, std::vector<std::array<std::uint8_t, 0x18>>> locations;  // by instance
 		std::vector<std::uint32_t>                     refused;  // CanRemove says no
-		std::uint32_t                                  nextCell = 1, currentBody = 7, walks = 0, asked = 0;
+		std::uint32_t                                  nextCell = 1, currentBody = 7, walks = 0, asked = 0, scansAsked = 0;
 		bool                                           up = true, markerTypeUp = true, locked = false, badLock = false;
 		std::mutex*                                    stateLock = nullptr;
 		Form                                           manager, planetState, player, file, modFile, handler;
@@ -155,8 +155,9 @@ namespace
 						SetLe(o->b + game::kSite_Position + 8, all[i]->latitude);
 						const auto f = forms.find(all[i]->instance);
 						Point(o, game::kSite_Form, f == forms.end() ? nullptr : f->second.get());
+						if (lost && all[i]->instance == 0xFF000100) Point(o, game::kSite_Form, lost);
 						Point(o, game::kSite_Requester, all[i]->requested ? o : nullptr);
-						o->b[game::kSite_Scanned] = all[i]->scanned;
+						o->b[game::kSite_Scanned] = all[i]->scanByte;
 						list.push_back(o);
 					}
 					Form* const tile = heads.emplace_back(std::make_unique<Form>()).get();
@@ -181,11 +182,12 @@ namespace
 			pMarkerType = markerTypeUp ? forms[kMarkerTypeForm].get() : nullptr;
 		}
 		std::vector<std::uint8_t> managerBytes;
+		Form*                     lost = nullptr;  // not null: the instance of the record of site FF000100, with an id no form has
 
 		Built& Add(std::uint32_t instance, std::uint32_t body, double longitude, double latitude, std::uint32_t marker = 0, std::uint32_t flags = 0)
 		{
 			Built& s = sites[instance];
-			s = { instance, body, longitude, latitude, marker, false, false, false, nextCell++ };
+			s = { instance, body, longitude, latitude, marker, false, false, true, nextCell++ };
 			Form* const ws = Make(instance, game::kType_Worldspace);
 			auto&       entries = locations[instance];
 			entries.clear();
@@ -257,6 +259,20 @@ namespace
 			using Visit = std::uint32_t (*)(void*, const void*);
 			for (const auto& entry : *static_cast<std::vector<std::array<std::uint8_t, 0x18>>*>(location)) {
 				if ((*static_cast<Visit**>(visitor))[2](visitor, entry.data()) != 1) return 0;  // the engine calls the third function
+			}
+			return 1;
+		};
+		e.scanState = [](void* reference) -> std::uint8_t {
+			Galaxy& w = *g_world;
+			if (w.stateLock) {
+				const bool free = w.stateLock->try_lock();
+				w.badLock |= !free;
+				if (free) w.stateLock->unlock();
+			}
+			++w.scansAsked;
+			const std::uint32_t id = game::At<std::uint32_t>(reference, game::kForm_Id);
+			for (const auto& [instance, s] : w.sites) {
+				if (s.marker == id && s.scanned) return 2;
 			}
 			return 1;
 		};
@@ -349,6 +365,8 @@ namespace
 			}
 			return nullptr;
 		}
+		// As the session decides it (Session::Settle).
+		bool Precise() const { return trusted && !state.backfillOwed && g_ledger.Settled(); }
 		// What a guard answers when the engine wants to delete the instance: true = the original ran.
 		bool Goes(std::uint32_t instance)
 		{
@@ -358,7 +376,7 @@ namespace
 			const auto f = w.forms.find(instance);
 			Galaxy::Point(&record, game::kSite_Form, f == w.forms.end() ? nullptr : f->second.get());
 			g_ledger.GuardTest([](Ledger::Word) -> Ledger::Word { return ++calls; }, f == w.forms.end() ? 0 : reinterpret_cast<Ledger::Word>(f->second.get()),
-				{ !g_ledger.Settled(), stamp });
+				{ !Precise(), stamp });
 			return calls == 1;
 		}
 		// `count` touched sites, made by a landing.
@@ -611,11 +629,79 @@ static void TestReconcile()
 		for (std::uint32_t i = 100; i < 150; ++i) r.w.Remove(0xFF000100 + i);
 		r.Load();
 		r.Frame();
-		const bool loud = !g_ledger.Settled() && Count(r, kSite_Gone) == 3 && Count(r, kSite_Unverified) == 50 && Logged("LS !!!! 50 of 197 kept sites are not in this world") && !r.Goes(0xFF000101);
+		// Played on without the DLL or not: the backfill's walk decides, in the same frame.
+		const bool first = r.Precise() && Count(r, kSite_Gone) == 53 && Count(r, kSite_Unverified) == 0 && Logged("LS !!!! 50 of 197 kept sites are not in this world") &&
+		                   Logged("LS backfill records=147") && !r.Goes(0xFF000101) && r.state.sites.tombs.empty() && r.state.sites.entries.size() == 200 &&
+		                   std::count_if(r.state.sites.entries.begin(), r.state.sites.entries.end(), [](const Entry& e) {
+			                   return (e.site.flags & kSite_Gone) && e.site.removedBy == kRemoval_Missing && e.site.planet.Any() && e.site.layout.Any() && !(e.site.flags & kSite_NoPosition);
+		                   }) == 53;
 		g_log.clear();
+		bool later = true;
+		for (int load = 0; load < 2; ++load) {
+			r.Load();
+			r.Frame();
+			later &= r.Precise() && Count(r, kSite_Gone) == 53 && !Logged("LS !!!!") && !Logged("LS backfill");
+		}
+		Check(first && later, "reconcile: 50 of 200 missing: one loud line, the walk of the same frame shows that ids work, they are gone with their seed, precise in the first of three loads and after");
+		// What was called gone too early comes back by itself.
+		r.w.Add(0xFF0E0000, 7 + 120 % 2, 0.001 * 120, -0.0005 * 120, 0xFF8E0000);
+		r.Load();
+		r.Frame();
+		const Entry* const back = r.Of(0xFF0E0000);
+		Check(back && Count(r, kSite_Gone) == 52 && back->site.revivals == 1 && back->site.discoveredHour == 100 && back->site.layout.local == kLayout + 1 && !r.Goes(0xFF0E0000) && r.state.sites.entries.size() == 200,
+			"reconcile: a gone site the engine's records hold again is found by planet and position at the next load, with its history");
+		// Another layout on the spot, known by its creation: not the same place.
+		r.w.Add(0xFF0E0001, 7 + 121 % 2, 0.001 * 121, -0.0005 * 121);
+		r.Create(0xFF0E0001, kLayout + 9);
+		r.Frame();
+		r.Load();
+		r.Frame();
+		Check(!r.Of(0xFF0E0001) && Count(r, kSite_Gone) == 52 && r.state.sites.pending.size() == 1, "reconcile: another layout on the spot of a gone site does not bring it back");
+	}
+	{
+		// The same loss in the middle of a session: the minute's pass finds it.
+		Run r;
+		r.Fill(200);
+		for (std::uint32_t i = 100; i < 150; ++i) r.w.Remove(0xFF000100 + i);
 		r.Frame(61000);
+		Check(r.Precise() && Count(r, kSite_Gone) == 50 && Logged("LS !!!! 50 of 200") && Logged("LS backfill records=150"), "reconcile: 50 of 200 vanish between two minutes: the same, in one frame");
+	}
+	{
+		// The walk cannot show that ids work: one record's instance does not resolve.
+		Run r;
+		r.Fill(200);
+		for (std::uint32_t i = 100; i < 150; ++i) r.w.Remove(0xFF000100 + i);
+		const std::unique_ptr<Form> lost = std::make_unique<Form>(*r.w.forms[0xFF000100]);
+		SetLe<std::uint32_t>(lost->b + game::kForm_Id, 0xFF0BAD00);
+		bool nothing = true;
+		for (int load = 0; load < 2; ++load) {
+			r.Load();
+			r.w.lost = lost.get();
+			r.Frame();
+			r.Frame(61000);
+			nothing &= !r.Precise() && r.state.backfillOwed && Count(r, kSite_Gone) == 0 && Count(r, kSite_Unverified) == 50 && !r.Goes(0xFF000101) && !r.Goes(0xFF000100) &&
+			           Logged("unknown=1: still owed") && std::count_if(g_log.begin(), g_log.end(), [](const std::string& l) { return l.find("LS backfill") == 0; }) == 1;
+			g_log.clear();
+		}
+		r.w.lost = nullptr;
+		r.Load();
+		r.Frame();
+		Check(nothing && r.Precise() && Count(r, kSite_Gone) == 50, "reconcile: ids of the walk that do not resolve: nothing is marked, every site is kept, the flag stays; judged again at the next load");
+	}
+	{
+		// No site in the engine's records at all: nothing shows that ids work.
+		Run r;
+		r.Fill(20);
+		for (std::uint32_t i = 0; i < 20; ++i) r.w.Remove(0xFF000100 + i);
+		r.Load();
+		r.Frame();
+		const bool kept = !r.Precise() && r.state.backfillOwed && Count(r, kSite_Gone) == 0 && Logged("no site that could show whether ids work");
+		r.w.Add(0xFF0A0000, 7, 5, 5);
 		r.Frame(61000);
-		Check(loud && !g_ledger.Settled() && !Logged("LS !!!!"), "reconcile: 50 of 200 missing: nothing is marked, every site is kept for the session, one line");
+		const bool session = !r.Precise() && Count(r, kSite_Gone) == 0;
+		r.Load();
+		r.Frame();
+		Check(kept && session && r.Precise() && Count(r, kSite_Gone) == 20, "reconcile: an empty world proves nothing: amnesty for the session; the first load with a site in it decides");
 	}
 	{
 		// The minute's pass: a site that vanished without a guard, PEND of a deleted site.
@@ -655,8 +741,8 @@ static void TestBackfill()
 		owe(r);
 		r.w.Add(0xFF000001, 7, 0.1, 0.2, 0xFF800001, 0x23);          // discovered
 		r.w.Add(0xFF000002, 9, 0.3, 0.4, 0xFF800002, 1).scanned = true;  // examined
-		r.w.Add(0xFF000003, 9, 0.5, 0.6, 0xFF800003, 1);             // neither
-		r.w.Add(0xFF000004, 9, 0.7, 0.8);                            // no marker
+		r.w.Add(0xFF000003, 9, 0.5, 0.6, 0xFF800003, 1);             // neither, though its record's byte +0x30 is 1 like every site's
+		r.w.Add(0xFF000004, 9, 0.7, 0.8).scanByte = false;           // no marker
 		r.w.Add(0xFF000005, 9, 0.9, 0.9);
 		SetLe<std::uint64_t>(r.w.forms[0xFF000005]->b + game::kWorld_Location, 0);  // no location
 		r.w.Add(0xFF000006, 7, 0.1, 0.9, 0xFF800006, 0x20).requested = true;
@@ -668,11 +754,11 @@ static void TestBackfill()
 		const Entry* const a = r.Of(0xFF000001);
 		const Entry* const b = r.Of(0xFF000002);
 		const Entry* const q = r.Of(0xFF000006);
-		Check(waits && Logged("LS backfill records=6 discovered=2 examined=1 no_marker=2 unresolved=0: done") && !r.state.backfillOwed && r.trusted && g_ledger.Settled() &&
+		Check(waits && Logged("LS backfill records=6 discovered=2 examined=1 scan_byte=5 no_marker=2 unresolved=0 unknown=0: done") && !r.state.backfillOwed && r.trusted && g_ledger.Settled() &&
 		          r.state.sites.entries.size() == 3 && a && a->site.flags == (kSite_Discovered | kSite_Travel | kSite_Protected | kSite_Weak) && a->site.discoveredHour == 0 &&
-		          a->site.marker.local == 0xFF800001 && b && (b->site.flags & kSite_Examined) && b->site.planet.local == kBodyForms + 9 && b->site.latitude == 0.4 && q &&
+		          a->site.marker.local == 0xFF800001 && b && (b->site.flags & kSite_Examined) && b->site.planet.local == kBodyForms + 9 && b->site.latitude == 0.4 && !r.Of(0xFF000003) && r.Goes(0xFF000003) && r.w.scansAsked == 4 && q &&
 		          q->site.kind == kKind_Quest && r.Goes(0xFF000004) && !r.Goes(0xFF000002) && !r.w.badLock,
-			"backfill: two bodies, three tiles, empty slots: discovered and examined sites enter, sites without a marker or a location do not block, the flag is cleared");
+			"backfill: two bodies, three tiles, empty slots: discovered and examined sites enter, sites without a marker or a location do not block, a site only made by the engine stays out, the flag is cleared");
 	}
 	{
 		Run r;
@@ -684,7 +770,7 @@ static void TestBackfill()
 		for (int file = 0; file < 3; ++file) {
 			r.Frame();
 			r.Frame();
-			owed &= r.state.backfillOwed && !r.trusted && g_ledger.Protected() == 2 && r.Of(0xFF000001) && !r.Of(0xFF000002) && Logged("unresolved=1: still owed") &&
+			owed &= r.state.backfillOwed && !r.trusted && g_ledger.Protected() == 2 && r.Of(0xFF000001) && !r.Of(0xFF000002) && Logged("unresolved=1 unknown=0: still owed") &&
 			        std::count_if(g_log.begin(), g_log.end(), [](const std::string& l) { return l.find("LS backfill") == 0; }) == 1;
 			g_log.clear();
 			r.Load();
@@ -703,10 +789,58 @@ static void TestBackfill()
 		r.Load();
 		owe(r);
 		r.Frame();
-		const std::uint32_t gone = Count(r, kSite_Gone), unverified = Count(r, kSite_Unverified);
-		char what[200];
-		std::snprintf(what, sizeof(what), "backfill: an older base with 50 of 200 not in the world: the walk ends, the rule of 6.4 judges the rest (gone %u, unverified %u, amnesty)", gone, unverified);
-		Check(!r.state.backfillOwed && gone == 0 && unverified == 50 && !g_ledger.Settled(), what);
+		Check(r.Precise() && Count(r, kSite_Gone) == 50 && Count(r, kSite_Unverified) == 0 && Logged("LS not verified: 50 of 200"),
+			"backfill: an older base with 50 of 200 not in the world: the walk ends and shows that ids work, the 50 are gone, precise");
+	}
+	{
+		// Sites known before a session without the DLL keep their age; one touched there is young.
+		Run r;
+		r.Fill(3);
+		for (std::uint32_t i = 0; i < 3; ++i) r.Of(0xFF000100 + i)->site.lastTouchHour = 10 + i;
+		for (std::uint32_t i = 0; i < 3; ++i) r.w.SetFlags(0xFF800000 + i, 0x20);
+		r.w.sites[0xFF000102].scanned = true;  // examined since
+		r.w.Add(0xFF000200, 7, 1, 1, 0xFF800200, 0x20);
+		r.hour = 500;
+		owe(r);
+		r.Load();
+		owe(r);
+		r.Frame();
+		Check(r.Precise() && r.Of(0xFF000100)->site.lastTouchHour == 10 && r.Of(0xFF000101)->site.lastTouchHour == 11 && r.Of(0xFF000102)->site.lastTouchHour == 500 && r.Of(0xFF000200) &&
+		          r.Of(0xFF000200)->site.lastTouchHour == 500,
+			"backfill: a known site keeps the hour of its last touch; a new site, or a touch new to a known one, is of now");
+	}
+	{
+		// An entry of the backfill has no layout. Gone, it comes back at its place all the same: by its creation, which names
+		// it, by a touch, by the walk after a load.
+		Run r;
+		owe(r);
+		for (std::uint32_t i = 1; i <= 3; ++i) r.w.Add(0xFF000000 + i, 7, 0.1 * i, 0.5, 0xFF800000 + i, 0x20);
+		r.w.Add(0xFF000010, 7, 3, 3);
+		r.Frame();
+		const bool weak = r.Precise() && Count(r, kSite_Weak) == 3;
+		const std::uint64_t second = r.Of(0xFF000002)->site.identity, third = r.Of(0xFF000003)->site.identity;
+		for (std::uint32_t i = 1; i <= 3; ++i) r.w.Remove(0xFF000000 + i);
+		r.Load();
+		r.Frame();
+		const bool gone = Count(r, kSite_Gone) == 3;
+		r.w.Add(0xFF000021, 7, 0.1, 0.5, 0xFF800021);
+		r.Create(0xFF000021);
+		r.Frame();
+		const Entry* const a = r.Of(0xFF000021);
+		const bool created = a && a->site.identity == GeneratedIdentity("Starfield.esm", 0x100007, "Starfield.esm", kLayout + 1, 0.1, 0.5) && !(a->site.flags & kSite_Weak) &&
+		                     a->site.revivals == 1 && (a->site.flags & kSite_Discovered) && r.state.sites.pending.empty();
+		r.w.Add(0xFF000022, 7, 0.2, 0.5, 0xFF800022);
+		r.Mark(0xFF800022);
+		r.Frame();
+		const Entry* const b = r.Of(0xFF000022);
+		const bool touched = b && b->site.identity == second && b->site.revivals == 1;
+		r.w.Add(0xFF000023, 7, 0.1 * 3, 0.5, 0xFF800023);
+		r.w.Add(0xFF000024, 8, 0.1 * 3, 0.5, 0xFF800024);  // the same numbers on another planet
+		r.Load();
+		r.Frame();
+		const Entry* const d = r.Of(0xFF000023);
+		Check(weak && gone && created && touched && d && d->site.identity == third && Count(r, kSite_Gone) == 0 && r.state.sites.entries.size() == 3 && !r.Of(0xFF000024) && r.Precise(),
+			"backfill: a gone entry without a layout comes back at its place, by its creation, a touch or the walk after a load; no second entry");
 	}
 }
 
@@ -737,10 +871,13 @@ static void TestLimit()
 	          (r.Of(0xFF000100)->site.flags & kSite_Pinned) && g_ledger.Protected() == 2000 && !r.w.badLock,
 		"limit: site 2,001 pushes out the oldest that may go; one CanRemove refuses, the player's and a quest's stay; a fixed place does not count");
 	// Found again: the same identity, its history starts anew.
+	const bool pend = d.pending.size() == 1 && d.pending[0].instance.local == 0xFF000103 && d.pending[0].layout.local == kLayout + 1 && d.pending[0].longitude == 0.003;
 	r.Mark(0xFF800003);
 	r.Frame();
 	const auto again = std::find_if(d.entries.begin(), d.entries.end(), [&](const Entry& e) { return e.site.longitude == 0.003 && e.site.latitude == -0.0015; });
-	Check(again != d.entries.end() && again->site.discoveredHour == 5000 && d.entries.size() == 2001 && d.tombs.size() == 2, "limit: a site that left and is found again enters again, its history new");
+	Check(pend && again != d.entries.end() && again->site.identity == fourth && !(again->site.flags & kSite_Weak) && again->site.revivals == 1 && again->site.discoveredHour == 5000 && d.entries.size() == 2001 &&
+	          d.tombs.size() == 1 && d.tombs[0].identity != fourth,
+		"limit: a site that left and is found again has the same identity, its history new, its tombstone gone");
 	// Nothing may go: the ledger grows, and says so once.
 	for (Entry& e : r.state.sites.entries) if (e.site.kind != kKind_Fixed) e.site.kind = kKind_Quest;
 	r.w.Add(0xFF00F001, 7, 3, 4, 0xFF80F001).requested = true;
@@ -835,6 +972,19 @@ static void TestWithSession()
 	frame();
 	Check(good && during && afterEnd && held && c.Precise() && c.s.Copy().sites.entries.size() == 2 && Logged("LS mode=precise"),
 		"session with sites: a failed load goes back to precise only after the ledger was resolved again");
+
+	// The frame job fails for good: nothing the ledger knew may let a site go, and the files owe the backfill.
+	const auto beforeStop = c.Save();
+	c.s.GiveUp();
+	const bool stopped = !c.Precise() && c.s.InStep();
+	const auto afterStop = c.Save();
+	const auto stopFile = c.File(c.Folder(), c.Name(afterStop));
+	c.s.PreLoad();
+	g_globals.Set(s2);
+	c.s.LoadDone();  // a load without a frame job
+	Check(stopped && !c.Precise() && !c.File(c.Folder(), c.Name(beforeStop)).state.backfillOwed && stopFile.state.backfillOwed && stopFile.state.sites.entries.size() == 2,
+		"session with sites: a frame job that has failed leaves amnesty for the session, over loads too; its saves owe the backfill");
+	frame();
 
 	// The global clock is not there: whether the DLL was away is not known.
 	c.s.PreLoad();

@@ -691,6 +691,7 @@ namespace
 			Put<void*>(g_cells[i], 0x58, g_cellXY[i]);
 			std::memcpy(records[i], positions[i], 16);
 			Put<void*>(records[i], 0x10, instances[i]);
+			Put<std::uint8_t>(records[i], 0x30, 1);  // as CreateSite leaves it: no sign of a scan
 			g_forms.emplace_back(kKept + i, instances[i]);
 			g_forms.emplace_back(kMarker + i, markers[i]);
 			g_model.push_back({ positions[i][0], positions[i][1], 0, 0, 0, 0, 0, false, kBody });
@@ -710,14 +711,23 @@ namespace
 		Put<std::uint64_t>(manager, 0x380, 3);
 		Put<void*>(Image(), kPlanetContent, manager);
 		static std::uint32_t removed = 0;
+		static void*         scanned = nullptr;
+		static bool          throws = false;
 		removed = 0;
 		g_redirects.push_back({ kCreateSite, {}, reinterpret_cast<const void*>(+[](std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t raw) -> std::uintptr_t {
 			                       return reinterpret_cast<std::uintptr_t>(instances[std::memcmp(reinterpret_cast<const void*>(raw), positions[0], 16) != 0]);
 		                       }),
 			{}, 0 });
-		g_redirects.push_back({ kOverlayAt + 10, {}, reinterpret_cast<const void*>(+[](void* world, const void*) -> void* { return world == surface ? nullptr : world; }), {}, 0 });
+		g_redirects.push_back({ kOverlayAt + 10, {}, reinterpret_cast<const void*>(+[](void* world, const void*) -> void* {
+			                       if (throws) {
+				                       throw 1234;
+			                       }
+			                       return world == surface ? nullptr : world;
+		                       }),
+			{}, 0 });
 		g_lateRedirects.push_back({ kRemoveOne, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return ++removed, 0x7701; }), {}, 0 });
 		g_lateRedirects.push_back({ kCanRemove, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return 0x7701; }), {}, 0 });
+		g_lateRedirects.push_back({ kScanState, {}, reinterpret_cast<const void*>(+[](void* reference) -> std::uintptr_t { return reference == scanned ? 0x7702 : 0x7701; }), {}, 0 });
 		DeleteFileW((TestFolder() + L"Data\\SFSE\\Plugins\\LivingStarfield-test.ini").c_str());
 		const bool loaded = LoadPlugin();
 		Redirects(Image(), true);
@@ -775,7 +785,7 @@ namespace
 		Put<std::uint32_t>(extra[0], 0x18, 0x23);
 		Load(kNothing);
 		Frames(1);
-		Check(Logged("LS backfill records=2 discovered=1 examined=0 no_marker=0 unresolved=0: done") && Count("mode=precise") == 3 && seat(3, records[0]) == 0 && seat(3, records[1]) == 0x7701 &&
+		Check(Logged("LS backfill records=2 discovered=1 examined=0 scan_byte=2 no_marker=0 unresolved=0 unknown=0: done") && Count("mode=precise") == 3 && seat(3, records[0]) == 0 && seat(3, records[1]) == 0x7701 &&
 		          g_locks == g_unlocks && g_locks > 0,
 			"sites: a save from before the plugin: the backfill enters the discovered site, precise in the same frame, the other may go");
 
@@ -784,6 +794,29 @@ namespace
 		const bool gone = seat(9, records[0]) == 0x7701 && removed == 1;
 		Frames(1);
 		Check(gone && Logged("the game removed its copy (reason 3)") && seat(3, records[0]) == 0x7701 && g_messages.empty(), "sites: P7 lets the quest route through; the site is marked gone and no longer kept");
+
+		// The same with a marker the engine calls scanned.
+		scanned = markers[1];
+		Put<std::uint32_t>(extra[0], 0x18, 0);
+		Load(kNothing);
+		Frames(1);
+		Check(Logged("discovered=0 examined=1 scan_byte=2 no_marker=0 unresolved=0 unknown=0: done") && seat(3, records[1]) == 0 && seat(3, records[0]) == 0x7701,
+			"sites: the backfill takes a site for examined when 0x1306E80 says so of its marker, not by the byte of its record");
+
+		// The frame job is left by an exception: it does not run again, so nothing may go by what it knew.
+		const Kept before = Save();
+		throws = true;
+		event(0, markers[0], 0);
+		PretendToBeGame(kOwnBase);
+		Frames(1);
+		PretendToBeGame();
+		throws = false;
+		removed = 0;
+		const bool every = seat(3, records[0]) == 0 && seat(7, instances[0]) == 0 && removed == 0;
+		Frames(3);
+		const Kept after = Save();
+		Check(GoodFile(before, 0, 8) && Logged("LS !!!! the frame job failed (C++ exception)") && every && seat(3, records[0]) == 0 && GoodFile(after, 8, 8),
+			"sites: the frame job fails: every site is kept from then on, and a file saved after it owes the backfill");
 	}
 
 	struct SaveScenario

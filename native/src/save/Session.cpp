@@ -161,6 +161,13 @@ namespace ls::save
 		options_ = std::move(text);
 	}
 
+	void Session::GiveUp()
+	{
+		preciseFor_.store(0, std::memory_order_release);  // only Frame makes it precise again
+		const std::lock_guard hold(lock_);
+		state_.backfillOwed = true;
+	}
+
 	void Session::Frame(const Clock& clock)
 	{
 		bool reconciled = false;
