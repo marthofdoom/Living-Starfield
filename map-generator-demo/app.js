@@ -1,9 +1,12 @@
 // The page: three.js view of one lsgen layout, walking, doors, cards, lifts, maps and the generate controls.
-import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=6ea1218';
-import { createGame } from './game.js?v=6ea1218';
-import { createSound } from './sound.js?v=6ea1218';
-import { proceduralMaps } from './textures.js?v=6ea1218';
-import { COMMIT } from './version.js?v=6ea1218';
+import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=d338541';
+import { createGame } from './game.js?v=d338541';
+import { createSound } from './sound.js?v=d338541';
+import { proceduralMaps } from './textures.js?v=d338541';
+import { loadoutMenu } from './loadout.js?v=d338541';
+import { PLAYER_CROUCH_EYE } from './aidata.js?v=d338541';
+import { isCrouchKey, isPaused } from './ai.js?v=d338541';
+import { COMMIT } from './version.js?v=d338541';
 
 // =========================================================================
 // RENDERER
@@ -201,7 +204,8 @@ function placeLights() {
 // =========================================================================
 let world = null, grid = null, group = null, cards = [], details = [];
 const inventory = new Set();
-const player = { x: 0, y: 0, z: 0, vy: 0, ground: false };
+const player = { x: 0, y: 0, z: 0, vy: 0, ground: false, crouching: false, sprinting: false };
+let crouched = false, eyeHeight = EYE_H;
 
 function loadWorld(data, holderName) {
   const w = buildWorld(data);
@@ -277,6 +281,7 @@ function loadWorld(data, holderName) {
   $('hud-map-sub').textContent = `seed ${data.seed} · ${data.holderName || ''} · ${data.modules.length} modules` + (data.valid ? '' : ' · FAILS validation');
   updateKeyring();
   populateQuickJump();
+  crouched = false; player.crouching = false; eyeHeight = EYE_H;
   goTo(w.spawn);
   game.load(w, grid, group, holderName, $('peaceful').checked);
   if (w.warnings.length) console.warn(w.warnings.join('\n'));
@@ -285,7 +290,7 @@ function loadWorld(data, holderName) {
 function goTo(s) {
   player.x = s.x; player.y = s.y + 0.02; player.z = s.z; player.vy = 0; player.ground = false;
   camera.rotation.set(0, Math.atan2(-s.dx, -s.dz), 0);
-  camera.position.set(player.x, player.y + EYE_H, player.z);
+  camera.position.set(player.x, player.y + eyeHeight, player.z);
   placeLights();
   points.forEach((p) => { if (p.a) p.l.intensity = p.a.power; });
 }
@@ -328,7 +333,7 @@ function showHint(html, ms) {
 function hideHint() { $('hint').classList.add('hidden'); $('hint').classList.remove('flex'); }
 
 // ----- Generation: the wasm core in a worker; the URL carries size, holder and seed -----
-const worker = new Worker('worker.js?v=6ea1218', { type: 'module' });
+const worker = new Worker('worker.js?v=d338541', { type: 'module' });
 const pending = new Map();
 let nextId = 0;
 worker.onmessage = ({ data }) => {
@@ -429,9 +434,10 @@ $('noclip-btn').addEventListener('click', (e) => { e.currentTarget.blur(); toggl
 window.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, select')) return;
   if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleMap(); return; }
-  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || (e.ctrlKey && controls.isLocked)) e.preventDefault();
   keys[e.code] = true;
   if (e.repeat) return;
+  if (isCrouchKey(e.code) && !noclip) crouched = !crouched;
   if (e.code === 'KeyN') toggleNoclip();
   if (e.code === 'KeyM') {
     bigMap = !bigMap;
@@ -572,6 +578,9 @@ function drawPlan(mmCtx, S, part, level, fit) {
     mmCtx.fill(); mmCtx.stroke();
     mmCtx.globalAlpha = 1;
   });
+  game.marks().forEach((e) => {
+    if (inPart(e.x) && Math.floor((e.y + 0.5) / 4) === level) dot(X(e.x - part * PART_GAP), Z(e.z), '#ff5040', 3);
+  });
   const fwd = camera.getWorldDirection(new THREE.Vector3());
   mmCtx.save();
   mmCtx.translate(X(player.x - part * PART_GAP), Z(player.z)); mmCtx.rotate(Math.atan2(fwd.z, fwd.x));
@@ -632,8 +641,11 @@ function update(dt) {
   if (keys.KeyD || keys.ArrowRight) moveDir.add(rightVec);
   if (keys.KeyA || keys.ArrowLeft) moveDir.sub(rightVec);
   if (noclip && keys.Space) moveDir.y += 1;
-  if (noclip && (keys.KeyC || keys.ControlLeft)) moveDir.y -= 1;
-  if (moveDir.lengthSq() > 0) moveDir.normalize().multiplyScalar(sprint ? 8.5 : 4.6);
+  if (noclip && keys.KeyC) moveDir.y -= 1;
+  player.crouching = crouched && !noclip && !game.dead;
+  player.sprinting = !!sprint;
+  const pace = player.crouching ? (sprint ? 2.61 : 1.85) : sprint ? 8.5 : 4.6;
+  if (moveDir.lengthSq() > 0) moveDir.normalize().multiplyScalar(pace * (noclip ? 1 : game.speed));
 
   // Lifts carry whoever stands on them
   world.lifts.forEach((l) => {
@@ -662,7 +674,9 @@ function update(dt) {
     if (player.y < -30) { goTo(world.spawn); showToast('Fell out of the map: back to the entrance'); }
   }
   // Eyes follow steps smoothly
-  const eye = player.y + EYE_H;
+  eyeHeight += Math.sign((player.crouching ? PLAYER_CROUCH_EYE : EYE_H) - eyeHeight)
+    * Math.min(Math.abs((player.crouching ? PLAYER_CROUCH_EYE : EYE_H) - eyeHeight), dt * (EYE_H - PLAYER_CROUCH_EYE) / 0.25);
+  const eye = player.y + eyeHeight;
   camera.position.set(player.x, Math.abs(eye - camera.position.y) > 0.6 || noclip ? eye : camera.position.y + (eye - camera.position.y) * Math.min(1, dt * 14), player.z);
 
   cards.forEach(({ p, card, a }) => {
@@ -700,7 +714,7 @@ function update(dt) {
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (world) update(dt);
+  if (world && !isPaused($('loadout-panel'))) update(dt);
   renderer.render(scene, camera);
 }
 
@@ -710,6 +724,12 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+loadoutMenu(restart);
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyL' || e.repeat || (e.target.closest && e.target.closest('input, select'))) return;
+  $('loadout-panel').classList.toggle('hidden');
+  if (controls.isLocked) controls.unlock();
+});
 const volume = $('volume'), mute = $('mute');
 volume.value = Math.round(sound.volume * 100);
 mute.checked = sound.muted;
@@ -720,6 +740,7 @@ volume.addEventListener('change', (e) => e.target.blur());
 
 // ?size=&holder=&seed= names a layout; &at=3&yaw=1 opens it at a quick-jump spot
 const query = new URLSearchParams(location.search);
+if (query.has('aitest')) import('./aitest.js?v=' + COMMIT).then((t) => t.runInPage(COMMIT));
 $('commit').textContent = COMMIT;
 $('peaceful').checked = query.has('peaceful');
 $('reveal').checked = query.has('reveal');
