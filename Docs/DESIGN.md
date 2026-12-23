@@ -120,6 +120,14 @@ Goal: sites truly randomised on discovery, seamless like vanilla, kept as discov
 - Colors: UC blue, FC amber, Fleet crimson, Ecliptic silver/green, Va'ruun purple, Spacers rust. Tooltip: "Ecliptic 64% — contested by UC SysDef", plus the Settled Level.
 - Halos, control rings, and a tooltip fed from the Phase 1 store, built once the data is proven in the field.
 
+## Full mod: planned features beyond Lite (marth, 2026-12-23)
+Lite has every rule; these are the open-ended content of the full mod (the same kind of gap as seeds versus the live generator). To look into, not yet designed:
+- **Squad command:** the player commands squads of the side they are pledged to (orders, positions, objectives), not only fights beside them.
+- **Generated boardable stations:** deployed by factions as long-range communication and scouting posts. They feed the war's knowledge (fog of war, report delay, the player's scouting), so taking or wrecking one blinds a side.
+- **Juggernaut-class ships, boardable:** capital ships as war assets, with vanilla's few boardable capital ships as the reference for scale and layout.
+- **Settlements on core worlds along the war's trade routes:** building follows established, safe supply lanes.
+- **Akila-style cities that grow:** real towns with NPCs, traders and missions, appearing where peace and trade allow. This needs generated voiced dialogue: AI voice, only with voices we are licensed to use (never a clone of a vanilla actor without consent).
+
 ## Project layout + field target (decided 2026-12-15)
 - **MIT CommonLib-SF** gets its own repo, like `_commonlib`'s fork, plus its own registry port so Living Starfield pins a baseline.
 - **Starfield Harbinger** gets its own project folder and repo, with Living Starfield as one client through a byte-shared append-only API header.
