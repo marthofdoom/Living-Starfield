@@ -1,7 +1,8 @@
 #pragma once
 // Part of LoadTestSave.h, dev DLL only: the game session of stage W6 (src/dev/W6Run.cpp) from its ini to `W6 done`, against a
 // model of what it asks of the game: landings that make sites, markers that are discovered when the player stands on them,
-// saves and loads that keep the sites, and the removal routes P2, P4 and P5 through the DLL's own seats.
+// saves and loads that keep the sites, and the removal routes P2, P4 and P5 through the DLL's own seats. As the first session
+// showed: the engine keeps the sites the player was in by itself, and a marker he was never near does not tell its site.
 namespace
 {
 	constexpr std::uint32_t kPlanetA = 0x0003F59A, kPlanetB = 0x0005DEDA, kFinished = 0x0024EEF8;
@@ -12,6 +13,7 @@ namespace
 		float         born;
 		std::uint8_t  scan;
 		bool          live;
+		bool          reached;  // the player was there
 	};
 	struct W6Kept
 	{
@@ -72,6 +74,9 @@ namespace
 	{
 		for (const auto& s : g_w6Sites) {
 			if (reinterpret_cast<std::uintptr_t>(s->record) == record) {
+				if (s->reached) {
+					return 0;
+				}
 				s->live = false;
 			}
 		}
@@ -158,12 +163,6 @@ namespace
 				W6Save(l.substr(30, l.size() - 31));
 			} else if (sscanf_s(l.c_str(), "completequest %x", &id) == 1 && id == kFinished) {
 				Put<std::uint32_t>(g_w6Quests[2], 0x114, 0x801 | 2);
-			} else if (l.find(".cf \"SetScanned\" true") == 8 && sscanf_s(l.c_str(), "%x", &id) == 1) {
-				for (const auto& s : g_w6Sites) {
-					if (s->live && s->id + 0x800000 == id) {
-						s->scan = 2;
-					}
-				}
 			}
 			g_w6Quits += l == "qqq";
 		}
@@ -172,6 +171,7 @@ namespace
 			const std::uint32_t flags = Get<std::uint32_t>(s->extra, 0x18);
 			if (s->live && s->body == W6Here() && dx * dx + dy * dy < 2500 && !(flags & 0x20) && !Get<std::uint8_t>(g_player, 0xA9D)) {
 				Put<std::uint32_t>(s->extra, 0x18, flags | 0x23);
+				s->reached = true;
 				W6Event(s->marker);
 			}
 		}
@@ -223,11 +223,11 @@ namespace
 	Out40* W6Land(Out40* out, std::uint32_t body, const double* coords, std::uint32_t marker, bool ship, std::int32_t mode)
 	{
 		// The planet he leaves: the engine asks of every site, and unloads every other one it may.
-		std::uint32_t n = 0;
 		for (W6Site* const s : W6Elsewhere(body)) {
-			if ((W6Seat(7, s->world) & 0xFF) && n++ % 2) {
-				W6Seat(4, s->record);
+			if (g_w6Lands > 6) {  // R5: only when it remembers more landing places than it keeps
+				W6Seat(7, s->world);
 			}
+			W6Seat(4, s->record);
 		}
 		Out40* const result = FakeLand(out, body, coords, marker, ship, mode);
 		SetOrigin({ 0, ++g_w6Lands, 1, 0, 0 });
@@ -248,13 +248,22 @@ namespace
 		over(kLand + 10, reinterpret_cast<const void*>(&W6Land));
 		over(kCreateSite, reinterpret_cast<const void*>(&W6CreateSite));
 		over(kPlanetOf + 10, reinterpret_cast<const void*>(+[](std::uint32_t body) -> void* { return body == kPlanetA ? g_w6Planets[0] : body == kPlanetB ? g_w6Planets[1] : nullptr; }));
-		over(kOverlayAt + 10, reinterpret_cast<const void*>(+[](void* world, const void*) -> void* { return world == g_worldspace ? nullptr : world; }));
+		over(kOverlayAt + 10, reinterpret_cast<const void*>(+[](void* world, const void*) -> void* {
+			const auto at = std::find_if(g_w6Sites.begin(), g_w6Sites.end(), [&](const auto& s) { return s->world == world; });
+			return world == g_worldspace || (at != g_w6Sites.end() && !(*at)->reached) ? nullptr : world;
+		}));
 		over(kLookupForm + 9, reinterpret_cast<const void*>(+[](std::uint32_t id) -> void* {
 			const auto at = g_w6Forms.find(id);
 			return at != g_w6Forms.end() ? at->second : id == kPlanetA ? g_w6Planets[0] : id == kPlanetB ? g_w6Planets[1] : FakeLookupForm(id);
 		}));
 		g_lateRedirects.push_back({ kRemoveOne, {}, reinterpret_cast<const void*>(&W6Remove), {}, 0 });
 		g_lateRedirects.push_back({ kCanRemove, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return 0x7701; }), {}, 0 });
+		g_lateRedirects.push_back({ kSetScanned, {}, reinterpret_cast<const void*>(+[](void* reference, bool scanned, std::uint8_t reason, bool event) {
+			                           for (const auto& s : g_w6Sites) {
+				                           if (s->live && s->marker == reference && scanned && reason == 0x0D && !event) s->scan = 2;
+			                           }
+		                           }),
+			{}, 0 });
 		g_lateRedirects.push_back({ kScanState, {}, reinterpret_cast<const void*>(+[](void* reference) -> std::uintptr_t {
 			                           for (const auto& s : g_w6Sites) {
 				                           if (s->live && s->marker == reference) return 0x7700u + s->scan;
@@ -311,10 +320,11 @@ namespace
 		Check(Logged("K6b first frame campaign.zero=1 loads=0") && Logged("KT tables=1 earth.mars=78341") && Logged("K1b menu: skipped") && Logged("K1b script tid=") && Logged("K0 globals after load") &&
 		          Logged("K7 file ") && Logged("KM message sent=1") && g_messages.size() == 1 && Logged("KQ quest=0024EEF8 flags=00000803 bit1=1 bit6=0"),
 			"w6: the lines of K0, K1b, K6b, K7, KM, KQ and KT");
-		Check(Logged("pend=1 touch=1 tid=") && Logged("K3 scan ref=") && Logged("scanned=1 -> 2") && Logged("K2 resolved 30/30") && Logged("K5 records before=30 after=30") && Logged("KB body=") &&
+		Check(Logged("pend=1 touch=1 tid=") && Logged("K3 scan ref=") && Logged("scanned=1 -> 2") && Logged("in.ledger=1") && Logged(" by=record") && Logged("K2 resolved 30/30") && Logged("K5 records before=30 after=30") && Logged("KB body=") &&
 		          Logged(" unresolved=0 unknown=0"),
 			"w6: the lines of K2, K3, K5 and KB");
-		Check(Logged("K4 observe leaving route=R5") && Logged("K4 observe leaving route=R2") && Logged("K4 observe saves route=R4 old=1") && Logged("K4 precise route=R4 old=1") &&
+		Check(Logged("K4 observe leaving route=R2") && Logged("K4 precise leaving route=R2") && Logged("K4 observe save route=R4 old=1") && Logged("K4 precise save route=R4 old=1") &&
+		          Logged("kept=1 refused R2=1 R4=1 removed=0 untouched.gone=26/26") && Logged("K10 leaving route=R5") && !Logged("K4 vanilla keeps") &&
 		          Logged("K10 protected=0 target=0") && Logged("K10 protected=50 target=50") && Logged("K10 protected=200 target=200") && Logged("K8 flush.us n="),
 			"w6: the lines of K4, K8 and K10");
 		bool named = true;

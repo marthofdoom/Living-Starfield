@@ -28,9 +28,10 @@ namespace ls::dev
 		kData_TES,
 		kData_NullTarget,
 		kData_FlightMetres,
+		kFn_SetScanned,
 		kRowCount
 	};
-	inline constexpr std::uint32_t kDevRangeCount = 38;
+	inline constexpr std::uint32_t kDevRangeCount = 39;
 
 	extern const Seat  kRows[kRowCount];
 	extern const Range kDevRanges[kDevRangeCount];

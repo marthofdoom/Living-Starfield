@@ -317,6 +317,11 @@ void TestSeatGroups()
 			const std::string text = notice::Text(static_cast<notice::Fault>(f));
 			ascii &= text.size() <= 120 && text.find("Living Starfield") == 0 && std::all_of(text.begin(), text.end(), [](char c) { return c >= 32 && c < 127; });
 		}
+		std::int32_t target = 0;
+		std::memcpy(&target, g_image.data() + 0x2003B0D, 4);
+		Check(g_image[0x2003B0C] == 0xE8 && 0x2003B11u + static_cast<std::uint32_t>(target) == kNoticeRows[kFn_SendEvent].At() &&
+		          kNoticeRanges[0].rva + kNoticeRanges[0].offset + kNoticeRanges[0].size == 0x2003B0D,
+			"exe: Debug.Notification's last call goes to our send function; its target is not asked for in the game, where another mod may have changed it");
 		Check(ascii, "message: every text is ASCII, at most 120 characters, and names the mod");
 		g_released = 0;
 		g_playerObject = nullptr;

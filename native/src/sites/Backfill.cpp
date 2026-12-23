@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 // The walk over the engine's site records and the backfill (Docs/PLAN-STARTER.md 6.4): sites the player touched without us,
 // before the plugin, in a session without the DLL, or while our file was lost.
@@ -91,6 +92,16 @@ namespace ls::sites
 		}
 	}
 
+	std::vector<std::uint32_t> Ledger::MarkersOf(const void* world) const
+	{
+		void* const   location = At<void*>(world, game::kWorld_Location);
+		MarkerEntries markers(*engine_->markerType);
+		if (location && *engine_->markerType) {
+			engine_->walkLocation(location, &markers);
+		}
+		return std::move(markers.references);
+	}
+
 	void Ledger::Backfill(Book& book)
 	{
 		const void* const markerType = *engine_->markerType;
@@ -118,13 +129,9 @@ namespace ls::sites
 			Found f;
 			f.instance = r.instance;
 			scanBytes += r.scanByte;
-			void* const   location = At<void*>(world, game::kWorld_Location);
-			MarkerEntries markers(markerType);
-			if (location) {
-				engine_->walkLocation(location, &markers);
-			}
-			bool open = false;
-			for (const std::uint32_t id : markers.references) {
+			const std::vector<std::uint32_t> markers = MarkersOf(world);
+			bool                             open = false;
+			for (const std::uint32_t id : markers) {
 				void* const reference = engine_->forms.lookupForm(id);
 				void* const extra = reference ? At<void*>(reference, game::kRef_Extra) : nullptr;
 				const void* data = extra ? engine_->markerData(extra) : nullptr;
@@ -139,7 +146,7 @@ namespace ls::sites
 			}
 			// No location, or no marker among its references: normal, and such a site can never have been discovered. Only a
 			// marker that is named and does not resolve leaves a question open.
-			noMarker += markers.references.empty();
+			noMarker += markers.empty();
 			if (open && !f.discovered) {
 				++unresolved;
 				extra_.push_back(r.instance);

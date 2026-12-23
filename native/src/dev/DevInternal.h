@@ -120,6 +120,9 @@ namespace ls::dev
 		bool (*is3DLoaded)(void* vm, std::uint32_t stack, void** ref) = nullptr;
 		void* const* tes = nullptr;
 	};
+	// Stores the scan of a reference: (ref, scanned, reason, with an event). Null: its row was not verified.
+	inline void (*g_setScanned)(void* reference, bool scanned, std::uint8_t reason, bool event) = nullptr;
+
 	extern SiteRoute g_siteRoute;  // filled in Plan(), emptied in Disarm()
 
 	struct Site

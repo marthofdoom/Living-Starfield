@@ -8,6 +8,10 @@
 
 // The ledger against the live forms (Docs/PLAN-STARTER.md 6.4): after every load and at a campaign's start, as a light
 // pass once a minute, and behind a backfill that ran to its end, which decides about what is missing.
+//
+// A save loaded in a new run of the game gives the placed sites new form ids (LOG W6; READ: their loader 0x18B3E30 asks the
+// table of 0x180B410 for them). The ids of our file are then the old ones: free, or another site's. So behind a load the place
+// decides, from the engine's own records, and an id counts only where they do not contradict it.
 namespace ls::sites
 {
 	namespace
@@ -15,35 +19,81 @@ namespace ls::sites
 		bool CanMove(const Site& s) { return !(s.flags & kSite_NoPosition) && s.kind != kKind_Fixed && s.planet.Any(); }
 	}
 
+	// The instances the last walk found at this place whose form is there.
+	std::vector<std::uint32_t> Ledger::HeldAt(Book& book, const FormRef& planet, double longitude, double latitude)
+	{
+		if (places_.empty()) {
+			for (const Record& r : records_) {
+				if (r.instance && r.longitude == r.longitude && r.latitude == r.latitude) {  // a number: they are sorted
+					places_.push_back(r);
+				}
+			}
+			std::sort(places_.begin(), places_.end(), [](const Record& a, const Record& b) { return std::tie(a.longitude, a.latitude) < std::tie(b.longitude, b.latitude); });
+		}
+		std::vector<std::uint32_t> out;
+		if (longitude != longitude || latitude != latitude) {
+			return out;
+		}
+		const auto place = std::tie(longitude, latitude);
+		auto       at = std::lower_bound(places_.begin(), places_.end(), place, [](const Record& r, const auto& p) { return std::tie(r.longitude, r.latitude) < p; });
+		for (; at != places_.end() && at->longitude == longitude && at->latitude == latitude; ++at) {
+			const void* const form = engine_->forms.lookupForm(at->instance);
+			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && PlanetOf(book, at->body) == planet) {
+				out.push_back(at->instance);
+			}
+		}
+		return out;
+	}
+
+	// The engine's records say that this instance is not the site of that place: they hold another one there, or it elsewhere.
+	bool Ledger::IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude)
+	{
+		const std::vector<std::uint32_t> held = HeldAt(book, planet, longitude, latitude);
+		return held.empty() ? std::any_of(records_.begin(), records_.end(), [&](const Record& r) { return r.instance == id; }) :
+		                      std::find(held.begin(), held.end(), id) == held.end();
+	}
+
+	// PEND behind a load: the layouts are known here only. A created site whose id is not its own any more gets the one of its
+	// place, or none. Returns how many were found again.
+	std::size_t Ledger::MovePending(Book& book)
+	{
+		std::vector<Pending>&    pending = book.state.sites.pending;
+		std::vector<std::size_t> moved;
+		for (std::size_t i = 0; i < pending.size(); ++i) {
+			Pending& p = pending[i];
+			Site     probe;
+			probe.instance = p.instance;
+			const std::uint32_t id = InstanceId(book, probe);
+			if (id == 0 || IsOther(book, id, p.planet, p.longitude, p.latitude)) {
+				p.instance = FormRef{};  // of all of them first: an old id may be the new one of the next
+				moved.push_back(i);
+			}
+		}
+		std::size_t found = 0;
+		for (const std::size_t i : moved) {
+			for (const std::uint32_t id : HeldAt(book, pending[i].planet, pending[i].longitude, pending[i].latitude)) {
+				const FormRef ref = RefOf(book, id);
+				if (std::none_of(pending.begin(), pending.end(), [&](const Pending& p) { return p.instance == ref; })) {
+					pending[i].instance = ref;
+					++found;
+					break;
+				}
+			}
+		}
+		return found;
+	}
+
 	// An entry whose place the engine's own records hold under an instance that is no entry's: the same planet and the same
 	// position. The missing entries come first: a gone one must not take their place.
 	void Ledger::FindMoved(Book& book, std::vector<std::size_t>& missing, bool gone, std::size_t& moved, std::size_t& back)
 	{
-		SiteData&                  data = book.state.sites;
-		std::vector<const Record*> places;
-		for (const Record& r : records_) {
-			if (r.instance && r.longitude == r.longitude && r.latitude == r.latitude) {  // a number: they are sorted
-				places.push_back(&r);
-			}
-		}
-		const auto before = [](const Record* a, const Record* b) { return std::tie(a->longitude, a->latitude) < std::tie(b->longitude, b->latitude); };
-		std::sort(places.begin(), places.end(), before);
-
+		SiteData&  data = book.state.sites;
 		const auto found = [&](Entry& e) {
 			Site& s = e.site;
-			if (!CanMove(s) || s.longitude != s.longitude || s.latitude != s.latitude) {
+			if (!CanMove(s)) {
 				return false;
 			}
-			Record place;
-			place.longitude = s.longitude;
-			place.latitude = s.latitude;
-			const auto [first, last] = std::equal_range(places.begin(), places.end(), &place, before);
-			for (auto at = first; at != last; ++at) {
-				const std::uint32_t id = (*at)->instance;
-				const void* const   form = engine_->forms.lookupForm(id);
-				if (!form || game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_Worldspace || PlanetOf(book, (*at)->body) != s.planet) {
-					continue;
-				}
+			for (const std::uint32_t id : HeldAt(book, s.planet, s.longitude, s.latitude)) {
 				const FormRef ref = RefOf(book, id);
 				const bool    other = std::any_of(data.pending.begin(), data.pending.end(),
 					   [&](const Pending& p) { return p.instance == ref && p.layout.Any() && s.layout.Any() && p.layout != s.layout; });  // the spot holds another layout now
@@ -52,6 +102,9 @@ namespace ls::sites
 				}
 				const bool wasGone = (s.flags & kSite_Gone) != 0;
 				Attach(e, ref, id, wasGone);
+				if (s.marker.plugin == FormRef::kRunTime) {
+					s.marker = FormRef{};  // an id of the older instance
+				}
 				s.lastSeenHour = book.hour;
 				Enter(book, id);  // known by its instance now: PEND may name a weak one, and is done with it
 				log::Line("LS site %016llX is %s as %08X", static_cast<unsigned long long>(s.identity), wasGone ? "back" : "held by the game now", id);
@@ -73,12 +126,13 @@ namespace ls::sites
 		std::vector<std::size_t>   missing;
 		std::vector<std::uint32_t> ids(data.entries.size(), 0);
 		std::size_t                live = 0, found = 0, moved = 0, back = 0;
-		bool                       gone = false;
+		bool                       gone = false, ask = !data.pending.empty();
 		{
 			const std::lock_guard hold(book.lock);  // a save may add to PLUG
 			for (std::size_t i = 0; i < data.entries.size(); ++i) {
 				const Site& s = data.entries[i].site;
-				if ((s.flags & kSite_Gone) || !s.instance.Any()) {
+				// Not gone and without an instance: a fixed place, or one whose id was another site's.
+				if ((s.flags & kSite_Gone) || (!s.instance.Any() && !CanMove(s))) {
 					gone = gone || ((s.flags & kSite_Gone) && CanMove(s));
 					continue;
 				}
@@ -86,6 +140,7 @@ namespace ls::sites
 				ids[i] = InstanceId(book, s);
 				if (ids[i]) {
 					++found;
+					ask = ask || CanMove(s);
 				} else if (pass != Pass::Light || !(s.flags & kSite_Unverified)) {
 					missing.push_back(i);
 				}
@@ -93,7 +148,8 @@ namespace ls::sites
 		}
 		// What was called gone too early is found again by the walk of the next load.
 		gone = gone && pass != Pass::Light;
-		if ((!missing.empty() || gone) && !walked_) {
+		ask = ask && pass != Pass::Light;  // within a session an id stays, and Create.cpp sees one that is given away
+		if ((!missing.empty() || gone || ask) && !walked_) {
 			walked_ = Walk(*engine_, records_);
 			if (!walked_) {
 				return;  // no site manager now: the load's pass stays due, the light one comes again
@@ -108,6 +164,21 @@ namespace ls::sites
 		if (pass != Pass::Light) {
 			due_ = false;
 			rebuild_ = true;
+		}
+		places_.clear();
+		std::size_t others = 0, renamed = 0;
+		if (ask) {
+			for (std::size_t i = 0; i < data.entries.size(); ++i) {
+				Site& s = data.entries[i].site;
+				if (ids[i] && CanMove(s) && IsOther(book, ids[i], s.planet, s.longitude, s.latitude)) {
+					ids[i] = 0;
+					s.instance = FormRef{};
+					missing.push_back(i);
+					--found;
+					++others;
+				}
+			}
+			renamed = MovePending(book);
 		}
 		for (std::size_t i = 0; i < data.entries.size(); ++i) {
 			if (ids[i]) {
@@ -158,6 +229,9 @@ namespace ls::sites
 			probe.instance = p.instance;
 			return InstanceId(book, probe) == 0 || ByInstance(book, p.instance) != nullptr;
 		});
+		if (others || renamed) {
+			log::Line("LS the game has given sites other form ids: %zu ids of kept ones were another site's, %zu created ones found again at their place", others, renamed);
+		}
 		if (pass != Pass::Light) {
 			log::Line("LS sites=%zu live=%zu resolved=%zu attached=%zu back=%zu missing=%zu created=%zu (dropped %zu) left=%zu waiting=%zu", data.entries.size(), live, found, moved, back,
 				missing.size(), data.pending.size(), before - data.pending.size(), data.tombs.size(), data.undrained.size());

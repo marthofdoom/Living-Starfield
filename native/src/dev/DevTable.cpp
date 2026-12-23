@@ -31,6 +31,8 @@ namespace ls::dev
 		{ "TES pointer", Kind::CheckData, 883589, 0x5E716F8, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "null reference handle", Kind::CheckData, 944496, 0x61FAE90, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "far travel: metres flown", Kind::CheckData, 828591, 0x5918CD0, 0x0, { 0 }, 0, 0, 0x0 },
+		// Stores that a reference was scanned: (ref, scanned, reason, event). As Papyrus SetScanned (0x2081440) calls it.
+		{ "scan of a reference", Kind::CheckCode, 83008, 0x13070C0, 0x0, { 0x48, 0x89, 0x5C, 0x24, 0x18, 0x48, 0x89, 0x74 }, 8, 0, 0x0 },
 	};
 
 	// 0x20034FE: Debug.ExecuteConsole is mov rcx, [0x61E26B0]; mov rdx, rax; add rsp, 0x28; jmp 0x1EA1E10.
@@ -196,6 +198,9 @@ namespace ls::dev
 		0x52, 0x08, 0x90, 0x0F, 0xB6, 0xC3, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3, 0x32, 0xC0, 0x48,
 		0x83, 0xC4, 0x20, 0x5B, 0xC3 };
 
+	// 0x208145D, Papyrus SetScanned: no event, reason 0x0D, its own bool, the reference; jumps to 0x13070C0.
+	constexpr std::uint8_t kSetScannedCall[] = { 0x45, 0x33, 0xC9, 0x41, 0xB0, 0x0D, 0x40, 0x0F, 0xB6, 0xD7, 0x48, 0x8B, 0xCB, 0x48, 0x8B, 0x5C, 0x24, 0x30, 0x48, 0x83, 0xC4, 0x20, 0x5F, 0xE9, 0x47, 0x5C, 0x28, 0xFF };
+
 	const Range kDevRanges[kDevRangeCount] = {
 		{ "Debug.ExecuteConsole tail jump into the console line executor", 117306, 0x20034E0, 0x1E, sizeof(kExecuteConsoleTail), kExecuteConsoleTail },
 		{ "console line executor queues each statement", 113576, 0x1EA1E10, 0x4C0, sizeof(kConsoleEnqueue), kConsoleEnqueue },
@@ -235,5 +240,6 @@ namespace ls::dev
 		{ "cell: interior +0x48, cell coords [+0x58], worldspace +0x110: its overlay", 62342, 0xAD3440, 0x0, sizeof(kCellOverlay), kCellOverlay },
 		{ "the overlay at a cell: the worldspace itself, or the placed one, or null", 62344, 0xAD3520, 0x61, sizeof(kOverlayAt), kOverlayAt },
 		{ "Is3DLoaded: whether the ref has 3D", 118356, 0x2075F00, 0x1C, sizeof(kIs3DLoaded), kIs3DLoaded },
+		{ "SetScanned stores through (ref, scanned, 0x0D, false)", 118472, 0x2081440, 0x1D, sizeof(kSetScannedCall), kSetScannedCall },
 	};
 }

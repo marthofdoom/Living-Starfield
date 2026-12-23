@@ -560,6 +560,23 @@ static void TestAutosave()
 		r.Polls(3);
 		Check(r.g.calls.size() == 2, "travel: a save right after a load charges nothing");
 	}
+	// A body that is there in one frame only is no arrival, and the first frame of the old one is no second look at it.
+	for (const bool again : { false, true }) {
+		Run r;
+		r.Moved(kEarth);
+		const std::size_t before = r.g.calls.size();
+		for (int i = 0; i < (again ? 4 : 1); ++i) {
+			r.g.body = kJemison;
+			r.Autosave();
+			r.g.body = kEarth;
+			r.Autosave();
+		}
+		for (int i = 0; i < 5; ++i) {
+			r.Autosave();
+		}
+		r.Polls(5);
+		Check(r.g.calls.size() == before, again ? "travel: a wrong body in every other frame with a save asked for charges nothing" : "travel: a wrong body for one frame with a save asked for charges nothing");
+	}
 }
 
 // The option off: the clock is exactly the unmodded game's, and no trip made meanwhile is charged later.

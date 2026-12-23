@@ -588,6 +588,30 @@ static void TestTouches()
 		"ledger: a site made without us is weak, with the engine's planet and position; its creation, seen later, names it");
 }
 
+static void TestFarMarkers()
+{
+	// A far marker whose worldspace the engine does not know as placed yet: the site's own record tells (LOG W6).
+	Run        f;
+	f.w.Add(0xFF000006, 7, 1.1, 1.2, 0xFF800006);
+	f.w.Add(0xFF000007, 9, 1.3, 1.4, 0xFF800007);  // on another planet
+	f.w.Add(0xFF000008, 7, 1.5, 1.6, 0xFF800008);
+	f.Create(0xFF000006);
+	f.w.Marker(0xFF800006, f.w.Cell(0, 0x400));
+	f.w.Marker(0xFF800007, f.w.Cell(0, 0x400));
+	Galaxy::Point(f.w.Marker(0xFF800008, nullptr), game::kRef_Cell, nullptr);  // in no cell at all
+	f.w.Marker(0x00005004, f.w.Cell(0, 0x400));
+	for (const std::uint32_t id : { 0xFF800006u, 0xFF800007u, 0xFF800008u, 0x5004u }) f.Mark(id, kTouch_Examined);
+	f.Frame();
+	const Entry* const far = f.Of(0xFF000006);
+	Check(f.state.sites.entries.size() == 2 && far && far->site.flags == (kSite_Examined | kSite_Travel | kSite_Protected) && far->site.layout.local == kLayout + 1 &&
+	          far->site.marker.local == 0xFF800006 && f.Of(0xFF000008) && !f.Goes(0xFF000006) && !f.Goes(0xFF000008) && f.Goes(0xFF000007) && f.w.walks == 1 && !f.w.badLock &&
+	          Logged("site=FF000006 type=40 category=3 by=record"),
+		"ledger: a far marker that does not tell its site is found through the sites of this planet, with one walk: an examined site is kept");
+	f.Mark(0xFF800006);
+	f.Frame();
+	Check(f.state.sites.entries.size() == 2 && f.Of(0xFF000006)->site.flags == (kSite_Examined | kSite_Discovered | kSite_Travel | kSite_Protected), "ledger: discovered from far away, it is the same site, not a fixed place");
+}
+
 static void TestRemovalAndRevival()
 {
 	Run r;
@@ -717,6 +741,56 @@ static void TestReconcile()
 		r.Load();
 		r.Frame();
 		Check(!r.Of(0xFF0E0001) && Count(r, kSite_Gone) == 52 && r.state.sites.pending.size() == 1, "reconcile: another layout on the spot of a gone site does not bring it back");
+	}
+	{
+		// Loaded in a new run of the game: every site has another form id, and the old ones are other sites' now (LOG W6).
+		Run r;
+		r.Fill(20);
+		for (std::uint32_t i = 20; i < 30; ++i) {
+			r.w.Add(0xFF000100 + i, 7 + i % 2, 0.001 * i, -0.0005 * i, 0xFF800000 + i);  // created, not touched
+			r.Create(0xFF000100 + i, kLayout + 1 + i);
+		}
+		r.w.Add(0xFF000200, 7, 9, 9, 0xFF800200);  // nobody's
+		r.Frame();
+		const std::map<std::uint32_t, Built> old = r.w.sites;
+		const std::uint32_t                  walksBefore = r.w.walks;
+		const auto renumber = [&](auto&& to) {
+			r.w.sites.clear();
+			for (auto f = r.w.forms.begin(); f != r.w.forms.end();) f = (f->first >> 24) == 0xFF ? r.w.forms.erase(f) : std::next(f);
+			for (const auto& [id, s] : old) r.w.Add(to(id), s.body, s.longitude, s.latitude, to(id) + 0x800000);
+		};
+		const auto shifted = [](std::uint32_t id) { return id == 0xFF000200 ? 0xFF000100u : id + 1; };  // each has the old id of the next one
+		renumber(shifted);
+		r.Load();
+		r.Frame();
+		bool ok = r.Precise() && Count(r, kSite_Gone) == 0 && Count(r, kSite_Protected) == 20 && g_ledger.Protected() == 20 && r.state.sites.pending.size() == 10 && r.w.walks == walksBefore + 1 &&
+		          Logged("LS the game has given sites other form ids: 20 ids of kept ones were another site's, 10 created ones found again") && Logged("resolved=0 attached=20 back=0 missing=0 created=10 (dropped 0)");
+		for (std::uint32_t i = 0; i < 20; ++i) {
+			const Entry* const e = r.Of(shifted(0xFF000100 + i));
+			ok &= e && e->site.longitude == 0.001 * i && !e->site.marker.Any() && !(e->site.flags & kSite_Weak) && !r.Goes(shifted(0xFF000100 + i));
+		}
+		ok &= r.Goes(0xFF000100) && r.Goes(shifted(0xFF000100 + 25));
+		for (const Pending& p : r.state.sites.pending) {
+			const std::uint32_t i = p.instance.local - 0xFF000101;
+			ok &= i >= 20 && i < 30 && p.longitude == 0.001 * i && p.layout.local == kLayout + 1 + i;
+		}
+		r.Mark(0xFF000100 + 25 + 1 + 0x800000, kTouch_Examined);
+		r.Frame();
+		const Entry* const late = r.Of(0xFF000100 + 25 + 1);
+		Check(ok && late && !(late->site.flags & kSite_Weak) && late->site.layout.local == kLayout + 26,
+			"reconcile: a new run of the game, each old id is another site's: every kept site is found by its place, none keeps a stranger, and a created one still knows its layout");
+		// The same ids in a load of the same run: nothing moves.
+		g_log.clear();
+		r.Load();
+		r.Frame();
+		Check(Logged("resolved=21 attached=0") && Logged("created=9 (dropped 0)") && !Logged("other form ids") && r.Precise(), "reconcile: a load in the same run finds every site by its id");
+		// Once more, and one of them is not in the world: the id the file has for it is another kept site's.
+		renumber([](std::uint32_t id) { return id == 0xFF000105 ? 0xFF000900u : id; });
+		r.w.Remove(0xFF000900);
+		r.Load();
+		r.Frame();
+		Check(r.Precise() && Count(r, kSite_Gone) == 1 && r.Of(0xFF000106)->site.longitude == 0.001 * 6 && r.Goes(0xFF000200) && Count(r, kSite_Protected) == 20,
+			"reconcile: a kept site that is not in the world is gone, and its old id is not taken for it");
 	}
 	{
 		// The same loss in the middle of a session: the minute's pass finds it.
@@ -1070,6 +1144,7 @@ void TestSites()
 	TestProtectedSetStopped();
 	TestIdentity();
 	TestTouches();
+	TestFarMarkers();
 	TestRemovalAndRevival();
 	TestReconcile();
 	TestBackfill();
