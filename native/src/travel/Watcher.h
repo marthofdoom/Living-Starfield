@@ -10,7 +10,7 @@
 // HostTest runs it on stand-ins. TravelSeats.cpp puts it into the DLL.
 namespace ls::travel
 {
-	// What the two seats leave for the frame job. Written on whatever thread the engine calls them on.
+	// What the six seats leave for the frame job. Written on whatever thread the engine calls them on.
 	class Seen
 	{
 	public:
@@ -116,7 +116,9 @@ namespace ls::travel
 		bool          have_ = false;  // there is a last known body
 		std::uint32_t body_ = 0;
 		World         world_;         // of the last poll
-		std::uint32_t candidate_ = 0;  // another body (or the first one), seen at the poll before; 0 = none
+		const void*   galaxy_ = nullptr;    // compared only, as Spine does: another one, or another calendar, is a reset this job did
+		const void*   calendar_ = nullptr;  // not see (an inline one, as New Game Plus does; there the new campaign already protects the start)
+		std::uint32_t candidate_ = 0;  // another body (or the first one), seen at the poll or frame before; 0 = none
 
 		// Since the last body change, and until kIdlePolls have gone by at the old body.
 		bool          started_ = false;  // the player has started a trip that the engine does not charge

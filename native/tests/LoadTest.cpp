@@ -2062,7 +2062,8 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			const std::uint32_t want = Expected(seat.group, dev);
 			for (std::uint32_t b = 0; b < 5; ++b) {
 				const bool ok = run({ seat.at + b, 0, 0 }) == want && PatchesLine(want) && loud(seat.group, refused.c_str()) && Logged("], expected [E8 ") && !Logged("LS REFUSED") &&
-				                Logged("LS !!!! no travel time in this session: the seat group S-") == (seat.group == 0 || seat.group == 4);
+				                Logged("LS !!!! no travel time in this session: the seat group S-") == (seat.group == 0) &&
+				                Logged("LS !!!! travel time only between systems in this session: the seat group S-travel") == (seat.group == 4);
 				atLoad += ok;
 				if (!ok) {
 					std::printf("     %s byte %u changed before load: not as expected\n", seat.name, b);
@@ -2074,7 +2075,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 				std::printf("     %s changed before data load: not as expected\n", seat.name);
 			}
 		}
-		Check(atLoad == 95, "seats: any changed byte of any of the 19 seats before load: that group alone is refused (P7 falls with S-sites), one loud line with both byte strings; without S-save or S-travel one more, no travel time");
+		Check(atLoad == 95, "seats: any changed byte of any of the 19 seats before load: that group alone is refused (P7 falls with S-sites), one loud line with both byte strings; without S-save one more, no travel time, without S-travel one, only between systems");
 		Check(atDataLoad == 19, "seats: a byte of any seat changed between load and data load: the same");
 		for (int g = 0; g < 5; ++g) {
 			const std::uint32_t want = Expected(g, dev);

@@ -88,7 +88,8 @@ def steps(opt):
     assert lo % st == 0 and (hi - lo) % st == 0 and (opt['default'] - lo) % st == 0, opt['edid']
     return list(range(lo, hi + 1, st))
 
-TRAVEL = ('Fast travel between worlds and systems takes game time.\r\n\r\n'
+TRAVEL = ('Travel to another planet, moon or star system takes game time, also when a quest moves you there. '
+          'A flight inside a system already takes time in the unmodded game and is not charged twice.\r\n\r\n'
           'Needs the Living Starfield SFSE plugin (LivingStarfield.dll); without it this setting does nothing.')
 
 def option_record(opt):

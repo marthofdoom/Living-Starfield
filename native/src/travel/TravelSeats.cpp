@@ -90,8 +90,9 @@ namespace ls::travel
 		e.metresPerSecond = reinterpret_cast<const void*>(at(kData_FlightTimeScale));
 		e.spaceScale = reinterpret_cast<const void*>(at(kData_SpaceTimeScale));
 		g_watcher.Start(&e, &g_seen, seats);
-		if (!seats && kCharged == Charged::StarMapOnly) {
-			log::Line("LS !!!! no travel time in this session: the seat group S-travel is not installed");
+		if (!seats) {
+			log::Line(kCharged == Charged::StarMapOnly ? "LS !!!! no travel time in this session: the seat group S-travel is not installed" :
+			                                             "LS !!!! travel time only between systems in this session: the seat group S-travel is not installed");
 		}
 	}
 
