@@ -1,9 +1,9 @@
 // The page: three.js view of one lsgen layout, walking, doors, cards, lifts, maps and the generate controls.
-import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=4b37fac';
-import { createGame } from './game.js?v=4b37fac';
-import { createSound } from './sound.js?v=4b37fac';
-import { proceduralMaps } from './textures.js?v=4b37fac';
-import { COMMIT } from './version.js?v=4b37fac';
+import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=9e5bcb7';
+import { createGame } from './game.js?v=9e5bcb7';
+import { createSound } from './sound.js?v=9e5bcb7';
+import { proceduralMaps } from './textures.js?v=9e5bcb7';
+import { COMMIT } from './version.js?v=9e5bcb7';
 
 // =========================================================================
 // RENDERER
@@ -328,7 +328,7 @@ function showHint(html, ms) {
 function hideHint() { $('hint').classList.add('hidden'); $('hint').classList.remove('flex'); }
 
 // ----- Generation: the wasm core in a worker; the URL carries size, holder and seed -----
-const worker = new Worker('worker.js?v=4b37fac', { type: 'module' });
+const worker = new Worker('worker.js?v=9e5bcb7', { type: 'module' });
 const pending = new Map();
 let nextId = 0;
 worker.onmessage = ({ data }) => {

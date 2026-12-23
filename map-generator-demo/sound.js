@@ -68,6 +68,7 @@ export function createSound() {
     rifle: () => { hiss(6500, 900, 0, 0.09, 0.24); tone('sawtooth', 180, 55, 0, 0.07, 0.1); },
     scatter: () => { hiss(3200, 120, 0, 0.45, 0.55); tone('square', 120, 30, 0, 0.25, 0.18); hiss(4000, 2000, 0.45, 0.05, 0.1, 'highpass'); hiss(3000, 1500, 0.6, 0.06, 0.1, 'highpass'); },
     enemyShot: (v) => { hiss(2400, 300, 0, 0.18, 0.3 * v); tone('sawtooth', 700, 120, 0, 0.14, 0.08 * v); },
+    reload: () => { tone('square', 420, 300, 0, 0.02, 0.05); hiss(3000, 1500, 0.12, 0.03, 0.06, 'bandpass'); tone('square', 900, 1200, 0.32, 0.02, 0.05); },
     empty: () => { tone('square', 1500, 700, 0, 0.03, 0.07); hiss(5000, 3000, 0, 0.02, 0.07, 'highpass'); },
     alert: (v) => { const k = 0.85 + Math.random() * 0.4; tone('sawtooth', 190 * k, 300 * k, 0, 0.14, 0.3 * v, [700, 1300], 0.02); tone('sawtooth', 310 * k, 190 * k, 0.15, 0.2, 0.3 * v, [1200, 800], 0.02); },
     pain: (v) => tone('sawtooth', 320 + Math.random() * 80, 150, 0, 0.16, 0.35 * v, [1100, 600], 0.01),

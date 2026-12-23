@@ -1,11 +1,11 @@
 // The light shooter layer of the public preview: guards, turrets, weapons, pickups, the HUD and what the map has seen.
 // Everything is made here in code (boxes and oscillators); the generated layout is the level.
-import { CELL, UNIT, PART_GAP, WALL_T, DOOR_W, DOOR_H, stepPlayer, hits, groundUnder } from './world.js?v=4b37fac';
+import { CELL, UNIT, PART_GAP, WALL_T, DOOR_W, DOOR_H, stepPlayer, hits, groundUnder } from './world.js?v=9e5bcb7';
 
 const WEAPONS = [
-  { name: 'Sidearm', ammo: 'light', dmg: 16, cd: 0.32, pellets: 1, spread: 0.012, kick: 0.022, auto: false, size: [0.07, 0.1, 0.28] },
-  { name: 'Rifle', ammo: 'rifle', dmg: 12, cd: 0.11, pellets: 1, spread: 0.028, kick: 0.014, auto: true, size: [0.09, 0.12, 0.62] },
-  { name: 'Scatter gun', ammo: 'shell', dmg: 10, cd: 0.85, pellets: 8, spread: 0.075, kick: 0.07, auto: false, size: [0.13, 0.13, 0.5] },
+  { name: 'Sidearm', ammo: 'light', dmg: 16, cd: 0.32, pellets: 1, spread: 0.012, kick: 0.022, auto: false, mag: 12, reload: 1.2, size: [0.07, 0.1, 0.28] },
+  { name: 'Rifle', ammo: 'rifle', dmg: 12, cd: 0.11, pellets: 1, spread: 0.028, kick: 0.014, auto: true, mag: 30, reload: 1.9, size: [0.09, 0.12, 0.62] },
+  { name: 'Scatter gun', ammo: 'shell', dmg: 10, cd: 0.85, pellets: 8, spread: 0.075, kick: 0.07, auto: false, mag: 6, reload: 2.3, size: [0.13, 0.13, 0.5] },
 ];
 const START_AMMO = { light: 60, rifle: 60, shell: 8 };
 const MAX_AMMO = { light: 150, rifle: 240, shell: 48 };
@@ -23,7 +23,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   let world = null, grid = null, group = null, rand = Math.random, holder = HOLDERS.ecliptic;
   let enemies = [], items = [], tracers = [], roomDoors = new Map(), cellRoom = new Map(), columns = new Map();
   let visited = new Set(), seen = new Set(), lookAt = 0;
-  const state = { health: 100, armour: 0, ammo: {}, weapon: 0, cool: 0, time: 0, started: false, dead: false,
+  const state = { health: 100, armour: 0, ammo: {}, mag: [0, 0, 0], reloading: 0, weapon: 0, cool: 0, time: 0, started: false, dead: false,
     peaceful: false, secrets: 0, secretRooms: 0, trigger: false, recoil: 0, step: 0, flash: 0, moving: false, last: null };
 
   const near = (d) => 1 / (1 + d / 9);
@@ -434,8 +434,13 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
     const w = WEAPONS[state.weapon];
     if (!world || state.peaceful || state.dead || state.done || state.cool > 0) return;
     state.started = true;
-    if (!state.ammo[w.ammo]) { state.cool = 0.3; sound.play('empty'); toast(`${w.name}: out of ammo`); return; }
-    state.ammo[w.ammo]--;
+    if (state.reloading > 0) return;
+    if (!state.mag[state.weapon]) {
+      state.cool = 0.3; sound.play('empty');
+      if (state.ammo[w.ammo]) reload(); else toast(`${w.name}: out of ammo`);
+      return;
+    }
+    state.mag[state.weapon]--;
     state.cool = w.cd;
     camera.updateMatrixWorld();
     const look = camera.getWorldDirection(new THREE.Vector3());
@@ -467,7 +472,20 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       if (e.mode === 'idle' && Math.abs(e.y - player.y) < 6 && (d < 11 || (d < 26 && sees(eyeOf(e), camera.position)))) alert(e);
     });
   }
+  function reload() {
+    const w = WEAPONS[state.weapon];
+    if (state.reloading > 0 || state.dead || state.done || state.peaceful) return;
+    if (state.mag[state.weapon] >= w.mag || !state.ammo[w.ammo]) return;
+    state.reloading = w.reload; state.reloadFor = state.weapon; state.trigger = false;
+    sound.play('reload');
+  }
+  function finishReload() {
+    const i = state.reloadFor, w = WEAPONS[i];
+    const n = Math.min(w.mag - state.mag[i], state.ammo[w.ammo]);
+    state.mag[i] += n; state.ammo[w.ammo] -= n;
+  }
   function select(i) {
+    state.reloading = 0;
     state.weapon = (i + WEAPONS.length) % WEAPONS.length;
     guns.forEach((g, k) => { g.visible = k === state.weapon; });
   }
@@ -513,7 +531,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
     $('hud-health').textContent = state.health;
     $('hud-health').style.color = state.health > 35 ? '#7ee6a0' : '#ff6a5a';
     $('hud-armour').textContent = state.armour;
-    $('hud-ammo').textContent = state.ammo[w.ammo];
+    $('hud-ammo').textContent = state.reloading > 0 ? 'RELOADING' : `${state.mag[state.weapon]} / ${state.ammo[w.ammo]}`;
     $('hud-weapon').textContent = `${state.weapon + 1} ${w.name}`;
     $('hud-enemies').textContent = enemies.filter((e) => e.mode !== 'dead').length;
     $('hud-time').textContent = clock();
@@ -522,7 +540,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   }
 
   // ----- Input -----
-  canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && controls.isLocked) { state.trigger = true; fire(); } });
+  document.addEventListener('mousedown', (e) => { if (e.button === 0 && controls.isLocked) { state.trigger = true; fire(); } });
   window.addEventListener('mouseup', () => { state.trigger = false; });
   window.addEventListener('wheel', (e) => { if (controls.isLocked && !state.peaceful) select(state.weapon + Math.sign(e.deltaY)); });
   window.addEventListener('keydown', (e) => {
@@ -530,6 +548,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
     const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
     if (n >= 0) select(n);
     if (e.code === 'KeyF' && !e.repeat) { state.trigger = true; fire(); }
+    if (e.code === 'KeyR' && !e.repeat && controls.isLocked) reload();
   });
   window.addEventListener('keyup', (e) => { if (e.code === 'KeyF') state.trigger = false; });
   window.addEventListener('blur', () => { state.trigger = false; });
@@ -558,7 +577,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       columns = new Set(w.cells.map((c) => c.part + ':' + c.x + ':' + c.y + ':' + Math.floor(c.z / 2)));
       roomDoors = new Map();
       w.doors.forEach((d) => [d.a, d.b].forEach((r) => { if (!roomDoors.has(r)) roomDoors.set(r, []); roomDoors.get(r).push(d); }));
-      Object.assign(state, { done: false, credits: 0, health: 100, armour: 0, ammo: { ...START_AMMO }, cool: 0, time: 0, started: false, dead: false,
+      Object.assign(state, { done: false, credits: 0, health: 100, armour: 0, ammo: { ...START_AMMO }, mag: WEAPONS.map((w) => w.mag), reloading: 0, cool: 0, time: 0, started: false, dead: false,
         peaceful, secrets: 0, secretRooms: w.data.modules.filter((m) => m.role === 'secret').length, trigger: false, last: null });
       select(0);
       view.visible = !peaceful;
@@ -580,6 +599,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       if (state.step > 1.9) { state.step = 0; sound.play('step'); }
       if (state.started && !state.dead && !state.done) state.time += dt;
       state.cool -= dt;
+      if (state.reloading > 0) { state.reloading -= dt; if (state.reloading <= 0) { state.reloading = 0; finishReload(); } }
       if (state.trigger && WEAPONS[state.weapon].auto) fire();
       state.flash -= dt;
       flash.visible = state.flash > 0;
