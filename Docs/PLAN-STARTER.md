@@ -328,7 +328,7 @@ Size with a full ledger and every body of the installed game (DATA: 1,726 body r
 | **Per lane (two systems):** closed until, hits in the last ten days, convoys | new section |
 | **Forces under way** (reinforcement, shift, retreat, returning prisoners, hired Ecliptic): from, to, faction, strength, morale, hour of arrival | new section. `BDFC.arriving` is their sum per world |
 | **Per faction:** war chest, losses with their half-life, strength sent out in the last ten days, mobilised until and when last, systems lost in 30 days, days in the beaten condition, last staff day, contract | new section |
-| **Per world:** donated credits still at work and their hour, damaged share and repair hour | new section |
+| **Per world:** exact settlers, spacers and mining (`BODY` holds the rounded u8), donated credits still at work and their hour, damaged share and repair hour | new section |
 | Player's pledge, war fund, what the player has scouted | new section |
 | War site slots | `WSIT`, as reserved |
 
@@ -338,6 +338,7 @@ What item 8 must know of the frozen records:
 - `BODY` records made before the war runs (by a visit) hold the start holder and level of 7.3. `sim_version` 0 in `WRLD` and header flag 4 say that no war has run in this campaign: the first run sets holder and level for **every** world, also for those with a record.
 - `EVNT` keeps 1,024 events, has no event ids, and one 64-bit value. The two cause events of `WAR-DESIGN.md` 4 do not fit, and hourly fights would push out the site events. The story events of the war need a section of their own; `EVNT` keeps the rare ones.
 - Forms in these sections are plugin index and local id, factions the ids of `factions.toml`, sites their identity: never a run-time form id of a site (6.4).
+- **A section keyed by site identity must follow `kEvent_SiteIdentity`** (`GENR`, `WSIT`, `STRY` and what the war keeps of a site): when a weak site gets its real identity, `SITE` and `SITS` change it and `EVNT` names the old (`site`) and the new one (`value`); a record under the old identity is moved then, or nobody finds it again. That holds behind a load too: an older DLL carries the section unread and may have renamed sites meanwhile, so its reader first applies the events since the hour the section was computed for. `EVNT` keeps 1,024 events: a record whose site is in neither `SITE` nor `TOMB` is an orphan, not an error.
 
 ### 3.5 Every case
 
@@ -1128,6 +1129,8 @@ Advancing the clock by 8 days: the rig calls the calendar's own function from th
 | KM | the message was sent; whether the HUD draws it is **open** (the screenshots caught a loading screen) |
 | K6, K9, K11, K12 | not run: no save near the Unity; optional; with W7; needs the star map |
 
+What is open of K1b, K3, K12 and R5 is on the list of 12.3.
+
 ### 12.3 Before the real playthrough (release build)
 
 1. K2 to K4 and K7 repeated on the release DLL, both list profiles (Baseline, Overlap).
@@ -1137,6 +1140,10 @@ Advancing the clock by 8 days: the rig calls the calendar's own function from th
 5. Remove the DLL, load, discover a site, save, put the DLL back, load that save: the DLL-absent case of 3.5; the site discovered without us is in the ledger after the backfill; hours caught up.
 6. Kill the game during a save: next start loads the previous save cleanly; the temp file is removed.
 7. Wrong game version or renamed address library: game starts, nothing patched, one `LS REFUSED` line in the log. No player message is possible: the message route needs verified engine addresses (10.3).
+8. **K12, at least one plotted grav jump** (16.6, rows C3 and C1). No game log so far shows a hit of any travel-time seat: every `DT travel` line says `marks=0 routes=0`. Travel time is on by default and moves the save's clock, so this comes before the playthrough. Expect TT2 hit once with every leg in the copy (`LS travel route`), one body change, one `LS travel from=` line, the clock ahead by the sum of the legs, and the arrival's autosave holding those hours.
+9. **K1b, a save from the system menu:** the file is written, in step, and the log gives the thread id at `SV1`. Only a scripted save was made so far.
+10. **K3, a scan with the hand scanner** on a far marker: one `LS marker … touch=2` line with its site, the site is in the ledger, and still there after a load. So far the scan was stored by the engine's function and the event made by the rig.
+11. **R5, leaving a planet with more than 3 landings on it** (5.1): one of the older landing places is a touched site. It is still there on return. Only the dev build counts what P5 and P6 were asked, so once with that one too: R5 was not seen to ask so far.
 
 ---
 
