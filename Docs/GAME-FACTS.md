@@ -91,3 +91,10 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - `mtp` (0xC7BAC0) only moves a ship; a fresh start has none.
 - So a never-landed planet cannot be reached by console alone: a test needs the game's own landing function called from a DLL, or a save in orbit.
 - Enlil (EnlilStar 0x5E5CD) is 21.2 ly from Narion and 24.5 ly from Alpha Centauri (STDT BNAM positions). Enlil IV: PNDT 0005DEDA, LCTN 0001B707, system keyword LocTypeNoHumanPresence.
+
+## Sites per block are capped by branch quotas (READ, then PROVEN in game 2026-12-22)
+- Each planet-content branch (`PCBN`) carries a quota in `NAM9` (component +0x54), checked at 0x768260 and 0x7685D0 ("Placed too many times in this planet world"). Sites per block equal the sum of the quotas of the branches that apply: 34 on Mars, 26-29 on Enlil IV.
+- Above 10 requests per block, more requests only move sites closer to the ship; they do not add sites.
+- `PCM_BlockCreationMinDensity_Standard` / `_POI` are distances in metres within one branch or layout; our writes arrive and are read live. A hard-coded 300 m minimum between requests makes values of 300 or less do nothing.
+- Proof: a test plugin raising `NAM9` on 0x061914 (1 to 3) and 0x23408A (`PCM_BlockCreation_OEWorlds_HumanHabitation`, 4 to 8) took Mars at N=10 from 34.0 to exactly 40.0 sites per block (as predicted), and the first landing from 40.7 to 48.3; distinct layouts 43 to 61. Details: research notes, not in the repo.
+- `LocTypeNoHumanPresence` on a system removes the human-habitation branches through `PCM_HumanPresenceCondition` (0x1C3FB6): 118 of 402 layouts on Enlil.
