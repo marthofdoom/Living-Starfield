@@ -122,7 +122,7 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
 | **Ecliptic contracts** (T23) | UC or Freestar, short of reserves or weary, may hire Ecliptic at one losing front: 3 strength for 20 days at 15% of daily income. Ends early if budget cover falls below 0.5. Ecliptic breaks 1.5 times as easily, but 75% get away |
 
 ### 5.5 Home systems
-They hold by overwhelming force, not by a rule. One falls only when its supply worlds are gone, its stock (ten days) is used up and it is then beaten. This is not simulated yet: the pace runs keep home systems fixed.
+Same rule in Lite and the full mod (marth, 23 December 2026). **A home system supplies itself:** its stock never runs down from lost lanes or supply worlds, so it holds by overwhelming force and almost certainly never falls; it can be besieged and lose its outer worlds. A whole faction relocating after its home falls (the diaspora, `DESIGN.md` Phase 5c) is full-mod content and is not built for Lite. The pace runs keep home systems fixed, which matches this rule.
 
 ### 5.6 Pace check
 All rules together, 48 galaxies x 120 days; the player test on 24 galaxies.
