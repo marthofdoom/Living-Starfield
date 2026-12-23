@@ -8,6 +8,8 @@ import zlib
 LOCALIZED, SMALL, MEDIUM = 0x80, 0x100, 0x400
 # record flags
 DELETED, DISABLED, COMPRESSED = 0x20, 0x800, 0x40000
+# an override that carries only the subrecords it changes
+PARTIAL = 0x4000
 # group types whose label is the form the records inside belong to: world, cell (and its persistent and temporary
 # children), topic, quest
 CHILD_GROUPS = (1, 6, 7, 8, 9, 10)

@@ -14,7 +14,7 @@ import zlib
 import numpy as np
 
 from . import schema
-from .esm import COMPRESSED, DELETED, MEDIUM, SMALL, Plugin, find_file, subrecords, zstr
+from .esm import COMPRESSED, DELETED, MEDIUM, PARTIAL, SMALL, Plugin, find_file, subrecords, zstr
 from .strings import Strings
 
 # Official plugins in load order; a later override replaces an earlier record. The BlueprintShips-*.esm files
@@ -132,6 +132,17 @@ class Index:
             return i
 
 
+def _merge(out, new):
+    """Lay a partial override's fields over `out`: a field it has replaces the old one, the others stay."""
+    for key, value in new.items():
+        if key in ('_other', '_repeated'):
+            out.setdefault(key, {}).update(value)
+        elif key != 'edid' or value:
+            out[key] = value
+            if key not in new.get('_repeated', {}):
+                out.get('_repeated', {}).pop(key, None)
+
+
 class Ref:
     """Where the winning copy of a form is."""
 
@@ -150,6 +161,8 @@ class Ref:
         name = self.index.edids.get(self.row)
         if name is None:
             name = next((zstr(d) for s, d in self.subrecords() if s == 'EDID'), '')
+        if not name and self.flags & PARTIAL:
+            name = next((r.edid for r in reversed(list(self.gd.copies(self.gid))) if r.pi < self.pi), '')
         return name
 
     @property
@@ -157,6 +170,7 @@ class Ref:
         return bool(self.flags & DELETED)
 
     def subrecords(self):
+        """This copy's own subrecords: for a partial override only those it changes (GameData.decode merges)."""
         return subrecords(self.plugin.body(self.off))
 
 
@@ -226,6 +240,16 @@ class GameData:
             row = self.index(pi).find(fid)
             if row is not None:
                 return Ref(self, pi, row)
+
+    def copies(self, gid):
+        """The Ref of every plugin's copy of a 'plugin:local' key, in load order."""
+        file, local = gid.rsplit(':', 1)
+        for pi, p in enumerate(self.plugins):
+            fid = p.fid(file, int(local, 16))
+            if fid is not None:
+                row = self.index(pi).find(fid)
+                if row is not None:
+                    yield Ref(self, pi, row)
 
     def find(self, name):
         """The winning Ref of an editor id, 'plugin:local' or load order form id, or None."""
@@ -298,7 +322,25 @@ class GameData:
     # decoded records
 
     def decode(self, ref):
-        """A record as a dict: see schema.py. Localized strings are resolved, form ids are 'plugin:local'."""
+        """A record as a dict: see schema.py. Localized strings are resolved, form ids are 'plugin:local'.
+
+        A partial override is laid over the last full copy before it and marked `partial_merged`; `partial` marks
+        one with no full copy in the load order."""
+        if not ref.flags & PARTIAL:
+            return self._decode(ref)
+        chain = [r for r in self.copies(ref.gid) if r.pi < ref.pi]
+        full = [i for i, r in enumerate(chain) if not r.flags & PARTIAL]
+        if not full:
+            return {**self._decode(ref), 'partial': True}
+        out = self._decode(chain[full[-1]])
+        out.pop('deleted', None)
+        for r in chain[full[-1] + 1:] + [ref]:
+            _merge(out, self._decode(r))
+        out['partial_merged'] = True
+        return out
+
+    def _decode(self, ref):
+        """One copy of a record, by itself."""
         out = {'formid': ref.gid, 'type': ref.type, 'plugin': ref.plugin.name, 'edid': ref.edid}
         if ref.parent:
             out['parent'] = ref.parent
