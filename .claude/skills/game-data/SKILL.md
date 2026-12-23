@@ -76,7 +76,7 @@ Dialogue. A `DIAL` topic has a quest and a four-letter subtype; its `INFO` recor
 In Python, `gd.responses(info)` also
 follows an `INFO` that borrows another's text (`shared_info`). Conditions say who speaks a line; their functions
 are numbers (`function`), so compare with a line whose speaker you know. `param1` / `param2` are as the file writes
-them; `param1_form` / `param2_form` appear when the value names a form (a chance match if the parameter is a number).
+them; `param1_maybe_form` / `param2_maybe_form` appear when the value names a form (a chance match if the parameter is a number).
 An actor with a level multiplier has `config.level_mult` (times the player's level) instead of `config.level`.
 
 A string by id: `strings 0x1234 --plugin ShatteredSpace.esm` (ids belong to one plugin).

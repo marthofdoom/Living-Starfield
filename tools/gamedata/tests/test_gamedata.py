@@ -224,12 +224,12 @@ class Synthetic(unittest.TestCase):
         out = schema.decode('INFO', [('CTDA', ctda)], context())['conditions'][0]
         self.assertTrue(out['or'])
         self.assertTrue(out.get('swap_subject_target'))
-        self.assertEqual((out['param1'], out.get('param1_form')), (0x800, 'a.esm:000800'))
-        self.assertNotIn('param2_form', out)
+        self.assertEqual((out['param1'], out.get('param1_maybe_form')), (0x800, 'a.esm:000800'))
+        self.assertNotIn('param2_maybe_form', out)
         aliased = struct.pack('<B3xfH2xIIIIi', 0x02, 1.0, 72, 5, 0, 0, 0, -1)
         out = schema.decode('INFO', [('CTDA', aliased)], context())['conditions'][0]
         self.assertTrue(out.get('use_aliases'))
-        self.assertNotIn('param1_form', out)
+        self.assertNotIn('param1_maybe_form', out)
 
     def test_localized_plugin_without_a_table_warns(self):
         with tempfile.TemporaryDirectory() as d:
