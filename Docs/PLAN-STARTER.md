@@ -270,7 +270,7 @@ File header, 72 bytes:
 | 68 | u32 | CRC32 of bytes 0 to 67 |
 
 Section: header 20 bytes (`tag` char[4], `version` u16, `flags` u16, `record_size` u16, 0 u16, `count` u32, `length` u32), payload, CRC32 of header and payload.
-- A record array is read with `min(record_size, size this reader knows)` per record and the rest of each record skipped. So fields can be appended to a record without a new section version.
+- A record array is read with `min(record_size, size this reader knows)` per record and the rest of each record skipped. This tolerance is for reading files written by NEWER code only. After the freeze (3.4) no field may be appended to a frozen section's records, not even into spare bytes: the frozen V1 reader would drop it at the next save. New data goes into a new section.
 - Section flag 1 = "carry": a reader that does not know the tag or the version keeps the bytes and writes them back unchanged at the next save. Flag 2 = "derived": may be dropped. Flag 4 is reserved for a compressed payload.
 - **What a carried section may refer to** (review finding 7): forms through `PLUG`, factions by id, sites by `identity`, bodies and systems by their form. Nothing else: no index into any other section. A carried section therefore stays valid whatever the writer does to the sections it knows.
 - **`PLUG` only grows along the file chain.** The writer starts from the `PLUG` table of the file the state was loaded from and appends names; it never removes or reorders one. Index n means the same plugin in every later file of the campaign. A new campaign starts an empty table.
@@ -569,7 +569,7 @@ The record is a **seed with tracking**: planet, layout and position are enough t
 - Fixed places (cities, hand-placed sites) get entries too (kind 2): the war and the map track them; they need no protection and do not count against the limit of 6.5. Their identity does not depend on the save (review finding 3).
 - A weak entry is upgraded when its planet, layout and position become known; the identity then changes once, and `EVNT` logs old and new.
 
-### 6.2 `SITS`: state of a site (32 bytes; the generator's larger record of `PLAN-PROCGEN.md` 5.5 becomes version 2 of this section)
+### 6.2 `SITS`: state of a site (32 bytes; frozen with V1. The generator's larger record of `PLAN-PROCGEN.md` 5.5 goes into its own new section `GENR`, not a version 2 of `SITS`)
 
 | Field | Type | Meaning |
 |---|---|---|
