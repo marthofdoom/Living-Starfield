@@ -176,7 +176,7 @@ class GameData:
                 raise FileNotFoundError(f'plugin {n} not in the Data folder')
             self.plugins.append(Plugin(path, [self.data]))
         self.strings = Strings(self.data, language)
-        self._index = {}
+        self._index, self._exists = {}, {}
 
     def index(self, i):
         if i not in self._index:
@@ -305,8 +305,17 @@ class GameData:
         if ref.deleted:
             out['deleted'] = True
         out.update(schema.decode(ref.type, ref.subrecords(), schema.Context(
-            ref.plugin.gid, self.strings, ref.plugin.name, ref.plugin.localized, out['edid'])))
+            ref.plugin.gid, self.strings, ref.plugin.name, ref.plugin.localized, out['edid'], self.exists)))
         return out
+
+    def exists(self, gid):
+        """Whether any plugin has a record for a 'plugin:local' key."""
+        if gid not in self._exists:
+            file, local = gid.rsplit(':', 1)
+            self._exists[gid] = any(
+                self.index(pi).find(fid) is not None for pi, p in enumerate(self.plugins)
+                if (fid := p.fid(file, int(local, 16))) is not None)
+        return self._exists[gid]
 
     def get(self, name):
         r = self.find(name)

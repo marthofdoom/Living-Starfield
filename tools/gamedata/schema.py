@@ -14,11 +14,15 @@ import struct
 OPERATORS = ('==', '!=', '>', '>=', '<', '<=')
 RUN_ON = ('subject', 'target', 'reference', 'combat target', 'linked reference', 'quest alias', 'package data',
           'event data')
+# CTDA type byte, below the operator; 0x04 (compare with a global) shows as the 'global' key
+CONDITION_FLAGS = ((0x01, 'or'), (0x02, 'use_aliases'), (0x08, 'use_pack_data'), (0x10, 'swap_subject_target'))
 
 
 class Context:
-    def __init__(self, gid, strings, plugin, localized, edid=''):
+    def __init__(self, gid, strings, plugin, localized, edid='', exists=None):
+        """`exists`: whether a 'plugin:local' key names a form; without it every non-zero id is taken for one."""
         self.gid, self.strings, self.plugin, self.localized, self.edid = gid, strings, plugin, localized, edid
+        self.exists = exists or bool
         self.parameter_type = None          # a perk effect's, for reading its parameter
 
     def string(self, d, kind):
@@ -109,7 +113,11 @@ def floats(name, keys, **k):
 
 
 def C(name='conditions'):
-    """CTDA: the function is its index in the engine's condition table; names are not decoded."""
+    """CTDA: the function is its index in the engine's condition table; names are not decoded.
+
+    param1 and param2 are as the file writes them: a number or a form id in this plugin's numbering, by function.
+    Where one names an existing form, param1_form / param2_form gives it as 'plugin:local'; for a numeric parameter
+    that is a chance match. With use_aliases or use_pack_data the parameters are indices and have no _form."""
 
     def read(d, c):
         if len(d) < 28:
@@ -121,10 +129,16 @@ def C(name='conditions'):
             out['global'] = c.gid(struct.unpack_from('<I', d, 4)[0])
         else:
             out['value'] = _number(struct.unpack_from('<f', d, 4)[0])
-        if kind & 0x01:
-            out['or'] = True
+        for bit, flag in CONDITION_FLAGS:
+            if kind & bit:
+                out[flag] = True
         p1, p2, on, ref = struct.unpack_from('<IIII', d, 12)
-        out['param1'], out['param2'] = p1, p2           # raw: a form id or a number, by function
+        for key, value in (('param1', p1), ('param2', p2)):
+            out[key] = value
+            if value and not kind & 0x0a:
+                form = c.gid(value)
+                if c.exists(form):
+                    out[key + '_form'] = form
         if on:
             out['run_on'] = RUN_ON[on] if on < len(RUN_ON) else on
         if ref:
@@ -132,6 +146,15 @@ def C(name='conditions'):
         return out
 
     return Field(name, read, many=True)
+
+
+def _actor_config(d, c):
+    """ACBS. With the PC level multiplier flag (0x80) the level field is a multiplier of the player's level,
+    times 1000, and is given as `level_mult`."""
+    out = S('', 'flags:I xp_offset:h level:H calc_min:H calc_max:H disposition:h template_flags:H').read(d, c)
+    if out.get('flags', 0) & 0x80 and 'level' in out:
+        out = {'level_mult' if k == 'level' else k: v / 1000 if k == 'level' else v for k, v in out.items()}
+    return out
 
 
 def _planet_text(d, c):
@@ -270,7 +293,7 @@ SCHEMA = {
     'GMST': {'DATA': Field('value', _gmst_value)},
     'NPC_': {
         'FULL': L('name'), 'SHRT': L('short_name'),
-        'ACBS': S('config', 'flags:I xp_offset:h level:H calc_min:H calc_max:H disposition:h template_flags:H'),
+        'ACBS': Field('config', _actor_config),
         'RNAM': F('race'), 'CNAM': F('class'), 'ZNAM': F('combat_style'), 'VTCK': F('voice'),
         'TPLT': F('template'), 'INAM': F('death_item'), 'DOFT': F('outfit'), 'CRIF': F('crime_faction'),
         'SNAM': S('factions', 'faction:F rank:b', many=True), 'PRKZ': None,
