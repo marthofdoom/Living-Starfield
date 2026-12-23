@@ -3,10 +3,12 @@
     cd tools && LS_DATA="<Starfield>/Data" python -m unittest discover -s gamedata/tests -t .
 """
 import os
+import re
 import struct
 import sys
 import tempfile
 import unittest
+import warnings
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from gamedata import GameData, ba2, schema  # noqa: E402
@@ -18,6 +20,26 @@ DATA = os.environ.get('LS_DATA')
 
 def sub(sig, data):
     return sig.encode() + struct.pack('<H', len(data)) + data
+
+
+def record(sig, fid, body, flags=0):
+    return sig.encode() + struct.pack('<III8x', len(body), flags, fid) + body
+
+
+def plugin(folder, name, records=(), masters=(), flags=0):
+    head = b''.join(sub('MAST', m.encode() + b'\0') for m in masters)
+    with open(os.path.join(folder, name), 'wb') as f:
+        f.write(record('TES4', 0, head, flags) + b''.join(records))
+
+
+def context(**k):
+    return schema.Context(lambda f: f'a.esm:{f:06x}' if f else None, None, 'a.esm', False, **k)
+
+
+def text(path, *lines):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
 
 
 class Synthetic(unittest.TestCase):
@@ -49,6 +71,106 @@ class Synthetic(unittest.TestCase):
                 ba2.extract(None, '../x', d)
 
 
+    def test_partial_override_keeps_the_other_fields(self):
+        with tempfile.TemporaryDirectory() as d:
+            plugin(d, 'base.esm', [record('LCTN', 0x800, sub('EDID', b'Town\0') + sub('FULL', b'The Town\0') +
+                                          sub('PNAM', struct.pack('<I', 0x801)) + sub('XNAM', struct.pack('<I', 3)))])
+            plugin(d, 'patch.esm', [record('LCTN', 0x800, sub('EDID', b'Town\0') + sub('XNAM', struct.pack('<I', 9)),
+                                           0x4000)], masters=['base.esm'])
+            r = GameData(d, os.path.join(d, 'cache'), ['base.esm', 'patch.esm']).get('Town')
+            self.assertEqual((r.get('name'), r.get('parent_location'), r['system_id'], r['plugin']),
+                             ('The Town', 'base.esm:000801', 9, 'patch.esm'))
+            self.assertTrue(r['partial_merged'])
+
+    def test_load_order_comes_from_the_profile(self):
+        with tempfile.TemporaryDirectory() as d:
+            data, profile = os.path.join(d, 'data'), os.path.join(d, 'profiles', 'P')
+            mod = os.path.join(d, 'mods', 'M')
+            os.makedirs(data)
+            os.makedirs(mod)
+            plugin(data, 'Starfield.esm')
+            for folder, name in ((data, 'ShatteredSpace.esm'), (mod, 'mod.esm'), (mod, 'off.esm')):
+                plugin(folder, name, [record('GLOB', 0x01000800, sub('EDID', name.encode() + b'\0'))],
+                       masters=['Starfield.esm'])
+            text(os.path.join(profile, 'loadorder.txt'), '# MO2', 'Starfield.esm', 'mod.esm', 'off.esm',
+                 'ShatteredSpace.esm')
+            text(os.path.join(profile, 'plugins.txt'), '*mod.esm', 'off.esm', 'ShatteredSpace.esm')
+            text(os.path.join(profile, 'modlist.txt'), '+M')
+            gd = GameData(data, os.path.join(d, 'cache'), profile=profile)
+            self.assertEqual([p.name for p in gd.plugins], ['Starfield.esm', 'mod.esm', 'ShatteredSpace.esm'])
+            self.assertEqual(gd.get('01000800')['edid'], 'mod.esm')
+
+    def test_fallback_order_refuses_load_order_ids(self):
+        with tempfile.TemporaryDirectory() as d:
+            plugin(d, 'Starfield.esm', [record('GLOB', 0x800, sub('EDID', b'base\0'))])
+            plugin(d, 'ShatteredSpace.esm', [record('GLOB', 0x01000800, sub('EDID', b'dlc\0'))],
+                   masters=['Starfield.esm'])
+            old = {k: os.environ.pop(k) for k in ('LS_PROFILE', 'LS_PLUGINS', 'LS_ALLOW_FALLBACK_IDS')
+                   if k in os.environ}
+            try:
+                gd = GameData(d, os.path.join(d, 'cache'))
+                self.assertEqual(gd.get('00000800')['edid'], 'base')
+                with self.assertRaises(KeyError):
+                    gd.get('01000800')
+                self.assertIsNone(gd.load_order_id('shatteredspace.esm:000800'))
+                gd = GameData(d, os.path.join(d, 'cache'), fallback_ids=True)
+                self.assertEqual(gd.get('01000800')['edid'], 'dlc')
+            finally:
+                os.environ.update(old)
+
+    def test_level_multiplier(self):
+        acbs = struct.pack('<IhHHHhH', 0x80, 0, 1000, 1, 100, 0, 0)
+        config = schema.decode('NPC_', [('ACBS', acbs)], context())['config']
+        self.assertEqual((config.get('level_mult'), config.get('level')), (1.0, None))
+
+    def test_condition_flags_and_form_parameters(self):
+        ctda = struct.pack('<B3xfH2xIIIIi', 0x11, 1.0, 72, 0x800, 0, 0, 0, -1)
+        out = schema.decode('INFO', [('CTDA', ctda)], context())['conditions'][0]
+        self.assertTrue(out['or'])
+        self.assertTrue(out.get('swap_subject_target'))
+        self.assertEqual((out['param1'], out.get('param1_form')), (0x800, 'a.esm:000800'))
+        self.assertNotIn('param2_form', out)
+        aliased = struct.pack('<B3xfH2xIIIIi', 0x02, 1.0, 72, 5, 0, 0, 0, -1)
+        out = schema.decode('INFO', [('CTDA', aliased)], context())['conditions'][0]
+        self.assertTrue(out.get('use_aliases'))
+        self.assertNotIn('param1_form', out)
+
+    def test_localized_plugin_without_a_table_warns(self):
+        with tempfile.TemporaryDirectory() as d:
+            plugin(d, 'a.esm', flags=0x80)
+            with warnings.catch_warnings(record=True) as seen:
+                warnings.simplefilter('always')
+                GameData(d, os.path.join(d, 'cache'), ['a.esm']).strings.get('a.esm', 'strings', 1)
+            self.assertEqual(len(seen), 1)
+
+    def test_placed_reference_editor_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            plugin(d, 'a.esm', [record('REFR', 0x800, sub('EDID', b'TheDoor\0'))])
+            gd = GameData(d, os.path.join(d, 'cache'), ['a.esm'])
+            self.assertEqual(getattr(gd.find('thedoor'), 'fid', None), 0x800)
+
+    def test_game_setting_override_is_shown_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            plugin(d, 'a.esm', [record('GMST', 0x800, sub('EDID', b'iX\0') + sub('DATA', struct.pack('<i', 1)))])
+            plugin(d, 'b.esm', [record('GMST', 0x01000801, sub('EDID', b'iX\0') + sub('DATA', struct.pack('<i', 2)))],
+                   masters=['a.esm'])
+            gd = GameData(d, os.path.join(d, 'cache'), ['a.esm', 'b.esm'])
+            self.assertEqual(list(gd.gmst('^ix$')), [('iX', 2, 'b.esm')])
+            self.assertEqual([v for _, v, _ in gd.gmst('^ix$', overrides=True)], [1, 2])
+
+    def test_skill_frontmatter(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, '..', '..', '..', '.claude', 'skills', 'game-data', 'SKILL.md')) as f:
+            head = f.read().split('---\n')[1]
+        try:
+            import yaml
+        except ImportError:         # a plain YAML scalar may not hold ': '
+            for value in re.findall(r'^\w+: (.*)$', head, re.M):
+                self.assertTrue(value[:1] in '"\'' or ': ' not in value, value[:60])
+        else:
+            self.assertEqual(yaml.safe_load(head)['name'], 'game-data')
+
+
 @unittest.skipUnless(DATA, 'LS_DATA not set')
 class GameFiles(unittest.TestCase):
     @classmethod
@@ -75,6 +197,26 @@ class GameFiles(unittest.TestCase):
         topic = self.gd.get(info['parent'])
         self.assertEqual((topic['subtype_code'], self.gd.edid(topic['quest'])), ('NOTA', 'DialogueGenericSpacers'))
         self.assertIn(info['formid'], [r.gid for r in self.gd.refs('INFO', parent=info['parent'])])
+
+    def test_shattered_space_text(self):
+        info = next(r for r in self.gd.records('INFO') if r['plugin'] == 'ShatteredSpace.esm'
+                    and any(x.get('text') for x in r.get('responses', [])))
+        for line in self.gd.responses(info):
+            self.assertNotIn('<string ', line)
+
+    def test_partial_overrides_of_the_game(self):
+        r = self.gd.get('CityNeonLocation')
+        self.assertTrue(r.get('partial_merged'))
+        for key in ('name', 'keywords', 'parent_location'):
+            self.assertIn(key, r)
+        cell = next(c for c in self.gd.records('CELL') if c['edid'] == 'CityNeonCore')
+        for key in ('flags', 'lighting_template'):
+            self.assertIn(key, cell)
+
+    def test_level_multiplier_of_an_actor(self):
+        config = self.gd.get('Crew_Elite_Lin')['config']
+        self.assertIn('level_mult', config)
+        self.assertNotIn('level', config)
 
     def test_archive_lists_a_mesh(self):
         arc = ba2.Archives(ba2.archive_paths(DATA, 'Starfield - Meshes*'))
