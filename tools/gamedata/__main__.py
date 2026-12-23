@@ -17,7 +17,7 @@ import json
 import re
 
 from . import ba2
-from .db import GameData, data_dir
+from .db import GameData, LoadOrderError, data_dir
 from .strings import TABLES
 
 
@@ -87,8 +87,12 @@ def show(gd, rec, raw=False):
     print(json.dumps(named(gd, rec), indent=1, ensure_ascii=False))
 
 
+def _game(a):
+    return GameData(profile=a.profile, fallback_ids=a.fallback_ids or None)
+
+
 def cmd_records(a):
-    gd = GameData()
+    gd = _game(a)
     tests = [condition(w) for w in a.where]
     n = 0
     parent = None
@@ -117,7 +121,7 @@ def cmd_records(a):
 
 
 def cmd_get(a):
-    gd = GameData()
+    gd = _game(a)
     rec = gd.get(a.name)
     if rec is None:
         raise SystemExit(f'no form {a.name}')
@@ -128,12 +132,12 @@ def cmd_get(a):
 
 
 def cmd_gmst(a):
-    for edid, value, plugin in GameData().gmst(a.pattern):
+    for edid, value, plugin in _game(a).gmst(a.pattern):
         print(f'{edid} = {value!r}  [{plugin}]')
 
 
 def cmd_strings(a):
-    gd = GameData()
+    gd = _game(a)
     i = int(a.id, 0)
     found = False
     for kind in TABLES:
@@ -193,7 +197,11 @@ def cmd_ba2(a):
 def main():
     ap = argparse.ArgumentParser(prog='gamedata', description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest='command', required=True)
-    p = sub.add_parser('records', help='winning records of one type')
+    order = argparse.ArgumentParser(add_help=False)
+    order.add_argument('--profile', help='folder with loadorder.txt/plugins.txt, e.g. an MO2 profile (LS_PROFILE)')
+    order.add_argument('--fallback-ids', action='store_true',
+                       help='accept load order form ids outside 00xxxxxx without a profile')
+    p = sub.add_parser('records', parents=[order], help='winning records of one type')
     p.add_argument('type')
     p.add_argument('--where', action='append', default=[])
     p.add_argument('--parent', help='only those inside this cell, world, topic or quest')
@@ -201,14 +209,14 @@ def main():
     p.add_argument('--limit', type=int, default=50)
     p.add_argument('--raw', action='store_true', help='with --full: undecoded subrecords as hex')
     p.set_defaults(run=cmd_records)
-    p = sub.add_parser('get', help='one record by editor id, plugin:local or load order form id')
+    p = sub.add_parser('get', parents=[order], help='one record by editor id, plugin:local or load order form id')
     p.add_argument('name')
     p.add_argument('--raw', action='store_true', help='undecoded subrecords as hex')
     p.set_defaults(run=cmd_get)
-    p = sub.add_parser('gmst', help='game settings that plugins set')
+    p = sub.add_parser('gmst', parents=[order], help='game settings that plugins set')
     p.add_argument('pattern')
     p.set_defaults(run=cmd_gmst)
-    p = sub.add_parser('strings', help='a localized string by id')
+    p = sub.add_parser('strings', parents=[order], help='a localized string by id')
     p.add_argument('id')
     p.add_argument('--plugin', default='Starfield.esm')
     p.set_defaults(run=cmd_strings)
@@ -222,6 +230,8 @@ def main():
     a = ap.parse_args()
     try:
         a.run(a)
+    except LoadOrderError as e:
+        raise SystemExit(str(e))
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 

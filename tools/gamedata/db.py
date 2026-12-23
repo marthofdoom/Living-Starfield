@@ -17,10 +17,11 @@ from . import schema
 from .esm import COMPRESSED, DELETED, MEDIUM, PARTIAL, SMALL, Plugin, find_file, subrecords, zstr
 from .strings import Strings
 
-# Official plugins in load order; a later override replaces an earlier record. The BlueprintShips-*.esm files
-# are left out: the game loads them apart from the load order.
-OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'SFBGS003.esm', 'SFBGS004.esm', 'SFBGS006.esm',
-            'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS00D.esm', 'ShatteredSpace.esm', 'SFBGS047.esm', 'SFBGS050.esm']
+# Official plugins. The game fixes the order of the first seven (the order it, and MO2, load them in); the others
+# go where the player's plugins.txt puts them, so their order here is only a fallback. The BlueprintShips-*.esm
+# files are left out: the game loads them apart from the load order.
+OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS006.esm',
+            'SFBGS003.esm', 'SFBGS004.esm', 'SFBGS00D.esm', 'ShatteredSpace.esm', 'SFBGS047.esm', 'SFBGS050.esm']
 INDEX_VERSION = 1
 ROW = np.dtype([('sig', 'S4'), ('fid', '<u4'), ('off', '<u8'), ('parent', '<u4')])
 # placed things and terrain: millions of records without editor ids worth finding
@@ -48,6 +49,52 @@ def cache_dir(path=None):
     except (OSError, subprocess.CalledProcessError):
         root = os.path.abspath(os.path.join(here, '..', '..'))
     return os.path.join(root, '_local', 'gamedata-cache')
+
+
+class LoadOrderError(KeyError):
+    def __str__(self):
+        return self.args[0]
+
+
+def _lines(path):
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding='utf-8-sig', errors='replace') as f:
+        return [x.strip() for x in f if x.strip() and not x.startswith('#')]
+
+
+def read_profile(profile, data):
+    """(plugins in load order, mod folders by falling priority) of a profile: a folder with loadorder.txt and/or
+    plugins.txt, or one of those files. Active are the installed official plugins and those plugins.txt stars;
+    without a plugins.txt, everything loadorder.txt lists. A Mod Organizer 2 profile also gives the folders of its
+    enabled mods."""
+    profile = os.path.abspath(profile)
+    if os.path.isfile(profile):
+        profile = os.path.dirname(profile)
+    order, listed = (_lines(os.path.join(profile, n)) for n in ('loadorder.txt', 'plugins.txt'))
+    if order is None and listed is None:
+        raise FileNotFoundError(f'{profile}: no loadorder.txt or plugins.txt')
+
+    folders = []
+    instance = os.path.dirname(os.path.dirname(profile))
+    modlist = _lines(os.path.join(profile, 'modlist.txt'))
+    if modlist is not None:
+        folders = [os.path.join(instance, 'overwrite')]
+        folders += [os.path.join(instance, 'mods', x[1:]) for x in modlist if x.startswith('+')]
+        folders = [d for d in folders if os.path.isdir(d)]
+
+    official = [n for n in OFFICIAL if find_file([data], n)]
+    stars = [x[1:] for x in listed or [] if x.startswith('*')]
+    active = {n.lower() for n in stars + official}
+    if order is None:           # plugins.txt alone does not list what the game always loads
+        order = official[:7] + [x.lstrip('*') for x in listed] + official[7:]
+    plugins, seen = [], set()
+    for name in order + stars:
+        low = name.lower()
+        if low not in seen and not low.startswith('blueprintships-') and (listed is None or low in active):
+            plugins.append(name)
+        seen.add(low)
+    return plugins, folders
 
 
 def _first_edid(p, off, size, flags):
@@ -175,21 +222,32 @@ class Ref:
 
 
 class GameData:
-    def __init__(self, data=None, cache=None, plugins=None, language='en'):
-        """`plugins`: names in the Data folder or paths, in load order. Default: LS_PLUGINS (comma separated),
-        else the official plugins that are installed."""
+    def __init__(self, data=None, cache=None, plugins=None, language='en', profile=None, fallback_ids=None):
+        """The load order is the first of: `plugins` (names or paths, in order), `profile` (see read_profile),
+        LS_PLUGINS (comma separated), LS_PROFILE, else the installed official plugins. That last one is a
+        `fallback`: it need not be the player's order, so load order form ids outside 00xxxxxx are refused unless
+        `fallback_ids` (LS_ALLOW_FALLBACK_IDS) is set."""
         self.data, self.cache = data_dir(data), cache_dir(cache)
-        if plugins is None and os.environ.get('LS_PLUGINS'):
-            plugins = os.environ['LS_PLUGINS'].split(',')
+        folders = []
+        if plugins is None and not profile:
+            if os.environ.get('LS_PLUGINS'):
+                plugins = os.environ['LS_PLUGINS'].split(',')
+            else:
+                profile = os.environ.get('LS_PROFILE')
+        if plugins is None and profile:
+            plugins, folders = read_profile(profile, self.data)
+        self.fallback = plugins is None
+        self.fallback_ids = bool(os.environ.get('LS_ALLOW_FALLBACK_IDS') if fallback_ids is None else fallback_ids)
         if plugins is None:
             plugins = [n for n in OFFICIAL if find_file([self.data], n)]
+        folders = [*folders, self.data]
         self.plugins = []
         for n in plugins:
-            path = n if os.path.sep in n else find_file([self.data], n)
+            path = n if os.path.sep in n else find_file(folders, n)
             if not path:
-                raise FileNotFoundError(f'plugin {n} not in the Data folder')
-            self.plugins.append(Plugin(path, [self.data]))
-        self.strings = Strings(self.data, language)
+                raise FileNotFoundError(f'plugin {n} not in the Data folder or an enabled mod')
+            self.plugins.append(Plugin(path, folders))
+        self.strings = Strings(folders, language)
         self._index, self._exists = {}, {}
 
     def index(self, i):
@@ -215,6 +273,9 @@ class GameData:
             files, i, local = classes[MEDIUM], (fid >> 16) & 0xff, fid & 0xffff
         else:
             files, i, local = classes[0], top, fid & 0xffffff
+        if top and self.fallback and not self.fallback_ids:
+            raise LoadOrderError(f'{text}: the load order is a guess, so only 00xxxxxx ids are safe; give a profile '
+                                 '(--profile, LS_PROFILE), use plugin:local, or allow it (--fallback-ids)')
         if i >= len(files):
             raise KeyError(f'{text}: no plugin at that load order index')
         return f'{files[i]}:{local:06x}'
@@ -226,7 +287,8 @@ class GameData:
             classes[SMALL if p.flags & SMALL else MEDIUM if p.flags & MEDIUM else 0].append(p.name.lower())
         for flag, base, shift in ((0, 0, 24), (MEDIUM, 0xfd000000, 16), (SMALL, 0xfe000000, 12)):
             if file in classes[flag]:
-                return base | classes[flag].index(file) << shift | int(local, 16)
+                fid = base | classes[flag].index(file) << shift | int(local, 16)
+                return None if fid >> 24 and self.fallback and not self.fallback_ids else fid
 
     # lookup
 
