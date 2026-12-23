@@ -464,11 +464,19 @@ static void TestProtectedSetStopped()
 	tries = 0;
 	ok &= !set.Contains(0, [&] { ++tries; }) && tries == 0;
 	Check(ok, "protected set: a swap during every probe: the answer is \"kept\" after a fixed number of tries, never for id 0");
+	// A reader stopped across Reset: its table is the one in use before it, and both are empty afterwards.
+	ok = set.Rebuild(kept);
+	tries = 0;
+	ok &= !set.Contains(0xFF000001, [&] { if (tries++ == 0) set.Reset(); }) && tries == 2 && set.Count() == 0;
+	for (const std::uint32_t id : kept) ok &= !set.Contains(id);
+	ok &= set.Insert(0xFF000002) && set.Count() == 1 && set.Contains(0xFF000002) && !set.Contains(0xFF000001);
+	Check(ok, "protected set: a reader stopped across Reset asks again and finds nothing; both tables are empty, the count is 0 and ids go in again");
 	// The same with threads: readers stopped for changing times under rebuilds back to back.
 	std::atomic<bool>          stop{ false };
 	std::atomic<std::uint64_t> missed{ 0 }, crossed{ 0 };
 	std::vector<std::thread>   readers;
 	std::atomic<std::uint32_t> rebuilt{ 0 };
+	set.Rebuild(kept);
 	for (int t = 0; t < 4; ++t) {
 		readers.emplace_back([&, t] {
 			for (std::uint32_t i = static_cast<std::uint32_t>(t); !stop.load(std::memory_order_relaxed); ++i) {
