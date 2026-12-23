@@ -21,16 +21,27 @@ description: "Read data out of an installed Starfield with the project's reader 
 | `LS_DATA` | the game's Data folder |
 | `LS_CACHE` | index cache; default `_local/gamedata-cache` of the main checkout |
 | `LS_PROFILE` | folder with `loadorder.txt` / `plugins.txt` (an MO2 profile); same as `--profile DIR` |
-| `LS_PLUGINS` | comma-separated load order (names or paths); beats `LS_PROFILE`, not `--profile` |
+| `LS_SAVE` | a `.sfs` save whose header gives the load order; same as `--save FILE` |
+| `LS_PLUGINS` | comma-separated load order (names or paths); beats `LS_SAVE` and `LS_PROFILE`, not `--save` or `--profile` |
 | `LS_ALLOW_FALLBACK_IDS` | same as `--fallback-ids` |
 
 ## Load order
 
-Give the profile the question is about: `get <name> --profile "<MO2>/profiles/<profile>"`. It takes the order from
-`loadorder.txt` (the seven official plugins the game pins always first), the active plugins from the official ones plus those `plugins.txt` stars, and finds mod plugins and
-their strings in the enabled mods (`modlist.txt`, `overwrite/`). Without one, only the installed official plugins are
-read, in a guessed order: load order form ids outside `00xxxxxx` are refused (`plugin:local` and editor ids work),
-and where two official plugins override the same record the winner may differ from the game's.
+The game loads every installed official plugin first (Starfield, Constellation, OldMars, ShatteredSpace, SFBGS003,
+004, 006, 007, 008, 00D, 047, 050), then the mods, each in its own full / medium (`FD`) / small (`FE`) numbering;
+mods never move an official one.
+
+For the exact order of a game, give its save: `get <name> --save "<MO2>/profiles/<profile>/saves/<file>.sfs"`
+(`LS_SAVE`). The header lists what that game loaded; the profile around it (or `--profile`) says where the mods are.
+Do this whenever a load order form id comes from a log or the console and a save of that session exists.
+
+Without a save, give the profile: `--profile "<MO2>/profiles/<profile>"`. It takes the mods `plugins.txt` stars, in
+its order (`loadorder.txt` only without a `plugins.txt`), and finds them and their strings in the enabled mods
+(`modlist.txt`, `overwrite/`). That is the order the next launch should have; a profile changed since a game was
+played no longer matches that game's ids.
+
+With neither, only the official plugins are read: load order form ids outside `00xxxxxx` are refused (`plugin:local`
+and editor ids work), and no mod's records are seen.
 
 A partial-form override (it carries only what it changes) is merged onto the last full record and marked
 `partial_merged`. `Ref.subrecords()` is not merged: it is the winning copy's own bytes.
@@ -43,7 +54,7 @@ cache). Later queries take under a second and about 250 MB. A changed plugin is 
 Find a record:
 
     $PY -I tools/gamedata get DefaultCombatStyle            # editor id
-    $PY -I tools/gamedata get 0000334D                      # load order form id (01.., FD.., FE..: with --profile)
+    $PY -I tools/gamedata get 0000334D                      # load order form id (01.., FD.., FE..: with --save or --profile)
     $PY -I tools/gamedata get starfield.esm:00334d          # plugin:local, how the library keys forms
     $PY -I tools/gamedata records CSTY --where 'general.offensive_mult>0.8'
     $PY -I tools/gamedata records NPC_ --where 'edid~Spacer' --where 'name~.' --limit 20

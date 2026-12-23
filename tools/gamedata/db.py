@@ -13,16 +13,17 @@ import zlib
 
 import numpy as np
 
+from . import save as savefile
 from . import schema
 from .esm import COMPRESSED, DELETED, MEDIUM, PARTIAL, SMALL, Plugin, find_file, subrecords, zstr
 from .strings import Strings
 
-# Official plugins. The game fixes the order of the first seven (the order it, and MO2, load them in); the others
-# go where the player's plugins.txt puts them, so their order here is only a fallback. The BlueprintShips-*.esm
-# files are left out: the game loads them apart from the load order.
-FIXED = 7
-OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS006.esm',
-            'SFBGS003.esm', 'SFBGS004.esm', 'SFBGS00D.esm', 'ShatteredSpace.esm', 'SFBGS047.esm', 'SFBGS050.esm']
+# Official plugins, in the order the game loads them: every installed one before any mod, whatever the profile files
+# say (save headers list them so). The BlueprintShips-*.esm files are left out: the game loads them apart from the
+# load order.
+OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'ShatteredSpace.esm', 'SFBGS003.esm', 'SFBGS004.esm',
+            'SFBGS006.esm', 'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS00D.esm', 'SFBGS047.esm', 'SFBGS050.esm']
+BLUEPRINT = 'blueprintships-'
 INDEX_VERSION = 2
 ROW = np.dtype([('sig', 'S4'), ('fid', '<u4'), ('off', '<u8'), ('parent', '<u4')])
 # terrain, navmeshes and placed projectiles and hazards: records without editor ids worth finding. Placed references
@@ -67,9 +68,9 @@ def _lines(path):
 
 def read_profile(profile, data):
     """(plugins in load order, mod folders by falling priority) of a profile: a folder with loadorder.txt and/or
-    plugins.txt, or one of those files. Active are the installed official plugins and those plugins.txt stars;
-    without a plugins.txt, everything loadorder.txt lists. A Mod Organizer 2 profile also gives the folders of its
-    enabled mods."""
+    plugins.txt, or one of those files. The installed official plugins come first, then the mods plugins.txt stars in
+    its order, which the game follows; without a plugins.txt, the mods loadorder.txt lists. A Mod Organizer 2 profile
+    also gives the folders of its enabled mods."""
     profile = os.path.abspath(profile)
     if os.path.isfile(profile):
         profile = os.path.dirname(profile)
@@ -77,27 +78,51 @@ def read_profile(profile, data):
     if order is None and listed is None:
         raise FileNotFoundError(f'{profile}: no loadorder.txt or plugins.txt')
 
-    folders = []
-    instance = os.path.dirname(os.path.dirname(profile))
-    modlist = _lines(os.path.join(profile, 'modlist.txt'))
-    if modlist is not None:
-        folders = [os.path.join(instance, 'overwrite')]
-        folders += [os.path.join(instance, 'mods', x[1:]) for x in modlist if x.startswith('+')]
-        folders = [d for d in folders if os.path.isdir(d)]
-
     official = [n for n in OFFICIAL if find_file([data], n)]
-    fixed = [n for n in OFFICIAL[:FIXED] if n in official]
-    stars = [x[1:] for x in listed or [] if x.startswith('*')]
-    active = {n.lower() for n in stars + official}
-    if order is None:           # plugins.txt alone does not list what the game always loads
-        order = [x.lstrip('*') for x in listed] + [n for n in official if n not in fixed]
-    plugins, seen = [], set()
-    for name in fixed + order + stars:       # the game loads these first, whatever the files say
-        low = name.lower()
-        if low not in seen and not low.startswith('blueprintships-') and (listed is None or low in active):
-            plugins.append(name)
+    plugins, seen = list(official), {n.lower() for n in official}
+    for name in order if listed is None else [x[1:] for x in listed if x.startswith('*')]:
+        low = name.lstrip('*').lower()
+        if low not in seen and not low.startswith(BLUEPRINT):
+            plugins.append(name.lstrip('*'))
         seen.add(low)
-    return plugins, folders
+    return plugins, mod_folders(profile)
+
+
+def mod_folders(profile):
+    """The folders of a Mod Organizer 2 profile's enabled mods, by falling priority."""
+    instance = os.path.dirname(os.path.dirname(os.path.abspath(profile)))
+    modlist = _lines(os.path.join(profile, 'modlist.txt'))
+    if modlist is None:
+        return []
+    folders = [os.path.join(instance, 'overwrite')]
+    folders += [os.path.join(instance, 'mods', x[1:]) for x in modlist if x.startswith('+')]
+    return [d for d in folders if os.path.isdir(d)]
+
+
+def merge_classes(classes, ranked):
+    """One load sequence from a save's per-class lists of Plugins. A save does not say how the classes interleave,
+    and ids do not depend on it; for which record wins, take the official order, then `ranked` (the profile's),
+    never a plugin before a master of its own."""
+    official = [n.lower() for n in OFFICIAL]
+    ranked = [n.lower() for n in ranked]
+
+    def rank(p):
+        low = p.name.lower()
+        for tier, names in enumerate((official, ranked)):
+            if low in names:
+                return tier, names.index(low)
+        return 2, 0
+
+    queues = [list(c) for c in classes]
+    waiting = {p.name.lower() for c in queues for p in c}
+    out = []
+    while waiting:
+        heads = [q for q in queues if q]
+        ready = [q for q in heads if not waiting.intersection(q[0].masters)]
+        p = min(ready or heads, key=lambda q: rank(q[0])).pop(0)
+        waiting.discard(p.name.lower())
+        out.append(p)
+    return out
 
 
 def _first_edid(p, off, size, flags):
@@ -225,31 +250,53 @@ class Ref:
 
 
 class GameData:
-    def __init__(self, data=None, cache=None, plugins=None, language='en', profile=None, fallback_ids=None):
-        """The load order is the first of: `plugins` (names or paths, in order), `profile` (see read_profile),
-        LS_PLUGINS (comma separated), LS_PROFILE, else the installed official plugins. That last one is a
-        `fallback`: it need not be the player's order, so load order form ids outside 00xxxxxx are refused unless
-        `fallback_ids` (LS_ALLOW_FALLBACK_IDS) is set."""
+    def __init__(self, data=None, cache=None, plugins=None, language='en', profile=None, fallback_ids=None,
+                 save=None):
+        """The load order is the first of: `plugins` (names or paths, in order), `save` (a .sfs file: exactly what
+        that game loaded), `profile` (see read_profile), LS_PLUGINS (comma separated), LS_SAVE, LS_PROFILE, else the
+        installed official plugins. With a save, `profile` or LS_PROFILE still says where the mods are; a save in
+        a profile's saves folder finds them by itself. The last choice is a `fallback`: it has no mods, so load order
+        form ids outside 00xxxxxx are refused unless `fallback_ids` (LS_ALLOW_FALLBACK_IDS) is set."""
         self.data, self.cache = data_dir(data), cache_dir(cache)
-        folders = []
-        if plugins is None and not profile:
+        folders, order = [], None
+        if plugins is None and not save and not profile:
             if os.environ.get('LS_PLUGINS'):
                 plugins = os.environ['LS_PLUGINS'].split(',')
             else:
-                profile = os.environ.get('LS_PROFILE')
-        if plugins is None and profile:
-            plugins, folders = read_profile(profile, self.data)
-        self.fallback = plugins is None
-        self.fallback_ids = bool(os.environ.get('LS_ALLOW_FALLBACK_IDS') if fallback_ids is None else fallback_ids)
+                save = os.environ.get('LS_SAVE')
         if plugins is None:
+            profile = profile or os.environ.get('LS_PROFILE')
+            if save and not profile:
+                beside = os.path.dirname(os.path.dirname(os.path.abspath(save)))
+                if os.path.isfile(os.path.join(beside, 'modlist.txt')):
+                    profile = beside
+            if profile:
+                order, folders = read_profile(profile, self.data)
+            if not save:
+                plugins = order
+        self.fallback = plugins is None and not save
+        self.fallback_ids = bool(os.environ.get('LS_ALLOW_FALLBACK_IDS') if fallback_ids is None else fallback_ids)
+        if self.fallback:
             plugins = [n for n in OFFICIAL if find_file([self.data], n)]
         folders = [*folders, self.data]
-        self.plugins = []
-        for n in plugins:
+
+        def load(n):
             path = n if os.path.sep in n else find_file(folders, n)
             if not path:
                 raise FileNotFoundError(f'plugin {n} not in the Data folder or an enabled mod')
-            self.plugins.append(Plugin(path, folders))
+            return Plugin(path, folders)
+
+        if save and plugins is None:
+            classes = savefile.read_plugins(save)
+            self.blueprint = [n.lower() for n in classes[0] if n.lower().startswith(BLUEPRINT)]
+            classes = [[load(n) for n in c if n.lower() not in self.blueprint] for c in classes]
+            self.plugins = merge_classes(classes, order or [])
+        else:
+            self.plugins = [load(n) for n in plugins]
+            # they take the full indices after the last plugin's
+            self.blueprint = sorted((n.lower() for n in os.listdir(self.data)
+                                     if n.lower().startswith(BLUEPRINT) and n.lower().endswith('.esm')),
+                                    key=lambda n: n != BLUEPRINT + 'starfield.esm')
         self.strings = Strings(folders, language)
         self._index, self._exists = {}, {}
 

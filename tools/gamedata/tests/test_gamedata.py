@@ -2,6 +2,7 @@
 
     cd tools && LS_DATA="<Starfield>/Data" python -I -m unittest discover -s gamedata/tests -t .
 """
+import glob
 import os
 import re
 import struct
@@ -9,9 +10,11 @@ import sys
 import tempfile
 import unittest
 import warnings
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from gamedata import GameData, ba2, schema  # noqa: E402
+from gamedata.db import OFFICIAL  # noqa: E402
 from gamedata.esm import subrecords  # noqa: E402
 from gamedata.strings import Table  # noqa: E402
 
@@ -30,6 +33,29 @@ def plugin(folder, name, records=(), masters=(), flags=0):
     head = b''.join(sub('MAST', m.encode() + b'\0') for m in masters)
     with open(os.path.join(folder, name), 'wb') as f:
         f.write(record('TES4', 0, head, flags) + b''.join(records))
+
+
+def save_file(path, full, small=(), medium=()):
+    """A save that carries only what the reader looks at: the header and the plugin lists."""
+    def string(x):
+        return struct.pack('<H', len(x)) + x.encode()
+
+    def entries(names):     # a name ending in '*' has the further strings a mod's entry carries
+        return b''.join(string(n.rstrip('*')) + (b'\1' + string('') + string('') + string('1.0') + b'\0'
+                                                 if n.endswith('*') else b'\0') for n in names)
+
+    lists = b''.join(struct.pack('<' + c, len(x)) + entries(x) for c, x in (('B', full), ('H', small), ('I', medium)))
+    head = bytes(8)
+    body = (b'SFS_SAVEGAME' + struct.pack('<I', len(head)) + head + b'\x99' + string('1.16') * 2 +
+            struct.pack('<I', len(lists)) + lists)
+    packed = zlib.compress(body)
+    top = bytearray(128)
+    top[:4] = b'BCPS'
+    struct.pack_into('<QQ', top, 24, len(top), len(body))
+    struct.pack_into('<I', top, 72, len(packed))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(top + packed)
 
 
 def context(**k):
@@ -89,16 +115,52 @@ class Synthetic(unittest.TestCase):
             os.makedirs(data)
             os.makedirs(mod)
             plugin(data, 'Starfield.esm')
-            for folder, name in ((data, 'ShatteredSpace.esm'), (mod, 'mod.esm'), (mod, 'off.esm')):
+            for folder, name in ((data, 'ShatteredSpace.esm'), (mod, 'mod.esm'), (mod, 'other.esm'), (mod, 'off.esm')):
                 plugin(folder, name, [record('GLOB', 0x01000800, sub('EDID', name.encode() + b'\0'))],
                        masters=['Starfield.esm'])
-            text(os.path.join(profile, 'loadorder.txt'), '# MO2', 'Starfield.esm', 'mod.esm', 'off.esm',
-                 'ShatteredSpace.esm')
-            text(os.path.join(profile, 'plugins.txt'), '*mod.esm', 'off.esm', 'ShatteredSpace.esm')
+            # the game follows plugins.txt; MO2's loadorder.txt may list the mods otherwise
+            text(os.path.join(profile, 'loadorder.txt'), '# MO2', 'Starfield.esm', 'other.esm', 'mod.esm',
+                 'off.esm', 'ShatteredSpace.esm')
+            text(os.path.join(profile, 'plugins.txt'), '*mod.esm', 'off.esm', '*other.esm', 'ShatteredSpace.esm')
             text(os.path.join(profile, 'modlist.txt'), '+M')
             gd = GameData(data, os.path.join(d, 'cache'), profile=profile)
-            self.assertEqual([p.name for p in gd.plugins], ['Starfield.esm', 'mod.esm', 'ShatteredSpace.esm'])
-            self.assertEqual(gd.get('01000800')['edid'], 'mod.esm')
+            self.assertEqual([p.name for p in gd.plugins],
+                             ['Starfield.esm', 'ShatteredSpace.esm', 'mod.esm', 'other.esm'])
+            self.assertEqual(gd.get('01000800')['edid'], 'ShatteredSpace.esm')
+            self.assertEqual(gd.get('02000800')['edid'], 'mod.esm')
+
+    def test_every_official_plugin_loads_before_the_mods(self):
+        with tempfile.TemporaryDirectory() as d:
+            names = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'ShatteredSpace.esm', 'SFBGS003.esm',
+                     'SFBGS004.esm', 'SFBGS006.esm', 'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS00D.esm',
+                     'SFBGS047.esm', 'SFBGS050.esm']
+            for name in names + ['mod.esm']:
+                plugin(d, name)
+            text(os.path.join(d, 'plugins.txt'), '*mod.esm', '*SFBGS050.esm', '*SFBGS003.esm')
+            gd = GameData(d, os.path.join(d, 'cache'), profile=d)
+            self.assertEqual([p.name for p in gd.plugins], names + ['mod.esm'])
+
+    def test_load_order_comes_from_the_save(self):
+        with tempfile.TemporaryDirectory() as d:
+            data, profile = os.path.join(d, 'data'), os.path.join(d, 'profiles', 'P')
+            os.makedirs(data)
+            plugin(data, 'Starfield.esm')
+            plugin(data, 'ShatteredSpace.esm')
+            for name, flags, own in (('a.esm', 0, 0x01000800), ('b.esm', 0, 0x01000800),
+                                     ('light.esm', 0x100, 0xfe000800), ('mid.esm', 0x400, 0xfd000800),
+                                     ('BlueprintShips-Starfield.esm', 0, 0x01000800)):
+                plugin(data, name, [record('GLOB', own, sub('EDID', name.encode() + b'\0'))],
+                       masters=['Starfield.esm'], flags=flags)
+            text(os.path.join(profile, 'plugins.txt'), '*a.esm', '*light.esm', '*b.esm', '*mid.esm')
+            path = os.path.join(profile, 'saves', 's.sfs')
+            save_file(path, ['Starfield.esm', 'ShatteredSpace.esm', 'b.esm*', 'a.esm*', 'BlueprintShips-Starfield.esm'],
+                      ['light.esm*'], ['mid.esm*'])
+            gd = GameData(data, os.path.join(d, 'cache'), save=path)
+            self.assertEqual(gd.get('02000800')['edid'], 'b.esm')
+            self.assertEqual(gd.get('03000800')['edid'], 'a.esm')
+            self.assertEqual(gd.get('FE000800')['edid'], 'light.esm')
+            self.assertEqual(gd.get('FD000800')['edid'], 'mid.esm')
+            self.assertNotIn('BlueprintShips-Starfield.esm', [p.name for p in gd.plugins])
 
     def test_the_fixed_official_plugins_load_first(self):
         with tempfile.TemporaryDirectory() as d:
@@ -184,6 +246,25 @@ class GameFiles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.gd = GameData()
+
+    def test_profile_order_matches_the_save(self):
+        profiles = os.path.join(DATA, '..', '..', 'profiles')     # a Mod Organizer 2 instance around the game
+        names = os.listdir(profiles) if os.path.isdir(profiles) else []
+        compared = 0
+        for name in names:
+            saves = glob.glob(os.path.join(glob.escape(os.path.join(profiles, name)), 'saves', '*.sfs'))
+            if not saves:
+                continue
+            compared += 1
+            by_profile = GameData(profile=os.path.join(profiles, name))
+            by_save = GameData(save=max(saves, key=os.path.getmtime))
+            for official in by_save.plugins:
+                if official.name in OFFICIAL:
+                    key = official.name.lower() + ':000800'
+                    self.assertEqual(by_profile.load_order_id(key), by_save.load_order_id(key), (name, key))
+            self.assertEqual(by_save.gid('01000800'), by_profile.gid('01000800'), name)
+        if not compared:
+            self.skipTest('no profile with a save')
 
     def test_game_setting(self):
         values = {e: v for e, v, _ in self.gd.gmst('^uPlanetContent(Min|Max)RequestsPerBlock$')}

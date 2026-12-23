@@ -2,7 +2,7 @@
 
 records TYPE [--where field~regex] [--parent FORM] [--full]   get FORMID|EDID [--raw]   gmst PATTERN [--all]
 strings ID [--plugin P]                       ba2 ls|x PATTERN [--archive GLOB] [--out DIR]
-All but ba2 take --profile DIR (the load order) and --fallback-ids.
+All but ba2 take --save FILE or --profile DIR (the load order) and --fallback-ids.
 """
 import os
 import sys
@@ -89,7 +89,7 @@ def show(gd, rec, raw=False):
 
 
 def _game(a):
-    return GameData(profile=a.profile, fallback_ids=a.fallback_ids or None)
+    return GameData(profile=a.profile, save=a.save, fallback_ids=a.fallback_ids or None)
 
 
 def cmd_records(a):
@@ -200,8 +200,9 @@ def main():
     sub = ap.add_subparsers(dest='command', required=True)
     order = argparse.ArgumentParser(add_help=False)
     order.add_argument('--profile', help='folder with loadorder.txt/plugins.txt, e.g. an MO2 profile (LS_PROFILE)')
+    order.add_argument('--save', help="a .sfs save: exactly the load order that game had (LS_SAVE)")
     order.add_argument('--fallback-ids', action='store_true',
-                       help='accept load order form ids outside 00xxxxxx without a profile')
+                       help='accept load order form ids outside 00xxxxxx without a profile or save')
     p = sub.add_parser('records', parents=[order], help='winning records of one type')
     p.add_argument('type')
     p.add_argument('--where', action='append', default=[])
