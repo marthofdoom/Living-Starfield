@@ -4,8 +4,8 @@
 
 #include <cstring>
 
-// What the seats P1 to P7 answer (Docs/PLAN-STARTER.md 5.2). Any thread, the site manager's lock held by the engine: two
-// atomic reads, one probe, one ring push. True is never returned without the original having removed the site: the callers
+// What the seats P1 to P7 answer (Docs/PLAN-STARTER.md 5.2). Any thread, the site manager's lock held by the engine: a few
+// atomic reads, one probe (at most ProtectedSet::kTries), one ring push. True is never returned without the original having removed the site: the callers
 // would erase the record or count a removal that did not happen (5.3).
 namespace ls::sites
 {

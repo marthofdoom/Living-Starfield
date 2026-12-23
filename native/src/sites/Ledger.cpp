@@ -328,7 +328,7 @@ namespace ls::sites
 		}
 	}
 
-	// Once a frame at most: a guard that still probes the old table needs it whole until it is done.
+	// Once a frame at most, for its cost. Guards may probe at any time (ProtectedSet.h).
 	void Ledger::Rebuild(Book& book)
 	{
 		rebuild_ = false;

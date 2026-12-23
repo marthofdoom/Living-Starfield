@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -429,16 +430,67 @@ static void TestProtectedSet()
 			}
 		});
 	}
-	for (std::uint32_t round = 0; round < 200; ++round) {
+	for (std::uint32_t round = 0; round < 2000; ++round) {
 		std::vector<std::uint32_t> next = kept;
-		for (std::uint32_t i = 0; i < round; ++i) next.push_back(0x20000000 + round * 1000 + i);
+		for (std::uint32_t i = 0; i < round % 200; ++i) next.push_back(0x20000000 + round * 1000 + i);
 		set.Rebuild(next);
 		for (std::uint32_t i = 0; i < 50; ++i) set.Insert(0x30000000 + round * 100 + i);
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));  // two rebuilds are a frame apart
 	}
 	stop = true;
 	for (std::thread& t : readers) t.join();
-	Check(missed == 0 && wrong == 0 && reads > 10000, "protected set: four readers over 200 table swaps and 10,000 inserts: no kept id missed, none made up");
+	Check(missed == 0 && wrong == 0 && reads > 10000, "protected set: four readers over 2,000 table swaps back to back and 100,000 inserts: no kept id missed, none made up");
+}
+
+// A reader stopped between its read of the swap counter and its probe, while the writer goes on.
+static void TestProtectedSetStopped()
+{
+	static ProtectedSet set;
+	set.Reset();
+	const std::vector<std::uint32_t> kept{ 0xFF000001, 0xFF000002, 0xFF000003 };
+	std::vector<std::uint32_t>       many(ProtectedSet::kMost + 1);
+	for (std::uint32_t i = 0; i < many.size(); ++i) many[i] = i + 1;
+	bool ok = set.Rebuild(kept);
+	// One swap, then the reader's table is written over without the kept ids (a rebuild that does not fit ends there).
+	const auto over = [&] { ok &= set.Rebuild(kept) && !set.Rebuild(many); };
+	int        tries = 0;
+	ok &= set.Contains(0xFF000001, [&] { if (tries++ == 0) over(); }) && tries == 2;
+	tries = 0;
+	ok &= !set.Contains(0xFF000009, [&] { if (tries++ == 0) over(); }) && tries == 2;
+	Check(ok, "protected set: a reader stopped across a swap and the clearing of its table asks again and answers right");
+	tries = 0;
+	ok = set.Contains(0xFF000001, [&] { ++tries; over(); }) && tries == ProtectedSet::kTries;
+	tries = 0;
+	ok &= set.Contains(0xFF000009, [&] { ++tries; over(); }) && tries == ProtectedSet::kTries && !set.Contains(0xFF000009);
+	tries = 0;
+	ok &= !set.Contains(0, [&] { ++tries; }) && tries == 0;
+	Check(ok, "protected set: a swap during every probe: the answer is \"kept\" after a fixed number of tries, never for id 0");
+	// The same with threads: readers stopped for changing times under rebuilds back to back.
+	std::atomic<bool>          stop{ false };
+	std::atomic<std::uint64_t> missed{ 0 }, crossed{ 0 };
+	std::vector<std::thread>   readers;
+	std::atomic<std::uint32_t> rebuilt{ 0 };
+	for (int t = 0; t < 4; ++t) {
+		readers.emplace_back([&, t] {
+			for (std::uint32_t i = static_cast<std::uint32_t>(t); !stop.load(std::memory_order_relaxed); ++i) {
+				const std::uint32_t before = rebuilt.load(std::memory_order_relaxed);
+				bool                first = true;
+				missed += !set.Contains(kept[i % kept.size()], [&] {
+					if (first) std::this_thread::sleep_for(std::chrono::microseconds(i * 13 % 200));
+					first = false;
+				});
+				crossed += rebuilt.load(std::memory_order_relaxed) - before >= 2;
+			}
+		});
+	}
+	// At least 5,000 rebuilds, and on a busy machine until readers were stopped across two of them often enough.
+	const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+	for (int round = 0; round < 5000 || (crossed < 200 && std::chrono::steady_clock::now() < limit); ++round) {
+		set.Rebuild(kept);
+		++rebuilt;
+	}
+	stop = true;
+	for (std::thread& t : readers) t.join();
+	Check(missed == 0 && crossed >= 200, "protected set: four readers stopped again and again across two or more of 5,000 swaps back to back: no kept id missed");
 }
 
 static void TestIdentity()
@@ -1000,6 +1052,7 @@ static void TestWithSession()
 void TestSites()
 {
 	TestProtectedSet();
+	TestProtectedSetStopped();
 	TestIdentity();
 	TestTouches();
 	TestRemovalAndRevival();
