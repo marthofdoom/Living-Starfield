@@ -29,10 +29,15 @@ namespace
 	} g_reader = Reader::Good;
 	Kept g_saved{}, g_toLoad{}, g_seenByReader{};
 	int  g_saves = 0, g_reads = 0, g_afterLoads = 0;
+	void (*g_onSave)() = nullptr;  // the engine's own work in a save
+	std::string g_startIni;        // for StartSaves; empty: no test ini
 	std::uintptr_t ModelSave(std::uintptr_t)
 	{
 		++g_saves;
 		g_saved = Campaign();
+		if (g_onSave) {
+			g_onSave();
+		}
 		return 0x11;
 	}
 	std::uintptr_t ModelRead(std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t)
@@ -224,6 +229,9 @@ namespace
 	{
 		SaveModel();
 		DeleteFileW((TestFolder() + L"Data\\SFSE\\Plugins\\LivingStarfield-test.ini").c_str());
+		if (!g_startIni.empty()) {
+			WriteIni(g_startIni);
+		}
 		if (!LoadPlugin()) {
 			return false;
 		}
@@ -821,6 +829,9 @@ namespace
 }
 
 #include "LoadTestWorld.h"
+#ifdef LS_DEV_DENSITYTEST
+#include "LoadTestW6.h"
+#endif
 
 namespace
 {
@@ -844,5 +855,14 @@ namespace
 		{ L"trips", ScenarioTrips },
 		{ L"notrips", ScenarioNoTrips },
 		{ L"notripseats", ScenarioNoTripSeats },
+#ifdef LS_DEV_DENSITYTEST
+		{ L"w6", ScenarioW6 },
+		{ L"w6noland", ScenarioW6NoLand },
+		{ L"w6nomove", ScenarioW6NoMove },
+		{ L"w6time", ScenarioW6Time },
+		{ L"w6off", ScenarioW6Off },
+		{ L"w6refused", ScenarioW6Refused },
+		{ L"w6prefix", ScenarioW6Prefix },
+#endif
 	};
 }

@@ -204,12 +204,12 @@ if [ ! -s "$OUT/pp/release.i" ] || ! cmp -s "$OUT/pp/release.i" "$OUT/pp/strippe
 	echo "FAIL release translation units change when the density-test blocks are removed"; diff "$OUT/pp/release.i" "$OUT/pp/stripped.i" | head -20; exit 1
 fi
 echo "ok   release translation units token-identical with and without the density-test blocks ($(wc -l < "$OUT/pp/release.i") lines)"
-for s in LS_DEV DT\ block DT\ auto DensityTest; do
+for s in LS_DEV DT\ block DT\ auto DensityTest W6\ done ls_w6_; do
 	if [ "$(strings_in "$OUT/msvc/LivingStarfield.dll" "$s")" != 0 ]; then
 		echo "FAIL the release DLL holds the string \"$s\""; exit 1
 	fi
 done
-echo "ok   the release DLL holds no \"LS_DEV\", \"DT block\", \"DT auto\" or \"DensityTest\" string (ASCII or UTF-16)"
+echo "ok   the release DLL holds no \"LS_DEV\", \"DT block\", \"DT auto\", \"DensityTest\", \"W6 done\" or \"ls_w6_\" string (ASCII or UTF-16)"
 dll_check "$OUT/msvc/LivingStarfield.dll" "$OUT/dll.txt"
 
 echo "== load test (own Wine prefix and home, so its log stays in the build folder)"

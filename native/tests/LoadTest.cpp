@@ -12,7 +12,8 @@
 // LANDING.md 4.8): a small model of the game (console queue, saves and loads, the player, the planet state, Land) behind
 // the real DLL, on a faked GetTickCount64, so a run of many minutes takes seconds.
 //
-// The per-save file through the seats SV1, LD2 and LD1, for both DLLs: LoadTestSave.h.
+// The per-save file through the seats SV1, LD2 and LD1, for both DLLs: LoadTestSave.h. The game session of stage W6 against a
+// model of the game, dev DLL only: LoadTestW6.h.
 //
 // The DLL keeps its state for the life of a process, so the program starts itself once per scenario:
 //   LoadTest <dll> <exe>             all: "main", the save scenarios, then for a dev DLL every landing scenario
@@ -35,8 +36,11 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 

@@ -58,4 +58,8 @@ namespace ls::notice
 	// The frame job, no load open: sends what is raised once the player object is there, each fault at most once per load
 	// stamp.
 	void Frame(std::uint32_t loadStamp);
+
+#ifdef LS_DEV_DENSITYTEST
+	bool DevSend(const char* text);  // the frame job, no load open: any text, at once. False: no route or no player object
+#endif
 }

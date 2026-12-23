@@ -76,4 +76,15 @@ namespace ls::notice
 			}
 		}
 	}
+
+#ifdef LS_DEV_DENSITYTEST
+	bool DevSend(const char* text)
+	{
+		if (!g_route.send || !*g_route.player) {
+			return false;
+		}
+		Send(text);
+		return true;
+	}
+#endif
 }
