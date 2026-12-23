@@ -37,7 +37,7 @@ namespace ls::sites
 				return p.instance == ref && p.route == kRoute_Left && p.longitude == c.longitude && p.latitude == c.latitude && (!p.layout.Any() || p.layout == layout);
 			});
 			DropPending(book, ref);
-			book.state.sites.pending.push_back({ ref, planet, layout, c.longitude, c.latitude, book.hour, left ? kRoute_Left : static_cast<std::uint8_t>(c.route) });
+			book.state.sites.pending.push_back({ ref, planet, layout, c.longitude, c.latitude, book.hour, left ? std::uint8_t{ kRoute_Left } : static_cast<std::uint8_t>(c.route) });
 
 			Entry* const held = ByInstance(book, ref);
 			if (held && held->site.identity != identity) {

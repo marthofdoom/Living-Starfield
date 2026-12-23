@@ -65,6 +65,22 @@ frozen "save/readers/V1.cpp" 4a7638ea594ef92f146721245400a531bf7c13620339c388384
 frozen "the writer of format 1's sections (save/CoSaveWrite.cpp)" 4af4ebc7fbd791e25b253feefbe48c00496c017b26ec66f4e0d4488000d3d17b \
 	< <(sed -n -e '/^\t\t\/\/ Each appends its payload/,/^\t\tstd::uint32_t Opts(/p' -e '/^\t\tconstexpr Section kSections/,/{ "OPTS"/p' "$HERE/src/save/CoSaveWrite.cpp")
 echo "ok   the frozen reader and writer of format 1 are as they were at the freeze"
+# What the numbers in those records mean is frozen as well: Records.h holds them in static_asserts. Each exchange must not build.
+meanings() {  # $1 = a sed script over sites/Records.h
+	rm -rf "$OUT/tmp/meanings"
+	mkdir -p "$OUT/tmp/meanings"
+	sed -E "$1" "$HERE/src/sites/Records.h" > "$OUT/tmp/meanings/Records.h"
+	g++ -std=c++20 -fsyntax-only -I"$OUT/tmp/meanings" -I"$HERE/src/save" -x c++ - <<< '#include "Records.h"' 2> /dev/null
+}
+meanings '' || { echo "FAIL sites/Records.h does not build by itself"; exit 1; }
+for swap in 's/(kSite_Gone) = 8,/\1 = 16,/;s/(kSite_Protected) = 16,/\1 = 8,/' 's/(kRoute_Left) = 0,/\1 = 7,/' "s/(kRoute_Scan) = 'S'/\\1 = 'L'/;s/(kRoute_Arrival) = 'L'/\\1 = 'S'/" \
+	's/(kKind_Generated) = 1,/\1 = 4,/;s/(kKind_Quest) = 4,/\1 = 1,/' 's/(kTouch_Discovered) = 1,/\1 = 2,/;s/(kTouch_Examined) = 2,/\1 = 1,/' \
+	's/(kRemoval_Missing) = 16,/\1 = 17,/;s/(kRemoval_Limit) = 17,/\1 = 16,/'; do
+	if meanings "$swap" || cmp -s "$OUT/tmp/meanings/Records.h" "$HERE/src/sites/Records.h"; then
+		echo "FAIL the meaning of a number in the frozen records can be changed: $swap"; exit 1
+	fi
+done
+echo "ok   the numbers of kind, flag, removal, touch and route are fixed: six planted exchanges do not build"
 # The density test is reached from the release sources only through `#ifdef LS_DEV_DENSITYTEST` blocks (no #else, no
 # #ifndef, no `#if defined`), and nothing outside those blocks names the dev code.
 if grep -rn 'LS_DEV_DENSITYTEST' "$HERE/src" --exclude-dir=dev | grep -vE ':[0-9]+:#ifdef LS_DEV_DENSITYTEST$'; then

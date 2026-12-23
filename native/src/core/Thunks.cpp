@@ -266,9 +266,9 @@ namespace ls::seats
 		case kP5: return reinterpret_cast<void*>(&SiteThunk<kP5>);  // rcx the instance form, may be null -> al
 		case kP6: return reinterpret_cast<void*>(&SiteThunk<kP6>);
 		case kP7: return reinterpret_cast<void*>(&SiteThunk<kP7>);
-		case kT2: return reinterpret_cast<void*>(&CreateThunk<kT2, 'B'>);
-		case kT3: return reinterpret_cast<void*>(&CreateThunk<kT3, 'S'>);
-		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, 'L'>);
+		case kT2: return reinterpret_cast<void*>(&CreateThunk<kT2, sites::kRoute_Block>);
+		case kT3: return reinterpret_cast<void*>(&CreateThunk<kT3, sites::kRoute_Scan>);
+		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, sites::kRoute_Arrival>);
 		case kTT1: return reinterpret_cast<void*>(&FlightThunk);  // rcx, xmm1
 		case kTT2: return reinterpret_cast<void*>(&JumpThunk);    // rcx the ship's part
 		case kTT3: return reinterpret_cast<void*>(&MapThunk<kTT3, Word>);  // rcx the player's slot, rdx the request -> rax
