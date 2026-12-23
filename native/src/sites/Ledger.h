@@ -184,8 +184,9 @@ namespace ls::sites
 			Walked,  // behind a backfill that ran to its end
 		};
 		void Resolve(Book& book, Pass pass);
-		std::vector<std::uint32_t> HeldAt(Book& book, const FormRef& planet, double longitude, double latitude);
-		bool        IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude);
+		std::vector<std::uint32_t> HeldAt(Book& book, const FormRef& planet, double longitude, double latitude, const void* self);  // self: the Site or Pending it is asked for
+		bool        IsPlaceOfAnother(Book& book, const Record& record, const void* self);
+		bool        IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude, const void* self);
 		bool        IsOtherWithoutPlace(Book& book, std::uint32_t id);
 		std::size_t MovePending(Book& book);
 		void FindMoved(Book& book, std::vector<std::size_t>& missing, bool gone, std::size_t& moved, std::size_t& back);
@@ -223,7 +224,7 @@ namespace ls::sites
 		bool                       walked_ = false;
 		std::vector<Record>        places_;                  // of Resolve: records_ in the order of their positions
 		bool                       idsWork_ = false;         // of Resolve: the walk held an instance, and each one's id resolves
-		std::vector<std::uint32_t> extra_;  // instances kept without an entry: their marker did not resolve in the backfill
+		std::vector<std::uint32_t> extra_;  // instances kept without an entry: their marker did not resolve in the backfill, or one of them is a missing entry's and nothing says which
 		std::uint64_t              dropsLogged_ = 0;
 		std::uint32_t              stale_ = 0, lost_ = 0;  // since the last log line: entries of an older load, entries without a use
 	};

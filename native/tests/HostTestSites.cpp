@@ -1050,6 +1050,68 @@ static void TestPlaces()
 	}
 }
 
+// Two bodies with a site at the same longitude and latitude; the game has no form for one of the bodies.
+static void TestSamePosition()
+{
+	const auto add = [](Run& r, std::uint32_t id, std::uint32_t body, std::uint32_t flags = 0x20) { r.w.Add(id, body, 5, 5, id + 0x800000, flags); };
+	{
+		// The other one is a kept site, or a created one that nobody has touched: it is not taken, over three restarts.
+		for (const bool kept : { true, false }) {
+			Run r;
+			add(r, 0xFF000300, 25);
+			r.Mark(0xFF800300);
+			r.Frame();
+			add(r, 0xFF000200, 7, kept ? 0x20 : 0);
+			r.Create(0xFF000200);
+			if (kept) r.Mark(0xFF800200);
+			r.Frame();
+			const std::uint64_t mine = r.Of(0xFF000300)->site.identity;
+			bool                ok = r.state.sites.entries.size() == (kept ? 2 : 1);
+			for (std::uint32_t k = 0x1000; k <= 0x3000; k += 0x1000) {
+				r.Restart(0x1000);
+				r.Frame();
+				r.Frame();
+				const Entry* const e = r.Of(0xFF000300 + k);
+				ok &= r.Precise() && e && e->site.identity == mine && !e->site.planet.Any() && !r.Goes(0xFF000300 + k) && r.Goes(0xFF000200 + k) == !kept && (r.Of(0xFF000200 + k) != nullptr) == kept &&
+				      r.state.sites.entries.size() == (kept ? 2 : 1) && Count(r, kSite_Gone) == 0 && r.state.sites.pending.size() == (kept ? 0 : 1);
+			}
+			Check(ok, kept ? "places: a site without a planet does not take the kept site of another body at the same position, over three restarts" :
+			                 "places: ... nor a created one of another body that nobody has touched");
+			// Its own copy is no longer there: the other one is not it.
+			r.w.Remove(0xFF003300);
+			r.Restart(0x1000);
+			r.Frame();
+			Check(r.Precise() && Count(r, kSite_Gone) == 1 && (r.Of(0xFF004200) != nullptr) == kept && r.Goes(0xFF004200) == !kept,
+				kept ? "places: ... nor when its own copy is gone" : "places: ... nor when its own copy is gone, for a created one");
+		}
+	}
+	{
+		// Nothing tells which of the two it is: it is neither, both are kept, no entry is added.
+		Run r;
+		r.Fill(3);
+		add(r, 0xFF000300, 25);
+		r.Mark(0xFF800300);
+		r.Frame();
+		add(r, 0xFF000200, 7, 0);
+		bool ok = true;
+		for (std::uint32_t k = 0x1000; k <= 0x3000; k += 0x1000) {
+			g_log.clear();
+			r.Restart(0x1000);
+			r.Frame();
+			r.Frame();
+			ok &= r.Precise() && !r.Of(0xFF000200 + k) && !r.Of(0xFF000300 + k) && !r.Goes(0xFF000200 + k) && !r.Goes(0xFF000300 + k) && r.state.sites.entries.size() == 4 && Count(r, kSite_Gone) == 1 &&
+			      Logged("none is taken for it, all are kept");
+		}
+		// The other one is made known: the site is found again.
+		r.Create(0xFF003200);
+		r.Frame();
+		r.Restart(0x1000);
+		r.Frame();
+		Check(ok && r.Of(0xFF004300) && r.Of(0xFF004300)->site.revivals == 1 && !r.Goes(0xFF004300) && r.Goes(0xFF004200) && !r.w.badLock,
+			"places: with two sites at its position and nothing known of either it takes none, and both are kept; known as another body's, one is left out and it is back");
+	}
+}
+
 // Marker events a save found in the queue, replayed by a load (UNDR).
 static void TestReplay()
 {
@@ -1569,6 +1631,7 @@ void TestSites()
 	TestReconcile();
 	TestReconcileStrangers();
 	TestPlaces();
+	TestSamePosition();
 	TestReplay();
 	TestBackfill();
 	TestLimit();
