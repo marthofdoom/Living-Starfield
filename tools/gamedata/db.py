@@ -22,10 +22,11 @@ from .strings import Strings
 # files are left out: the game loads them apart from the load order.
 OFFICIAL = ['Starfield.esm', 'Constellation.esm', 'OldMars.esm', 'SFBGS007.esm', 'SFBGS008.esm', 'SFBGS006.esm',
             'SFBGS003.esm', 'SFBGS004.esm', 'SFBGS00D.esm', 'ShatteredSpace.esm', 'SFBGS047.esm', 'SFBGS050.esm']
-INDEX_VERSION = 1
+INDEX_VERSION = 2
 ROW = np.dtype([('sig', 'S4'), ('fid', '<u4'), ('off', '<u8'), ('parent', '<u4')])
-# placed things and terrain: millions of records without editor ids worth finding
-NO_EDID = {b'REFR', b'ACHR', b'NAVM', b'LAND', b'PGRE', b'PHZD', b'PMIS', b'PARW', b'PBAR', b'PBEA', b'PCON',
+# terrain, navmeshes and placed projectiles and hazards: records without editor ids worth finding. Placed references
+# (REFR, ACHR) are indexed: scripts and mods name some by editor id.
+NO_EDID = {b'NAVM', b'LAND', b'PGRE', b'PHZD', b'PMIS', b'PARW', b'PBAR', b'PBEA', b'PCON',
            b'PFLA'}
 
 
@@ -438,10 +439,16 @@ class GameData:
             info = self.get(info['shared_info']) or {}
         return []
 
-    def gmst(self, pattern):
-        """(editor id, value, plugin) of every game setting a plugin sets whose name matches the regex. Settings
-        no plugin sets keep the executable's default and are not here."""
+    def gmst(self, pattern, overrides=False):
+        """(editor id, value, plugin) of every game setting a plugin sets whose name matches the regex: the one the
+        game uses, or with `overrides` every plugin's, in load order. The game knows settings by name, so the last
+        one wins whatever its form id. Settings no plugin sets keep the executable's default and are not here."""
         want = re.compile(pattern, re.I)
-        for r in self.refs('GMST'):
-            if want.search(r.edid):
-                yield r.edid, self.decode(r).get('value'), r.plugin.name
+        if overrides:
+            refs = (Ref(self, pi, row) for pi in range(len(self.plugins))
+                    for row in np.flatnonzero(self.index(pi).sigs == b'GMST').tolist())
+            found = (r for r in refs if not r.deleted and want.search(r.edid))
+        else:
+            found = {r.edid.lower(): r for r in self.refs('GMST') if want.search(r.edid)}.values()
+        for r in found:
+            yield r.edid, self.decode(r).get('value'), r.plugin.name

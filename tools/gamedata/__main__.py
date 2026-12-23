@@ -1,7 +1,8 @@
 """python -I tools/gamedata <command>   (LS_DATA names the Data folder)
 
-records TYPE [--where field~regex] [--parent FORM] [--full]   get FORMID|EDID [--raw]   gmst PATTERN
+records TYPE [--where field~regex] [--parent FORM] [--full]   get FORMID|EDID [--raw]   gmst PATTERN [--all]
 strings ID [--plugin P]                       ba2 ls|x PATTERN [--archive GLOB] [--out DIR]
+All but ba2 take --profile DIR (the load order) and --fallback-ids.
 """
 import os
 import sys
@@ -132,7 +133,7 @@ def cmd_get(a):
 
 
 def cmd_gmst(a):
-    for edid, value, plugin in _game(a).gmst(a.pattern):
+    for edid, value, plugin in _game(a).gmst(a.pattern, a.all):
         print(f'{edid} = {value!r}  [{plugin}]')
 
 
@@ -215,6 +216,7 @@ def main():
     p.set_defaults(run=cmd_get)
     p = sub.add_parser('gmst', parents=[order], help='game settings that plugins set')
     p.add_argument('pattern')
+    p.add_argument('--all', action='store_true', help="every plugin's value, not only the winner")
     p.set_defaults(run=cmd_gmst)
     p = sub.add_parser('strings', parents=[order], help='a localized string by id')
     p.add_argument('id')
