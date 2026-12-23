@@ -1404,6 +1404,55 @@ static void TestLeftSites()
 	}
 }
 
+// A site that left at the limit after a visit only, and is discovered or examined where this DLL does not see the event.
+static void TestLeftAndTouched()
+{
+	for (const int how : { 0, 1, 2 }) {  // discovered without the DLL, examined without it, discovered in the frame before a save
+		Run r;
+		for (const std::uint32_t id : { 0xFF00F000u, 0xFF00F001u }) {
+			r.w.Add(id, 7, 3, 3 + (id & 1), id + 0x800000);
+			r.Create(id);
+			r.w.Stand(id);
+			r.Frame(2000);
+		}
+		r.w.Stand(0);
+		r.Frame(2000);
+		r.hour += 10;
+		r.Fill(2000);
+		const bool left = !r.Of(0xFF00F000) && !r.Of(0xFF00F001) && r.state.sites.tombs.size() == 2 && r.state.sites.tombs[0].flags == (kSite_Visited | kSite_Protected) && r.Goes(0xFF00F000);
+		r.hour += 10;
+		if (how == 1) {
+			r.w.sites[0xFF00F000].scanned = true;
+		} else {
+			r.w.SetFlags(0xFF80F000, 0x23);
+		}
+		if (how == 2) {
+			r.Mark(0xFF80F000);  // still in the queue when the save is made
+		} else {
+			r.state.backfillOwed = true;
+		}
+		r.Load();
+		r.Frame();
+		const Entry* const  e = r.Of(0xFF00F000);
+		const std::uint16_t mark = how == 1 ? kSite_Examined : kSite_Discovered;
+		bool ok = left && r.Precise() && e && (e->site.flags & (mark | kSite_Weak)) == mark && e->site.revivals == 1 && !r.Goes(0xFF00F000) && !r.Of(0xFF00F001) &&
+		          r.state.sites.entries.size() == 2000 && r.state.sites.tombs.size() == 2;
+		// It leaves again, with that mark: now the mark is the older one.
+		r.hour += 10;
+		if (e) r.Of(0xFF00F000)->site.lastTouchHour = 1;
+		r.w.Add(0xFF00F002, 7, 4, 4, 0xFF80F002);
+		r.Mark(0xFF80F002);
+		r.Frame();
+		ok &= !r.Of(0xFF00F000) && r.Of(0xFF00F002);
+		r.state.backfillOwed = true;
+		r.Load();
+		r.Frame();
+		Check(ok && r.Precise() && !r.Of(0xFF00F000) && Logged("LS 1 sites that had left the ledger at its limit stay out"),
+			how == 0 ? "limit: a site that left after a visit and is discovered without the DLL is entered by the backfill and kept; left once more with that mark it stays out" :
+			(how == 1 ? "limit: the same for one examined without the DLL" : "limit: the same for one whose discovery was still in the queue at a save"));
+	}
+}
+
 static void TestTombs()
 {
 	Run r;
@@ -1524,6 +1573,7 @@ void TestSites()
 	TestBackfill();
 	TestLimit();
 	TestLeftSites();
+	TestLeftAndTouched();
 	TestTombs();
 	TestWithSession();
 	// The marker's flag stores the backfill rests on (12.1 item 2); witnesses only, the DLL does not ask for them.

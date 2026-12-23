@@ -161,7 +161,7 @@ namespace ls::sites
 		void          Leave(Entry& entry, Removal why);
 		void          Protect(Entry& entry, std::uint32_t id);
 		void          DropPending(Book& book, const FormRef& instance);
-		bool          HasLeft(Book& book, std::uint32_t instance);  // it left the ledger at its limit, and nobody has touched it since
+		bool          HasLeft(Book& book, std::uint32_t instance, std::uint16_t marks);  // it left the ledger at its limit, and the engine has no newer mark; marks: of kSite_Discovered, kSite_Examined
 		bool          IsPlaced(Book& book, std::uint32_t instance);  // a site of the site manager, not a worldspace a plugin put there
 
 		// Discovery.cpp, Touch.cpp
