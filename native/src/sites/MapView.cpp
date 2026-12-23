@@ -36,7 +36,7 @@ namespace ls::sites
 		constexpr auto kIdentity = [](const MapSite& s) { return s.identity; };
 	}
 
-	MapView::MapView(const save::State& state, const save::FormEngine& forms, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp) :
+	MapView::MapView(const save::State& state, const save::PlugTable& plugins, const save::FormEngine& forms, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp) :
 		hour_(hour), stamp_(stamp)
 	{
 		if (world && world->Bound() && &world->State() == &state) {
@@ -65,7 +65,7 @@ namespace ls::sites
 			const auto [at, fresh] = known.try_emplace({ type, ref.plugin, ref.local }, 0u);
 			if (fresh && ref.Any()) {
 				void* form = nullptr;
-				if (save::FromDisk(forms, ref, state.plugins, at->second, form) != save::FormFault::Ok || !form || (type && game::At<std::uint8_t>(form, game::kForm_Type) != type)) {
+				if (save::FromDisk(forms, ref, plugins, at->second, form) != save::FormFault::Ok || !form || (type && game::At<std::uint8_t>(form, game::kForm_Type) != type)) {
 					at->second = 0;
 				}
 			}
@@ -174,10 +174,10 @@ namespace ls::sites
 
 	void MapSource::Forget() { Put(nullptr); }
 
-	void MapSource::Frame(const save::State& state, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp)
+	void MapSource::Frame(const save::State& state, const save::PlugTable& plugins, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp)
 	{
 		if (works_ && want_.exchange(false, std::memory_order_acq_rel)) {
-			Put(std::make_shared<const MapView>(state, forms_, world, hour, stamp));
+			Put(std::make_shared<const MapView>(state, plugins, forms_, world, hour, stamp));
 		}
 	}
 }

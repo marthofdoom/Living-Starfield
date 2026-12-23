@@ -3,6 +3,8 @@
 #include "GroupRows.h"
 #include "LoadWatch.h"
 #include "Log.h"
+#include "Patch.h"
+#include "Rules.h"
 #include "SaveSeats.h"
 #include "TravelSeats.h"
 
@@ -14,6 +16,13 @@ namespace ls::travel
 		const std::uint32_t* g_mainThread = nullptr;
 		void* const*         g_saveManager = nullptr;
 		game::ResetRunningFn g_resetRunning = nullptr;
+		ImageView            g_image;
+
+		void  LogLine(const char* line) { log::Line("LS %s", line); }
+		Steps Follow()
+		{
+			return FollowRules(g_image, [](std::uintptr_t address) { return patch::IsCode(reinterpret_cast<const void*>(address)); }, &LogLine);
+		}
 	}
 
 	LandEngine LandEngineAt(std::uintptr_t base)
@@ -26,10 +35,6 @@ namespace ls::travel
 		e.planetState = reinterpret_cast<void* const*>(at(kData_LandPlanetState));
 		e.player = reinterpret_cast<void* const*>(at(kData_LandPlayer));
 		e.nullCell = reinterpret_cast<const std::uint32_t*>(at(kData_NullCellHandle));
-		e.shipOf = reinterpret_cast<game::ShipOfFn>(at(kFn_ShipOf));
-		e.inSpace = reinterpret_cast<game::InSpaceFn>(at(kFn_InSpace));
-		e.jumps = reinterpret_cast<game::OfShipFn>(at(kFn_ShipJumps));
-		e.docked = reinterpret_cast<game::OfShipFn>(at(kFn_ShipDocked));
 		return e;
 	}
 
@@ -39,12 +44,18 @@ namespace ls::travel
 		return &g_trips;
 	}
 
-	void OpenLanding(std::uintptr_t base, void* dataHandler, bool works)
+	void OpenLanding(const AddressLibrary& library, const ImageView& image, void* dataHandler, bool works)
 	{
-		if (!works) {
+		if (!works || !RulesInPlace(library, image, &LogLine)) {
 			log::Line("LS !!!! no direct trips to known sites in this session");
 			return;
 		}
+		// Here for the log only: they are read again before each trip, and another plugin may come and go in between.
+		g_image = image;
+		if (const Steps steps = Follow(); steps.ok) {
+			log::Line("LS trips to sites follow the game's travel rules: %u places changed by another mod", steps.changed);
+		}
+		const auto base = reinterpret_cast<std::uintptr_t>(image.base);
 		g_mainThread = reinterpret_cast<const std::uint32_t*>(base + kChecks[kData_EngineMainThread].At());
 		g_saveManager = reinterpret_cast<void* const*>(base + kChecks[kData_SaveLoadManager].At());
 		g_resetRunning = reinterpret_cast<game::ResetRunningFn>(base + kChecks[kFn_ResetRunning].At());
@@ -54,11 +65,14 @@ namespace ls::travel
 		forms.fileOfId = reinterpret_cast<game::FileOfIdFn>(base + kSaveRows[kFn_FileOfId].At());
 		forms.localToRuntime = reinterpret_cast<game::LocalToRuntimeFn>(base + kSaveRows[kFn_LocalToRuntime].At());
 		forms.dataHandler = dataHandler;
-		g_trips.Open(forms, LandEngineAt(base), &OnMapTrip);
+		RuleEngine rules = RuleEngineAt(base);
+		rules.follow = &Follow;
+		g_trips.Open(forms, LandEngineAt(base), rules, &OnMapTrip);
 	}
 
 	bool            TravelToSite(std::uint64_t identity) { return g_trips.Ask(identity, save::LoadsStarted()); }
 	sites::TripSays LastTrip() { return g_trips.Says(); }
+	std::string     LastTripWhy() { return g_trips.Why(); }
 
 	// Fails closed: whatever is not as it should be leaves the trip waiting, and the frame job gives it up after a while.
 	void OnDrain(std::uint32_t thread)

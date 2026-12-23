@@ -34,7 +34,7 @@ namespace ls::dev
 				}
 				break;
 			case Order::Status:
-				log::Line("LS dev ls travel: %s", sites::Text(travel::LastTrip()));
+				log::Line("LS dev ls travel: %s, %s", sites::Text(travel::LastTrip()), travel::LastTripWhy().c_str());
 				break;
 			case Order::Map:
 				g_before = sites::Map().Latest();

@@ -19,6 +19,8 @@ namespace ls::notice
 		kFault_WriteFailed,
 		kFault_NewerFile,
 		kFault_LedgerGrown,
+		kFault_TripRules,
+		kFault_TripHalfway,
 		kFaultCount
 	};
 	const char* Text(Fault fault);  // ASCII, at most 120 characters

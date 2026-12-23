@@ -22,6 +22,7 @@ add_library(LivingStarfield SHARED
 	src/core/Notice.cpp
 	src/core/PatchBytes.cpp
 	src/core/PatchMemory.cpp
+	src/core/RuleRows.cpp
 	src/core/Seats.cpp
 	src/core/SiteRows.cpp
 	src/core/SpineRows.cpp
@@ -55,6 +56,7 @@ add_library(LivingStarfield SHARED
 	src/spine/Tick.cpp
 	src/travel/LandSeats.cpp
 	src/travel/Landing.cpp
+	src/travel/Rules.cpp
 	src/travel/TravelSeats.cpp
 	src/travel/Watcher.cpp
 	src/settings/Apply.cpp

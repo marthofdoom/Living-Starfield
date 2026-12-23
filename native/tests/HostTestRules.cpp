@@ -1,0 +1,222 @@
+// The game's fast-travel rules (travel/Rules.h) against the exe on Linux: where the rows' functions are called from, and what the
+// policy "log and follow" makes of planted bytes (Docs/PLAN-STARTER.md 10.1, 12.1 item 12). The order of the steps is in
+// HostTestMap.cpp, on stand-ins.
+#include "HostTest.h"
+
+#include "GroupRows.h"
+#include "Rules.h"
+#include "Version.h"
+
+#include <cstdio>
+#include <cstring>
+
+using namespace ls;
+using travel::Steps;
+
+namespace
+{
+	std::uint32_t Target(std::uint32_t at, std::uint32_t length, std::uint32_t tail = 0)  // a rel32 or rip operand at the end of an instruction, `tail` bytes before it
+	{
+		std::int32_t rel;
+		std::memcpy(&rel, g_image.data() + at + length - tail - 4, 4);
+		return static_cast<std::uint32_t>(static_cast<std::int64_t>(at) + length + rel);
+	}
+
+	std::vector<std::string> g_lines;
+	void                     Take(const char* line) { g_lines.push_back(line); }
+	bool                     Said(const char* part)
+	{
+		for (const std::string& l : g_lines) {
+			if (l.find(part) != std::string::npos) {
+				return true;
+			}
+		}
+		return false;
+	}
+	std::uintptr_t g_code = 0;  // the one address outside the image that holds code
+	std::uintptr_t g_first = 0, g_last = 0;
+	bool           IsCode(std::uintptr_t a) { return a == g_code || (a >= g_first && a < g_last); }
+}
+
+static void TestRuleCalls()
+{
+	struct Use
+	{
+		std::uint32_t row, at, length, tail;
+	};
+	// Two places of the engine for each function where the star map gives only one.
+	const Use uses[] = {
+		{ kRule_Allowed, 0x16BA64D, 5, 0 }, { kRule_DestinationOpen, 0x1688273, 5, 0 }, { kRule_DestinationOpen, 0x21050AF, 5, 0 }, { kRule_OrbitControl, 0x17E287C, 5, 0 },
+		{ kRule_TravelControl, 0x16BB715, 5, 0 }, { kRule_TravelControl, 0x16BB72A, 5, 0 }, { kRule_CourseMake, 0x155FBE0, 5, 0 }, { kRule_CourseMake, 0x16B71DF, 5, 0 },
+		{ kRule_CourseEnd, 0x15600C3, 5, 0 }, { kRule_CourseEnd, 0x16B84D5, 5, 0 }, { kRule_CourseAdd, 0x155FBF8, 5, 0 }, { kRule_CourseAdd, 0x16BA68E, 5, 0 },
+		{ kRule_CourseCost, 0x16BA69D, 5, 0 }, { kRule_CourseCost, 0x16BC1DB, 5, 0 }, { kRule_Undock, 0x16BC1CF, 5, 0 }, { kRule_Pay, 0x16BC20C, 5, 0 }, { kRule_Pay, 0x16D3C5E, 5, 0 },
+		{ kRule_FuelShip, 0x16BC1F8, 5, 0 }, { kRule_FuelShip, 0x17E7403, 5, 0 }, { kRule_CurrentBody, 0x2104F21, 5, 0 }, { kRule_PlayersShip, 0x17E74EA, 5, 0 }, { kRule_PlayersShip, 0x16BC222, 5, 0 },
+		{ kRule_RefOfHandle, 0x1884A6C, 5, 0 }, { kRule_RefRelease, 0x16BB842, 5, 0 }, { kRule_RefRelease, 0x17E741B, 5, 0 }, { kRule_FreeText, 0x16BACF1, 5, 0 }, { kRule_Incursion, 0x16BB79D, 5, 0 },
+		{ kRule_ShipPart, 0x16BB82B, 5, 0 }, { kRule_ShipPart, 0x210EDCC, 5, 0 }, { kRule_PartPower, 0x16BB84F, 5, 0 }, { kRule_ShipOf, 0x17E2847, 5, 0 }, { kRule_ShipOf, 0x17DED85, 5, 0 },
+		{ kRule_InSpace, 0x17E2859, 5, 0 }, { kRule_ShipJumps, 0x17E2865, 5, 0 }, { kRule_ShipDocked, 0x16BC1C3, 5, 0 }, { kRule_ShipDocked, 0x17E7608, 5, 0 }, { kRule_Land, 0x16BC5A6, 5, 0 },
+		{ kRule_Land, 0x1689434, 5, 0 }, { kRule_Controls, 0x17E286E, 7, 0 }, { kRule_Controls, 0x16BB70E, 7, 0 }, { kRule_LastShip, 0x16BC197, 6, 0 }, { kRule_LastShip, 0x17E04CF, 6, 0 },
+		{ kRule_Cruise, 0x16BB7F3, 7, 1 }, { kRule_GravPart, 0x16BB80B, 7, 0 }, { kRule_GravPart, 0x210EDB5, 7, 0 }, { kRule_TextClosed, 0x1A29457, 7, 0 }, { kRule_TextIncursion, 0x16BB7B4, 7, 0 },
+		{ kRule_TextFarTravel, 0x16BB7D0, 7, 0 }, { kRule_TextGravJump, 0x16BB7D9, 8, 0 }, { kRule_TextPower, 0x16BB85B, 7, 0 }, { kRule_TextDocked, 0x17E7614, 7, 0 },
+	};
+	bool seen[kRuleRowCount] = {}, ok = true;
+	for (const Use& u : uses) {
+		ok &= Target(u.at, u.length, u.tail) == kRuleRows[u.row].At();
+		seen[u.row] = true;
+	}
+	for (std::uint32_t i = 0; i < kRuleRowCount; ++i) {
+		ok &= seen[i] || (i >= kRule_SiteAllowed && i <= kRule_SitePay);
+	}
+	ok &= kRuleRows[kRule_SiteAllowed].At() == 0x16BA64D && kRuleRows[kRule_SiteBranch].At() == 0x16BA65B && kRuleRows[kRule_SiteAdd].At() == 0x16BA68E && kRuleRows[kRule_SiteCost].At() == 0x16BA69D &&
+	      kRuleRows[kRule_SitePay].At() == 0x16BC20C;
+	Check(ok, "rules: every function, global and text of the rows is what the engine's own code calls and reads at the places named in GAME-FACTS");
+	// god mode: the two reads of [0x5ED3D77] this build never copies; Debug.SetGodMode writes it (0x2003B60).
+	Check(Target(0x210ED87, 7, 1) == 0x5ED3D77 && Target(0x210ED9E, 7, 1) == 0x5F468B0, "rules: the fuel is free under the byte 0x5ED3D77, unless [0x5F468B0] is 5: the engine's own test, not ours");
+}
+
+static void TestFollow()
+{
+	std::vector<std::uint8_t> copy = g_image;
+	const ImageView           view{ copy.data(), static_cast<std::uint32_t>(copy.size()) };
+	const std::uint8_t*       base = copy.data();
+	g_first = reinterpret_cast<std::uintptr_t>(base) + 0x1000;
+	g_last = reinterpret_cast<std::uintptr_t>(base) + 0x3000000;
+	const auto at = [&](std::uint32_t rva) { return reinterpret_cast<std::uintptr_t>(base) + rva; };
+	const auto follow = [&] {
+		g_lines.clear();
+		return travel::FollowRules(view, &IsCode, &Take);
+	};
+	const auto same = [&](const Steps& s) {
+		return s.ok && s.allowed == at(0x17E73D0) && s.add == at(0x2104FF0) && s.cost == at(0x21058F0) && s.pay == at(0x210ED60) && s.answer == Steps::Answer::Asked;
+	};
+	Steps s = follow();
+	Check(same(s) && s.changed == 0 && g_lines.empty(), "follow: the exe as it is: four calls to the game's functions, nothing to tell");
+
+	// Plants bytes, looks, and puts the old ones back.
+	const auto plant = [&](std::uint32_t rva, const std::vector<std::uint8_t>& bytes) {
+		std::vector<std::uint8_t> old(copy.begin() + rva, copy.begin() + rva + static_cast<std::ptrdiff_t>(bytes.size()));
+		std::copy(bytes.begin(), bytes.end(), copy.begin() + rva);
+		const Steps r = follow();
+		std::copy(old.begin(), old.end(), copy.begin() + rva);
+		return r;
+	};
+	const auto rel = [&](std::uint8_t opcode, std::uint32_t from, std::uint32_t to) {
+		std::vector<std::uint8_t> b(5, opcode);
+		const std::int32_t        d = static_cast<std::int32_t>(to) - static_cast<std::int32_t>(from) - 5;
+		std::memcpy(b.data() + 1, &d, 4);
+		return b;
+	};
+	const auto far = [](std::vector<std::uint8_t> head, std::uintptr_t to, std::vector<std::uint8_t> tail) {
+		const auto* const p = reinterpret_cast<const std::uint8_t*>(&to);
+		head.insert(head.end(), p, p + 8);
+		head.insert(head.end(), tail.begin(), tail.end());
+		return head;
+	};
+	constexpr std::uint32_t kCave = 0x2000100, kData = 0x5000000;
+	const auto              foreign = reinterpret_cast<std::uintptr_t>(&TestFollow);
+	g_code = foreign;
+
+	// The functions.
+	bool jumps = true, nowhere = true, returns = true, bytes = true;
+	for (std::uint32_t i = 0; i < kRuleEntryCount; ++i) {
+		const std::uint32_t rva = kRuleRows[i].At();
+		for (const auto& b : { rel(0xE9, rva, kCave), far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign, {}), far({ 0x48, 0xB8 }, foreign, { 0xFF, 0xE0 }) }) {
+			s = plant(rva, b);
+			jumps &= same(s) && s.changed == 1 && g_lines.size() == 1 && Said("trips to sites follow a changed place: ") && Said("it jumps to other code") && Said(kRuleRows[i].name);
+		}
+		for (const auto& b : { rel(0xE9, rva, kData), far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign + 1, {}), far({ 0x48, 0xB8 }, foreign + 1, { 0xFF, 0xE0 }) }) {
+			nowhere &= !plant(rva, b).ok && Said("!!!! no trips to sites: ") && Said("not understood");
+		}
+		const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land;
+		for (const auto& b : { std::vector<std::uint8_t>{ 0xC3 }, { 0xB0, 0x01, 0xC3 }, { 0x31, 0xC0, 0xC3 }, { 0x33, 0xC0, 0xC3 }, { 0xB8, 1, 0, 0, 0, 0xC3 } }) {
+			s = plant(rva, b);
+			returns &= must ? !s.ok : (same(s) && s.changed == 1 && Said("it returns at once"));
+		}
+		for (std::uint32_t n = 0; n < 16; ++n) {
+			bytes &= !plant(rva + n, { static_cast<std::uint8_t>(copy[rva + n] ^ 0x10) }).ok && g_lines.size() == 1;
+		}
+	}
+	Check(jumps, "follow: each of the 24 functions with a jump to other code at its start, of three kinds: called as it is, with one line");
+	Check(nowhere, "follow: a jump to where no code is: no trips");
+	Check(returns, "follow: a function that returns at once is called as it is; a course that is not made or freed, and Land, are not");
+	Check(bytes, "follow: each of their 16 bytes, changed alone: no trips, one line");
+
+	// The calls.
+	struct Site
+	{
+		RuleRow row;
+		std::uintptr_t Steps::*step;
+	};
+	bool other = true, gone = true, wrong = true;
+	for (const Site& c : { Site{ kRule_SiteAllowed, &Steps::allowed }, { kRule_SiteAdd, &Steps::add }, { kRule_SiteCost, &Steps::cost }, { kRule_SitePay, &Steps::pay } }) {
+		const std::uint32_t rva = kRuleRows[c.row].At();
+		s = plant(rva, rel(0xE8, rva, kCave));
+		other &= s.ok && s.*c.step == at(kCave) && s.changed == 1 && Said("it calls other code");
+		s.*c.step = at(kRuleRows[c.row].targetRva);
+		other &= same(s);  // the other three as they were
+		for (const auto& b : { std::vector<std::uint8_t>{ 0x90, 0x90, 0x90, 0x90, 0x90 }, { 0x0F, 0x1F, 0x44, 0x00, 0x00 } }) {
+			s = plant(rva, b);
+			gone &= s.ok && s.*c.step == 0 && s.changed == 1 && Said("the call is gone");
+			s.*c.step = at(kRuleRows[c.row].targetRva);
+			gone &= same(s);
+		}
+		for (const auto& b : { rel(0xE8, rva, kData), rel(0xE9, rva, kCave), { 0x90, 0x90, 0x90, 0x90 }, { 0xB0, 0x01, 0x90, 0x90, 0x90 }, { 0xCC } }) {
+			wrong &= !plant(rva, b).ok && Said("!!!! no trips to sites: ") && Said("not understood");
+		}
+	}
+	Check(other, "follow: a call of the star map that leads to other code: ours goes there, the other steps stay");
+	Check(gone, "follow: a call replaced by nothing, five NOPs or one long one: that step is left out, the others stay");
+	Check(wrong, "follow: a call to where no code is, a jump, half a NOP and other code in its place: no trips");
+	plant(0x16BC20C, { 0xCC });
+	Check(g_lines.size() == 1 && g_lines[0] == "!!!! no trips to sites: the star map pays the fuel at 0x16BC20C: bytes [CC 4F 2B A5 00], expected [E8 4F 2B A5 00]: not understood",
+		"follow: the line names the place, its address, the bytes found and the bytes expected");
+
+	constexpr std::uint32_t kBranch = 0x16BA65B;
+	bool                    always = true, never = true, odd = true;
+	for (const auto& b : { std::vector<std::uint8_t>{ 0x84, 0xC0, 0xEB, 0x1B }, { 0x90, 0x90, 0xEB, 0x1B }, { 0xEB, 0x1D, 0x90, 0x90 }, { 0xEB, 0x1D } }) {
+		s = plant(kBranch, b);
+		always &= s.ok && s.answer == Steps::Answer::Always && s.changed == 1;
+	}
+	for (const auto& b : { std::vector<std::uint8_t>{ 0x84, 0xC0, 0x90, 0x90 }, { 0x90, 0x90, 0x90, 0x90 } }) {
+		s = plant(kBranch, b);
+		never &= s.ok && s.answer == Steps::Answer::Never && s.changed == 1;
+	}
+	for (const auto& b : { std::vector<std::uint8_t>{ 0x84, 0xC0, 0x74, 0x1B }, { 0x84, 0xC0, 0xEB, 0x1C }, { 0x85 }, { 0x84, 0xC0, 0x75, 0x1D } }) {
+		odd &= !plant(kBranch, b).ok;
+	}
+	Check(always && never && odd, "follow: the branch behind the first call: always on, never on, and anything else is no trip");
+
+	bool        ranges = true;
+	std::size_t n = 0;
+	for (const Range& r : kRuleRanges) {
+		for (std::uint32_t i = 0; i < r.size; ++i, ++n) {
+			ranges &= !plant(r.At() + i, { static_cast<std::uint8_t>(copy[r.At() + i] ^ 0x10) }).ok && g_lines.size() == 1 && Said(r.name);
+		}
+	}
+	char line[200];
+	std::snprintf(line, sizeof(line), "follow: each of the %zu bytes of the star map's own tests and of the layouts, changed alone: no trips", n);
+	Check(ranges && n > 300, line);
+	Check(same(follow()) && copy == g_image, "follow: the copy is the exe again");
+
+	// The ids, at data load.
+	std::vector<std::uint8_t> ids = g_libBytes;
+	bool                      all = travel::RulesInPlace(g_library, view, &Take);
+	const auto                moved = [&](std::uint32_t id) {
+		std::uint32_t rva = 0;
+		std::memcpy(&rva, ids.data() + 96 + id * 4, 4);
+		const std::uint32_t wrongRva = rva + 8;
+		std::memcpy(ids.data() + 96 + id * 4, &wrongRva, 4);
+		AddressLibrary lib;
+		g_lines.clear();
+		all &= !lib.Load(ids.data(), ids.size(), kGameVersion) && !travel::RulesInPlace(lib, view, &Take) && !g_lines.empty();
+		std::memcpy(ids.data() + 96 + id * 4, &rva, 4);
+	};
+	for (const Seat& r : kRuleRows) moved(r.id);
+	for (const Range& r : kRuleRanges) moved(r.id);
+	Check(all, "rules: each id that has moved is refused at data load");
+}
+
+void TestRules()
+{
+	TestRuleCalls();
+	TestFollow();
+}

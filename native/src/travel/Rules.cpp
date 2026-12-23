@@ -1,0 +1,369 @@
+#include "Rules.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <type_traits>
+
+namespace ls::travel
+{
+	namespace
+	{
+		// The engine's course (0x2104ED0; ranges of kRuleSet).
+		constexpr std::size_t kCourse_Star = 0x0;
+		constexpr std::size_t kCourse_Body = 0x4;
+		constexpr std::size_t kCourse_LegCount = 0x28;
+		constexpr std::size_t kCourse_Legs = 0x30;
+		constexpr std::size_t kCourse_Cost = 0x70;
+		constexpr std::size_t kCourse_Fuel = 0x74;
+		constexpr std::size_t kCourse_Verdict = 0xE8;
+		constexpr std::size_t kLegSize = 0x28;  // star +0, body +4
+
+		constexpr std::uint32_t kControl_Orbit = 0x100;
+		constexpr std::uint32_t kControl_GravJump = 0x4000;
+		constexpr std::uint32_t kControl_FarTravel = 0x8000;
+		constexpr std::uint8_t  kType_ActorValue = 0x6D;
+
+		constexpr std::uint32_t kCall = 5, kEntry = 16;
+
+		struct Place
+		{
+			const Seat&         row;
+			const std::uint8_t* at;
+
+			bool Is(std::initializer_list<std::uint8_t> bytes, std::uint32_t from = 0) const
+			{
+				return std::equal(bytes.begin(), bytes.end(), at + from);
+			}
+			std::uintptr_t Relative() const  // E8 or E9 rel32
+			{
+				return reinterpret_cast<std::uintptr_t>(at) + kCall + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(game::At<std::int32_t>(at, 1)));
+			}
+			bool Vanilla() const { return std::memcmp(at, row.bytes, row.byteCount) == 0; }
+		};
+
+		void Tell(LineSink out, bool followed, const char* name, std::uint32_t rva, const std::uint8_t* found, const std::uint8_t* vanilla, std::uint32_t size, const char* means)
+		{
+			char       a[64] = {}, b[64] = {}, line[400];
+			const auto hex = [size](const std::uint8_t* p, char* to) {
+				for (std::uint32_t i = 0; i < size; ++i) {
+					std::snprintf(to + i * 3, 4, i + 1 < size ? "%02X " : "%02X", p[i]);
+				}
+			};
+			hex(found, a);
+			hex(vanilla, b);
+			std::snprintf(line, sizeof(line), "%s: %s at 0x%X: bytes [%s], expected [%s]: %s", followed ? "trips to sites follow a changed place" : "!!!! no trips to sites", name, rva, a, b, means);
+			out(line);
+		}
+	}
+
+	Steps FollowRules(const ImageView& image, bool (*isCode)(std::uintptr_t), LineSink out)
+	{
+		Steps      steps;
+		bool       ok = true;
+		const auto place = [&](std::uint32_t row) { return Place{ kRuleRows[row], image.base + kRuleRows[row].At() }; };
+		const auto tell = [&](const Place& p, const char* means) {
+			Tell(out, means != nullptr, p.row.name, p.row.At(), p.at, p.row.bytes, p.row.byteCount, means ? means : "not understood");
+			steps.changed += means != nullptr;
+			ok &= means != nullptr;
+		};
+
+		// The functions. Every caller runs what is there now, the star map and we alike; what must be known is that it still is one.
+		for (std::uint32_t i = 0; i < kRuleEntryCount; ++i) {
+			const Place p = place(i);
+			if (p.Vanilla()) {
+				continue;
+			}
+			std::uintptr_t to = 0;
+			if (p.Is({ 0xE9 })) {
+				to = p.Relative();
+			} else if (p.Is({ 0xFF, 0x25, 0, 0, 0, 0 })) {
+				to = game::At<std::uintptr_t>(p.at, 6);
+			} else if (p.Is({ 0x48, 0xB8 }) && p.Is({ 0xFF, 0xE0 }, 10)) {
+				to = game::At<std::uintptr_t>(p.at, 2);
+			}
+			const bool returns = p.Is({ 0xC3 }) || (p.Is({ 0xB0 }) && p.Is({ 0xC3 }, 2)) || (p.Is({ 0xB8 }) && p.Is({ 0xC3 }, 5)) || p.Is({ 0x31, 0xC0, 0xC3 }) || p.Is({ 0x33, 0xC0, 0xC3 });
+			// A course that is not made, or not freed, is nothing the star map could work with.
+			const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land;
+			tell(p, to && isCode(to) ? "it jumps to other code" : (returns && !must ? "it returns at once" : nullptr));
+		}
+
+		// The star map's calls.
+		const auto call = [&](std::uint32_t row) -> std::uintptr_t {
+			const Place p = place(row);
+			if (p.Vanilla()) {
+				return p.Relative();
+			}
+			if (p.Is({ 0xE8 }) && isCode(p.Relative())) {
+				tell(p, "it calls other code");
+				return p.Relative();
+			}
+			const bool gone = p.Is({ 0x90, 0x90, 0x90, 0x90, 0x90 }) || p.Is({ 0x0F, 0x1F, 0x44, 0x00, 0x00 });
+			tell(p, gone ? "the call is gone" : nullptr);
+			return 0;
+		};
+		steps.allowed = call(kRule_SiteAllowed);
+		steps.add = call(kRule_SiteAdd);
+		steps.cost = call(kRule_SiteCost);
+		steps.pay = call(kRule_SitePay);
+
+		// test al, al; jne +0x1B: over the message and the way out.
+		if (const Place p = place(kRule_SiteBranch); !p.Vanilla()) {
+			const bool test = p.Is({ 0x84, 0xC0 }) || p.Is({ 0x90, 0x90 });
+			if ((test && p.Is({ 0xEB, 0x1B }, 2)) || p.Is({ 0xEB, 0x1D })) {
+				steps.answer = Steps::Answer::Always;
+				tell(p, "it always goes on");
+			} else if (test && p.Is({ 0x90, 0x90 }, 2)) {
+				steps.answer = Steps::Answer::Never;
+				tell(p, "it never goes on");
+			} else {
+				tell(p, nullptr);
+			}
+		}
+
+		// The rest of what the star map does around them, and the layouts: as it is, or no trip.
+		for (const Range& r : kRuleRanges) {
+			const std::uint8_t* const at = image.base + r.At();
+			for (std::uint32_t i = 0; i < r.size; ++i) {
+				if (at[i] != r.bytes[i]) {
+					const std::uint32_t from = i < kEntry ? 0 : i - kEntry / 2;
+					Tell(out, false, r.name, r.At() + from, at + from, r.bytes + from, r.size - from < kEntry ? r.size - from : kEntry, "not understood");
+					ok = false;
+					break;
+				}
+			}
+		}
+		steps.ok = ok;
+		return steps;
+	}
+
+	bool RulesInPlace(const AddressLibrary& library, const ImageView& image, LineSink out)
+	{
+		bool good = true;
+		char line[400];
+		for (const Seat& row : kRuleRows) {
+			if (!VerifySeat(row, library, image, line, sizeof(line))) {
+				out(line);
+				good = false;
+			}
+		}
+		for (const Range& r : kRuleRanges) {
+			if (library.Rva(r.id) != r.rva || r.At() + r.size > image.size) {
+				std::snprintf(line, sizeof(line), "%s: id %u resolves to 0x%X, expected 0x%X", r.name, r.id, library.Rva(r.id), r.rva);
+				out(line);
+				good = false;
+			}
+		}
+		return good;
+	}
+
+	RuleEngine RuleEngineAt(std::uintptr_t base)
+	{
+		const auto set = [base](auto& to, RuleRow row) { to = reinterpret_cast<std::remove_reference_t<decltype(to)>>(base + kRuleRows[row].At()); };
+		RuleEngine e;
+		set(e.open, kRule_DestinationOpen);
+		set(e.orbitControl, kRule_OrbitControl);
+		set(e.travelControl, kRule_TravelControl);
+		set(e.makeCourse, kRule_CourseMake);
+		set(e.endCourse, kRule_CourseEnd);
+		set(e.costCourse, kRule_CourseCost);
+		set(e.undock, kRule_Undock);
+		set(e.payingShip, kRule_FuelShip);
+		set(e.refOfHandle, kRule_RefOfHandle);
+		set(e.release, kRule_RefRelease);
+		set(e.freeText, kRule_FreeText);
+		set(e.incursion, kRule_Incursion);
+		set(e.shipPart, kRule_ShipPart);
+		set(e.power, kRule_PartPower);
+		set(e.currentBody, kRule_CurrentBody);
+		set(e.shipOf, kRule_ShipOf);
+		set(e.inSpace, kRule_InSpace);
+		set(e.jumps, kRule_ShipJumps);
+		set(e.docked, kRule_ShipDocked);
+		set(e.playersShip, kRule_PlayersShip);
+		set(e.controls, kRule_Controls);
+		set(e.lastShip, kRule_LastShip);
+		set(e.cruise, kRule_Cruise);
+		set(e.gravPart, kRule_GravPart);
+		set(e.closed, kRule_TextClosed);
+		set(e.incursionText, kRule_TextIncursion);
+		set(e.gravJump, kRule_TextGravJump);
+		set(e.farTravel, kRule_TextFarTravel);
+		set(e.noPower, kRule_TextPower);
+		set(e.dockedText, kRule_TextDocked);
+		e.player = reinterpret_cast<void* const*>(base + kLandRows[kData_LandPlayer].At());
+		return e;
+	}
+
+	const char* Text(RuleSays says)
+	{
+		switch (says) {
+		case RuleSays::Go: return "go";
+		case RuleSays::Changed: return "another mod has changed the game's travel code";
+		case RuleSays::Jumps: return "the ship is in a grav jump";
+		case RuleSays::Docked: return "the ship is docked";
+		case RuleSays::NotAllowed: return "the game does not allow fast travel now";
+		case RuleSays::NoControl: return "travel is switched off now";
+		case RuleSays::Closed: return "the place is closed to fast travel";
+		case RuleSays::There: return "you are at that body already";
+		case RuleSays::NoCourse: return "no course can be set to it";
+		case RuleSays::Fuel: return "the ship holds too little fuel for the route";
+		case RuleSays::Range: return "a jump of the route is out of the ship's range";
+		case RuleSays::Unexplored: return "the route leads through an unexplored system";
+		case RuleSays::NoPower: return "the grav drive has no power";
+		}
+		return "";
+	}
+
+	Rules::~Rules()
+	{
+		if (course_) {
+			e_.endCourse(room_);
+		}
+		if (ship_) {
+			e_.release(ship_);
+		}
+	}
+
+	RuleSays Rules::Say(RuleSays says, const char* const* text)
+	{
+		const char* const words = text ? *text : nullptr;
+		why_ = words && *words ? words : Text(says);
+		return says;
+	}
+
+	// 0x16BA641 to 0x16BA675. The string is the engine's own kind: 16 bytes, the text inline or behind a pointer.
+	RuleSays Rules::AskGame(std::uint32_t body)
+	{
+		bool allowed = true;
+		if (steps_.allowed) {
+			alignas(8) char text[16] = {};
+			text[0xC] = 1;
+			allowed = reinterpret_cast<AllowedFn>(steps_.allowed)(body, false, false, text);
+			char* const far = game::At<std::uint16_t>(text, 0xC) > 0xC ? game::At<char*>(text, 0) : nullptr;
+			const char* words = far ? far : text;
+			Say(RuleSays::NotAllowed, &words);
+			if (far) {
+				e_.freeText(far);
+			}
+		} else {
+			Say(RuleSays::NotAllowed);
+		}
+		if (steps_.answer != Steps::Answer::Asked) {
+			allowed = steps_.answer == Steps::Answer::Always;
+		}
+		return allowed ? RuleSays::Go : RuleSays::NotAllowed;
+	}
+
+	// 0x16BB6C0, the travel button: only for another body than the one the player is at.
+	RuleSays Rules::AskButton()
+	{
+		const auto* const last = Course<const std::uint8_t*>(kCourse_Legs) + (Course<std::uint32_t>(kCourse_LegCount) - 1) * kLegSize;
+		const auto        star = game::At<std::uint32_t>(last, 0), body = game::At<std::uint32_t>(last, 4);
+		const auto        here = Course<std::uint32_t>(kCourse_Body);
+		if (body == 0 || body == here) {
+			return RuleSays::Go;
+		}
+		void* const controls = *e_.controls;
+		const bool  jump = e_.travelControl(controls, kControl_GravJump), far = e_.travelControl(controls, kControl_FarTravel);
+		const bool  sameStar = star == Course<std::uint32_t>(kCourse_Star);
+		if (!far && (sameStar || !jump)) {
+			return Say(RuleSays::NoControl, e_.incursion(here) ? e_.incursionText : (sameStar ? e_.farTravel : e_.gravJump));
+		}
+		if (*e_.cruise) {
+			void* const value = *e_.gravPart;
+			void* const part = e_.shipPart(ship_, value && game::At<std::uint8_t>(value, game::kForm_Type) == kType_ActorValue ? value : nullptr);
+			if (!part || e_.power(part) <= 0) {
+				return Say(RuleSays::NoPower, e_.noPower);
+			}
+		}
+		return RuleSays::Go;
+	}
+
+	RuleSays Rules::Ask(std::uint32_t body)
+	{
+		steps_ = e_.follow();
+		if (!steps_.ok) {
+			return Say(RuleSays::Changed);
+		}
+		void* const ship = e_.shipOf(*e_.player, true);
+		const bool  inSpace = ship && e_.inSpace(ship, false);
+		if (inSpace && e_.jumps(ship)) {
+			return Say(RuleSays::Jumps);
+		}
+		std::uint32_t here = 0;
+		e_.currentBody(&here);
+		if (inSpace && here == body) {
+			// The landing from the orbit (0x1689370, 0x17E2810). A station counts as docked too, and there is nothing to cast off.
+			if (e_.playersShip(ship) && e_.docked(ship)) {
+				return Say(RuleSays::Docked, e_.dockedText);
+			}
+			if (!e_.orbitControl(*e_.controls, kControl_Orbit)) {
+				return Say(RuleSays::NoControl);
+			}
+			return e_.open(body, true) ? RuleSays::Go : Say(RuleSays::Closed, e_.closed);
+		}
+
+		if (AskGame(body) != RuleSays::Go) {
+			return RuleSays::NotAllowed;
+		}
+		if (!e_.open(body, true)) {  // of a place on a surface: the star map asks when it shows one (0x1688273)
+			return Say(RuleSays::Closed, e_.closed);
+		}
+		e_.makeCourse(room_);
+		course_ = true;
+		e_.payingShip(&ship_);
+		if (!steps_.add) {
+			return Say(RuleSays::NoCourse);  // the star map's own course stays empty, and its travel button does nothing
+		}
+		switch (reinterpret_cast<CourseAddFn>(steps_.add)(room_, body)) {
+		case 0: break;
+		case 2: return Say(RuleSays::There);
+		case 6: return Say(RuleSays::Closed, e_.closed);
+		default: return Say(RuleSays::NoCourse);
+		}
+		if (steps_.cost) {
+			reinterpret_cast<CourseFn>(steps_.cost)(room_);
+		}
+		switch (Course<std::uint32_t>(kCourse_Verdict)) {
+		case 0: break;
+		case 1: return Say(RuleSays::Fuel);
+		case 2: return Say(RuleSays::Range);
+		case 3: return Say(RuleSays::Unexplored);
+		default: return Say(RuleSays::NoCourse);
+		}
+		if (Course<std::uint32_t>(kCourse_LegCount) == 0) {
+			return Say(RuleSays::NoCourse);
+		}
+		return AskButton();
+	}
+
+	// 0x16BC1C0 to 0x16BC1DB.
+	void Rules::Leave()
+	{
+		if (!course_) {
+			return;
+		}
+		void* last = nullptr;
+		e_.refOfHandle(&last, e_.lastShip);
+		if (last) {
+			if (e_.docked(last)) {
+				e_.undock(last);
+			}
+			e_.release(last);
+		}
+		e_.costCourse(room_);
+	}
+
+	std::uint32_t Rules::Fuel() const { return course_ ? Course<std::uint32_t>(kCourse_Fuel) : 0; }
+
+	bool Rules::Pay()
+	{
+		if (!course_ || !steps_.pay || !ship_) {
+			return false;
+		}
+		reinterpret_cast<PayFn>(steps_.pay)(ship_, room_ + kCourse_Cost);
+		return true;
+	}
+}

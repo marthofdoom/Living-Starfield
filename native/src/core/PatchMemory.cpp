@@ -56,4 +56,14 @@ namespace ls::patch
 		const DWORD protect = info.Protect & 0xFF;
 		return info.State == MEM_COMMIT && (protect == PAGE_EXECUTE_READWRITE || protect == PAGE_EXECUTE_WRITECOPY) && end <= regionEnd;
 	}
+
+	bool IsCode(const void* address)
+	{
+		MEMORY_BASIC_INFORMATION info{};
+		if (!address || !VirtualQuery(address, &info, sizeof(info))) {
+			return false;
+		}
+		constexpr DWORD kExecute = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+		return info.State == MEM_COMMIT && (info.Protect & kExecute) != 0 && (info.Protect & PAGE_GUARD) == 0;
+	}
 }

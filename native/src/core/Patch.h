@@ -49,4 +49,6 @@ namespace ls::patch
 
 	// True when the whole block is committed, writable and executable.
 	bool IsWritableCode(const void* address, std::size_t size);
+	// True when the byte is committed and may be executed.
+	bool IsCode(const void* address);
 }

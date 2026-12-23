@@ -34,10 +34,6 @@ namespace ls::travel
 		void* const*         planetState = nullptr;
 		void* const*         player = nullptr;
 		const std::uint32_t* nullCell = nullptr;
-		// The ship. As the star map asks them before its own landing; null in the dev build's stand-ins, which do not ask.
-		game::ShipOfFn       shipOf = nullptr;
-		game::InSpaceFn      inSpace = nullptr;
-		game::OfShipFn       jumps = nullptr, docked = nullptr;
 	};
 
 	struct LandState  // plain reads of the player and the planet state
@@ -46,22 +42,13 @@ namespace ls::travel
 		bool          inWorld = false;  // the player is in a cell
 		bool          travelPending = false;
 		std::uint32_t body = 0, lockOwner = 0, lockWord = 0;
+		double        place[2] = {};    // on that body
 	};
 	inline constexpr std::uint32_t kLockWriterBits = 0xFFC00000;  // of LandState::lockWord (0x78BB02)
 
 	LandState ReadLandState(const LandEngine& engine);
 	// Land would wait for the lock, or meet a trip that is under way already.
 	inline bool LandBusy(const LandState& s) { return !s.have || s.travelPending || s.lockOwner != 0 || (s.lockWord & kLockWriterBits) != 0; }
-
-	// Why no landing may start from the ship the player is in, or None. In space the star map refuses a ship in a grav jump
-	// (0x17E2810) and undocks a docked one before it lands (0x16BC1C3); we undock nothing. A station counts as a docked ship.
-	enum class ShipSays : std::uint8_t
-	{
-		Nothing,
-		Jumps,
-		Docked,
-	};
-	ShipSays AskShip(const LandEngine& engine);  // the engine main thread, seat T5
 
 	// The body id of a planet's form. It is a run-time id of the galaxy database: asked at every call, never kept. Null, or why not.
 	const char* BodyOf(const LandEngine& engine, std::uint32_t planetForm, std::uint32_t& body);
@@ -71,4 +58,11 @@ namespace ls::travel
 
 	// Null: the game has asked for the travel. Else why not: a cell handle alone does not prove it (PLAN-LANDING 1.1).
 	const char* LandRefused(const LandEngine& engine, const LandOut& out, std::uint32_t body, const LandState& after);
+	// After a refusal: Land has set the planet state to the new place and left it there, without the player. It does that in three
+	// of its ways out: no cell, a cell that does not resolve, and on foot, with a home ship, no landing marker near the place. The
+	// engine finds or makes that marker inside the call, after it has set the planet, so none of them can be asked for before.
+	inline bool LandLeftHalfway(const LandState& before, const LandState& after)
+	{
+		return before.body != after.body || before.place[0] != after.place[0] || before.place[1] != after.place[1];
+	}
 }

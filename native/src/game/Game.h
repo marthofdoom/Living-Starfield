@@ -132,6 +132,7 @@ namespace ls::game
 
 	// Planet state [0x5FD9C30]: the body whose surface is loaded
 	inline constexpr std::size_t kPlanetState_Body = 0x80;  // u32
+	inline constexpr std::size_t kPlanetState_Place = 0xB0;  // 2 x f64: the place on it, set together with the body (0x78B532)
 	// and its write lock: the thread id of the writer and the lock word (0x78B077, 0x22CC3E0)
 	inline constexpr std::size_t kPlanetState_LockOwner = 0x24;  // u32
 	inline constexpr std::size_t kPlanetState_LockWord = 0x28;   // u32

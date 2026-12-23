@@ -1,6 +1,7 @@
 #include "Travel.h"
 
 #include "Log.h"
+#include "Notice.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,10 +17,10 @@ namespace ls::sites
 		case TripSays::Unknown: return "no such site";
 		case TripSays::NotKnown: return "neither discovered nor examined";
 		case TripSays::NoPlace: return "its place is not known";
-		case TripSays::Jumps: return "the ship is in a grav jump";
-		case TripSays::Docked: return "the ship is docked";
+		case TripSays::Rules: return "the game's travel rules";
 		case TripSays::Busy: return "the game was busy for too long";
 		case TripSays::Refused: return "the game refused the landing";
+		case TripSays::Halfway: return "the game refused the landing halfway";
 		case TripSays::Loaded: return "a load has begun";
 		case TripSays::Off: return "the landing call is not installed";
 		}
@@ -44,10 +45,11 @@ namespace ls::sites
 		says_.store(TripSays::Off, std::memory_order_release);
 	}
 
-	void Traveler::Open(const save::FormEngine& forms, const travel::LandEngine& land, ChargeFn charge)
+	void Traveler::Open(const save::FormEngine& forms, const travel::LandEngine& land, const travel::RuleEngine& rules, ChargeFn charge)
 	{
 		forms_ = forms;
 		land_ = land;
+		rules_ = rules;
 		charge_ = charge;
 		says_.store(TripSays::Nothing, std::memory_order_release);
 		works_.store(true, std::memory_order_release);
@@ -69,11 +71,21 @@ namespace ls::sites
 	void Traveler::End(TripSays says, const char* why)
 	{
 		log::Line("LS travel site=%016llX %s: %s%s%s", static_cast<unsigned long long>(identity_), says == TripSays::Going ? "ok" : "refused", Text(says), why ? ", " : "", why ? why : "");
+		{
+			const std::lock_guard hold(textLock_);
+			text_ = why ? why : "";
+		}
 		says_.store(says, std::memory_order_release);
 		step_.store(Step::Idle, std::memory_order_release);
 	}
 
-	void Traveler::Frame(const save::State& state, std::uint32_t stamp, std::uint64_t nowMs)
+	std::string Traveler::Why() const
+	{
+		const std::lock_guard hold(textLock_);
+		return Says() == TripSays::Rules ? text_ : Text(Says());
+	}
+
+	void Traveler::Frame(const save::State& state, const save::PlugTable& plugins, std::uint32_t stamp, std::uint64_t nowMs)
 	{
 		const Step step = step_.load(std::memory_order_acquire);
 		if (step != Step::Asked && step != Step::Posted) {
@@ -98,7 +110,7 @@ namespace ls::sites
 			return End(says, nullptr);
 		}
 		void* form = nullptr;
-		if (save::FromDisk(forms_, s.planet, state.plugins, planet_, form) != save::FormFault::Ok || !form || game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_Planet) {
+		if (save::FromDisk(forms_, s.planet, plugins, planet_, form) != save::FormFault::Ok || !form || game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_Planet) {
 			return End(TripSays::NoPlace, "its planet is not in this game");
 		}
 		longitude_ = s.longitude;
@@ -112,7 +124,9 @@ namespace ls::sites
 	// Logs: it runs on the frame job's thread and never inside it.
 	void Traveler::OnDrain(std::uint32_t stamp, std::uint32_t thread)
 	{
-		if (!Posted()) {
+		// From here to End the trip is the drain's alone: no frame job may give it up, whatever the engine runs inside its calls.
+		Step posted = Step::Posted;
+		if (!step_.compare_exchange_strong(posted, Step::Running, std::memory_order_acq_rel)) {
 			return;
 		}
 		if (stamp != stamp_) {
@@ -121,23 +135,44 @@ namespace ls::sites
 		const travel::LandState before = travel::ReadLandState(land_);
 		if (travel::LandBusy(before) || !before.inWorld) {
 			++tries_;
+			step_.store(Step::Posted, std::memory_order_release);
 			return;
-		}
-		switch (travel::AskShip(land_)) {
-		case travel::ShipSays::Jumps: return End(TripSays::Jumps, nullptr);
-		case travel::ShipSays::Docked: return End(TripSays::Docked, nullptr);
-		case travel::ShipSays::Nothing: break;
 		}
 		std::uint32_t body = 0;
 		if (const char* const why = travel::BodyOf(land_, planet_, body)) {
 			return End(TripSays::NoPlace, why);
 		}
+		travel::Rules rules(rules_);
+		switch (rules.Ask(body)) {
+		case travel::RuleSays::Go: return Land(body, before, rules, thread);
+		case travel::RuleSays::Changed: notice::Raise(notice::kFault_TripRules); [[fallthrough]];
+		default: return End(TripSays::Rules, rules.Why().c_str());
+		}
+	}
+
+	void Traveler::Land(std::uint32_t body, const travel::LandState& before, travel::Rules& rules, std::uint32_t thread)
+	{
+		rules.Leave();
+		const std::uint32_t fuel = rules.Fuel();
 		// Written before the call: after a hang or a crash inside it this line is the last one.
-		log::Line("LS travel site=%016llX lands: body=%u from=%u tries=%u tid=%u", static_cast<unsigned long long>(identity_), body, before.body, tries_, thread);
+		log::Line("LS travel site=%016llX lands: body=%u from=%u %s=%u tries=%u tid=%u", static_cast<unsigned long long>(identity_), body, before.body, rules.InOrbit() ? "orbit fuel" : "fuel", fuel, tries_,
+			thread);
 		travel::LandOut out;
 		travel::CallLand(land_, out, body, longitude_, latitude_);
-		if (const char* const why = travel::LandRefused(land_, out, body, travel::ReadLandState(land_))) {
-			return End(TripSays::Refused, why);
+		const travel::LandState after = travel::ReadLandState(land_);
+		if (const char* const why = travel::LandRefused(land_, out, body, after)) {
+			if (!travel::LandLeftHalfway(before, after)) {
+				return End(TripSays::Refused, why);
+			}
+			log::Line("LS !!!! the landing was refused after the game had set body %u, place %.6f %.6f (before: %u, %.6f %.6f): the player is still where they were, load a save", after.body, after.place[0],
+				after.place[1], before.body, before.place[0], before.place[1]);
+			notice::Raise(notice::kFault_TripHalfway);
+			return End(TripSays::Halfway, why);
+		}
+		// The star map pays first and then lands. We pay for a trip that is made: the game's own function takes the fuel, or takes
+		// none when its rules or a mod say so.
+		if (!rules.Pay() && fuel) {
+			log::Line("LS travel site=%016llX nothing is paid: the star map does not pay either", static_cast<unsigned long long>(identity_));
 		}
 		charge_(thread);  // a trip like the star map's (16.3): the watcher charges it when the player is at another body
 		End(TripSays::Going, nullptr);

@@ -82,18 +82,98 @@ namespace
 		Put<const char*>(block, i * 0x130 + 0x50, lines.back()->c_str());
 		Put<std::uint64_t>(Image(), kConsoleQueued, i + 1);
 	}
-	alignas(16) std::uint8_t g_ship[0x200];
+	alignas(16) std::uint8_t g_ship[0x200], g_dockedShip[0x200], g_controls[0x100], g_gravDrive[0x40];
 	bool                     g_aboard = false, g_inSpace = false, g_jumps = false, g_docked = false;
 	int                      g_badShipCalls = 0;
 
-	void ScenarioMapTrip()
+	// The engine's travel rules (travel/Rules.h). The redirects lie at the start of the engine's functions: to the plugin they are
+	// another mod's jumps, which it follows. They are out while it looks at data load.
+	bool          g_allows = true, g_open = true, g_otherDocked = false;
+	std::uint32_t g_verdict = 0, g_paid = 0, g_paidElsewhere = 0, g_controlMask = 0xFFFFFFFF;
+	int           g_shipRefs = 0, g_courses = 0, g_texts = 0;
+	std::string   g_order;
+	std::uint8_t  g_legs[0x28];
+	constexpr std::uint32_t kElsewhere = 0x16CD570;  // code of the game that nothing calls here
+	void RuleModel()
 	{
-		using namespace twosites;
 		const auto over = [](std::uint32_t at, const void* to) { g_lateRedirects.push_back({ at, {}, to, {}, 0 }); };
 		over(0x2116840, reinterpret_cast<const void*>(+[](void* player, bool any) -> void* { return g_badShipCalls += player != g_player || !any || !g_drainRan, g_aboard ? g_ship : nullptr; }));
 		over(0xB58D50, reinterpret_cast<const void*>(+[](void* ref, bool any) -> bool { return g_badShipCalls += ref != g_ship || any, g_inSpace; }));
 		over(0x211A7B0, reinterpret_cast<const void*>(+[](void* ship) -> bool { return g_badShipCalls += ship != g_ship, g_jumps; }));
-		over(0x2139810, reinterpret_cast<const void*>(+[](void* ship) -> bool { return g_badShipCalls += ship != g_ship, g_docked; }));
+		over(0x2139810, reinterpret_cast<const void*>(+[](void* ship) -> bool { return g_badShipCalls += ship != g_ship && ship != g_dockedShip, ship == g_ship ? g_docked : g_otherDocked; }));
+		over(0x2116770, reinterpret_cast<const void*>(+[](void* ship) -> bool { return ship == g_ship; }));
+		over(0x17E73D0, reinterpret_cast<const void*>(+[](std::uint32_t body, bool a, bool b, std::uint8_t* text) -> bool {
+			g_order += "allowed ";
+			g_badShipCalls += body != twosites::kBody || a || b || Get<std::uint64_t>(text, 0) != 0 || Get<std::uint32_t>(text, 0xC) != 1;
+			if (!g_allows) {
+				static char words[] = "You cannot fast travel during combat!";
+				Put<char*>(text, 0, words);
+				Put<std::uint16_t>(text, 0xC, sizeof(words));
+				++g_texts;
+			}
+			return g_allows;
+		}));
+		over(0x22C7560, reinterpret_cast<const void*>(+[](void*) { --g_texts; }));
+		over(0x17E72D0, reinterpret_cast<const void*>(+[](std::uint32_t body, bool surface) -> bool { return g_badShipCalls += body != twosites::kBody || !surface, g_open; }));
+		const auto control = +[](void* controls, std::uint32_t mask) -> bool { return g_badShipCalls += controls != g_controls, (g_controlMask & mask) != 0; };
+		over(0x22F72E0, reinterpret_cast<const void*>(control));
+		over(0x22F7380, reinterpret_cast<const void*>(control));
+		over(0x2104ED0, reinterpret_cast<const void*>(+[](std::uint8_t* course) -> void* {
+			g_order += "make ";
+			Put<std::uint32_t>(course, 0, 11);
+			Put<std::uint32_t>(course, 4, g_whereabouts);
+			return ++g_courses, course;
+		}));
+		over(0x1560110, reinterpret_cast<const void*>(+[](void*) { g_order += "end ", --g_courses; }));
+		over(0x2104FF0, reinterpret_cast<const void*>(+[](std::uint8_t* course, std::uint32_t body) -> std::uint32_t {
+			g_order += "add ";
+			Put<std::uint32_t>(g_legs, 0, 11);
+			Put<std::uint32_t>(g_legs, 4, body);
+			Put<std::uint32_t>(course, 0x28, 1);
+			Put<void*>(course, 0x30, g_legs);
+			return 0;
+		}));
+		over(0x21058F0, reinterpret_cast<const void*>(+[](std::uint8_t* course) {
+			g_order += "cost ";
+			Put<std::uint32_t>(course, 0x74, 35);
+			Put<std::uint32_t>(course, 0xE8, g_verdict);
+		}));
+		over(0x2138E90, reinterpret_cast<const void*>(+[](void* ship) { g_order += "undock ", g_badShipCalls += ship != g_dockedShip, g_otherDocked = false; }));
+		over(0x210ED60, reinterpret_cast<const void*>(+[](void* ship, const void* cost) {
+			g_order += "pay ";
+			g_badShipCalls += ship != g_ship || !Get<std::uint8_t>(g_player, 0xA9D);  // behind a landing that worked
+			g_paid += Get<std::uint32_t>(cost, 4);
+		}));
+		over(kElsewhere, reinterpret_cast<const void*>(+[](void*, const void* cost) { g_paidElsewhere += Get<std::uint32_t>(cost, 4); }));
+		over(0x17E0490, reinterpret_cast<const void*>(+[](void** out) -> void** { return *out = g_ship, ++g_shipRefs, out; }));
+		over(0x2BAD20, reinterpret_cast<const void*>(+[](void** out, const std::uint32_t* handle) -> void** {
+			return g_badShipCalls += handle != reinterpret_cast<const std::uint32_t*>(Image() + 0x5E88644), *out = g_dockedShip, ++g_shipRefs, out;
+		}));
+		over(0x384600, reinterpret_cast<const void*>(+[](void*) { --g_shipRefs; }));
+		over(0x17E3E90, reinterpret_cast<const void*>(+[](std::uint32_t) -> bool { return false; }));
+		over(0x215A6E0, reinterpret_cast<const void*>(+[](void*, void* value) -> void* { return value; }));
+		over(0x21507A0, reinterpret_cast<const void*>(+[](void*) -> std::int32_t { return 0; }));
+		Put<void*>(Image(), 0x61DF328, g_controls);
+		Put<std::uint8_t>(g_gravDrive, 0x2E, 0x6D);
+		Put<void*>(Image(), 0x5EA0F28, g_gravDrive);
+		Put<std::uint8_t>(Image(), 0x5EAA5AE, 0);
+	}
+	bool Balanced() { return g_shipRefs == 0 && g_courses == 0 && g_texts == 0 && g_badShipCalls == 0; }
+	// Types the trip and lets it run; what Land is asked for is `g_lands`.
+	void Trip()
+	{
+		g_order.clear();
+		g_paid = g_paidElsewhere = 0;
+		SetTravel(false);
+		Type("ls travel 90BE2CF66E84EAC8");
+		Pass();
+		Pass();
+	}
+
+	void ScenarioMapTrip()
+	{
+		using namespace twosites;
+		RuleModel();
 		g_autoArrive = false;
 		const bool started = StartMap();
 		g_queueLines = false;  // the lines typed here are not the automated run's
@@ -113,11 +193,15 @@ namespace
 			return g_lands.size() == lands && c.body == kBody && c.lon == 0.5 && c.lat == -0.25 && c.marker == 0 && !c.ship && c.mode == 0 && c.main && !c.inTask && c.drained && c.cellBefore == kNullHandle;
 		};
 		Put<std::uint32_t>(g_planet, 0x80, kEarthForm);
+		Check(Logged("LS trips to sites follow the game's travel rules: 0 places changed by another mod"), "maptrip: at data load the rules are the game's own");
+		g_otherDocked = true;
 		Type((std::string("ls travel ") + id).c_str());
 		DrainPass();
 		const bool early = g_lands.empty();
 		Pass();
 		Check(early && going(1) && Logged("LS travel site=90BE2CF66E84EAC8 ok: going") && g_badDrains == 0, "maptrip: ls travel <number>: one landing at the site's place, behind the console drain, outside the frame job");
+		Check(g_order == "allowed make add cost undock cost pay end " && g_paid == 35 && Balanced() && Logged("trips to sites follow a changed place: pay the fuel at 0x210ED60") && Logged(" fuel=35 "),
+			"maptrip: the game's rules first, the docked ship leaves, the fuel is paid behind the landing; functions that begin with a jump are followed, and the log says so");
 		SetTravel(false);
 		Check(Is(Travel(kBody) * 60, 21.7614) && Logged("kind=system"), "maptrip: the trip costs its time, as one from the star map");
 
@@ -135,17 +219,19 @@ namespace
 			"maptrip: to a site the game has removed: the landing builds it again and its marker is discovered");
 
 		// Held back, and refused.
+		g_paid = 0;
 		g_aboard = g_inSpace = g_docked = true;
+		g_whereabouts = kBody;  // in its orbit
 		Type((std::string("ls travel ") + id).c_str());
 		Pass();
 		Pass();
-		const bool docked = going(2) && Logged("LS travel site=90BE2CF66E84EAC8 refused: the ship is docked");
+		const bool docked = going(2) && Logged("LS travel site=90BE2CF66E84EAC8 refused: the game's travel rules, You cannot travel while ship is docked.");
 		g_docked = false;
 		g_jumps = true;
 		Type((std::string("ls travel ") + id).c_str());
 		Pass();
 		Pass();
-		const bool jumps = going(2) && Logged("refused: the ship is in a grav jump");
+		const bool jumps = going(2) && Logged("refused: the game's travel rules, the ship is in a grav jump");
 		g_jumps = false;
 		Type((std::string("ls travel ") + id).c_str());
 		DrainPass();
@@ -158,6 +244,7 @@ namespace
 		const bool other = going(2);
 		DrainPass();
 		Check(docked && jumps && saves && other && going(3) && g_badShipCalls == 0, "maptrip: refused docked in space and in a grav jump; held back by a save request and on another thread; from the ship in space it lands");
+		Check(g_paid == 0 && Balanced(), "maptrip: from the orbit of the body itself no fuel is paid");
 		SetTravel(false);
 		Type("ls travel 1");
 		Pass();
@@ -173,6 +260,101 @@ namespace
 		DrainPass();
 		Pass();
 		Check(g_lands.size() == 3 && Logged("refused: a load has begun"), "maptrip: a load ends a trip that waits");
+
+		// The rules' own answers; nothing is paid, nothing lands, and the words are the game's.
+		SetTravel(false);
+		g_aboard = g_inSpace = false;
+		g_whereabouts = kEarthForm;
+		g_allows = false;
+		Trip();
+		Type("ls travel");
+		Pass();
+		const bool combat = Logged("refused: the game's travel rules, You cannot fast travel during combat!") && Logged("LS dev ls travel: the game's travel rules, You cannot fast travel during combat!");
+		g_allows = true;
+		g_open = false;
+		Trip();
+		const bool closed = Logged("travel rules, Fast travel is currently unavailable to this location.");
+		g_open = true;
+		g_verdict = 1;
+		Trip();
+		const bool fuel = Logged("travel rules, the ship holds too little fuel for the route");
+		g_verdict = 2;
+		Trip();
+		const bool range = Logged("travel rules, a jump of the route is out of the ship's range");
+		g_verdict = 0;
+		g_controlMask = 0;
+		Trip();
+		const bool farOff = Logged("travel rules, Far Travel is currently disabled.");
+		g_controlMask = 0xFFFFFFFF;
+		Put<std::uint8_t>(Image(), 0x5EAA5AE, 1);
+		Trip();
+		const bool power = Logged("travel rules, You need to exit cruise and allocate power to the grav drive before traveling.");
+		Put<std::uint8_t>(Image(), 0x5EAA5AE, 0);
+		Check(combat && closed && fuel && range && farOff && power && g_lands.size() == 3 && g_paid == 0 && Balanced(),
+			"maptrip: combat, a closed place, too little fuel, out of range, far travel switched off, no power: refused with the game's words where it has some, nothing paid");
+	}
+
+	// Patches of other mods in the star map's code, planted between trips.
+	void Plant(std::uint32_t at, std::initializer_list<std::uint8_t> bytes)
+	{
+		std::copy(bytes.begin(), bytes.end(), Image() + at);
+		FlushInstructionCache(GetCurrentProcess(), Image() + at, bytes.size());
+	}
+	void ScenarioModTrip()
+	{
+		using namespace twosites;
+		RuleModel();
+		// There before the plugin loads: another mod's jump at the start of Land, and no fuel call in the star map.
+		std::uint8_t jump[12] = { 0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0 };
+		Put<const void*>(jump, 2, reinterpret_cast<const void*>(&FakeLand));
+		std::memcpy(Image() + kLand, jump, sizeof(jump));
+		Plant(0x16BC20C, { 0x90, 0x90, 0x90, 0x90, 0x90 });
+		g_autoArrive = false;
+		const bool started = StartMap();
+		g_queueLines = false;
+		Check(started && Logged("LS installed T5") && Logged("LS trips to sites follow a changed place: Land (travel to a planet surface) at 0x17DEC70: bytes [48 B8 ") && Logged("it jumps to other code") &&
+		          Logged("LS trips to sites follow a changed place: the star map pays the fuel at 0x16BC20C: bytes [90 90 90 90 90], expected [E8 4F 2B A5 00]: the call is gone") &&
+		          Logged("LS trips to sites follow the game's travel rules: 2 places changed by another mod"),
+			"modtrip: a mod's jump in Land and its NOPed fuel call at data load: both told, nothing refused");
+		Trip();
+		Check(g_lands.size() == 1 && Logged(" ok: going") && Logged("nothing is paid: the star map does not pay either") && g_paid == 0 && Balanced(), "modtrip: the trip lands through the mod's jump and costs no fuel");
+		std::int32_t       d = static_cast<std::int32_t>(kElsewhere) - 0x16BC20C - 5;
+		const auto         b = [&](int i) { return static_cast<std::uint8_t>(d >> (8 * i)); };
+		Plant(0x16BC20C, { 0xE8, b(0), b(1), b(2), b(3) });
+		Trip();
+		Check(g_lands.size() == 2 && g_paid == 0 && g_paidElsewhere == 35 && Logged("it calls other code") && Balanced(), "modtrip: a fuel call that leads to other code: ours goes there too");
+		Plant(0x16BC20C, { 0xE8, 0x00, 0x00, 0x00, 0x7F });
+		Trip();
+		const bool nowhere = g_lands.size() == 2 && Logged("LS !!!! no trips to sites: the star map pays the fuel at 0x16BC20C: bytes [E8 00 00 00 7F], expected [E8 4F 2B A5 00]: not understood") &&
+		                     Logged("refused: the game's travel rules, another mod has changed the game's travel code") && g_order.empty();
+		Frames(2);
+		const bool told = std::count_if(g_messages.begin(), g_messages.end(), [](const std::string& m) { return m.find("no trip to the site, another mod changed the game's travel code") != std::string::npos; }) == 1;
+		Plant(0x16BC20C, { 0xE8, 0x4F, 0x2B, 0xA5, 0x00 });
+		Check(nowhere && told && Balanced(), "modtrip: a call to where no code is, planted while the game runs: refused before the engine is asked anything, one log line, one message");
+		Plant(0x16BA65D, { 0xEB });
+		g_allows = false;
+		Trip();
+		Plant(0x16BA65D, { 0x75 });
+		Check(g_lands.size() == 3 && g_paid == 35 && Logged("it always goes on"), "modtrip: a branch that always goes on: combat does not hold our trip either, and it is paid");
+		g_texts = 0;
+		g_allows = true;
+		Plant(0x16BA68E, { 0x0F, 0x1F, 0x44, 0x00, 0x00 });
+		Trip();
+		Plant(0x16BA68E, { 0xE8, 0x5D, 0xA9, 0xA4, 0x00 });
+		Check(g_lands.size() == 3 && Logged("travel rules, no course can be set to it") && Balanced(), "modtrip: a star map that sets no course any more: no trip either");
+
+		// Land refuses after it has set the planet: a fault, with a message; the next trip works.
+		g_messages.clear();
+		SetTravel(false);
+		Put<std::uint32_t>(g_planet, 0x80, kEarthForm);
+		g_noTravel = true;
+		Trip();
+		Frames(2);
+		g_noTravel = false;
+		const bool half = Logged("LS !!!! the landing was refused after the game had set body") && Logged("refused: the game refused the landing halfway, no travel request") && g_paid == 0 && g_messages.size() == 1 &&
+		                  g_messages[0].find("the trip failed halfway, load your last save") != std::string::npos;
+		Trip();
+		Check(half && g_lands.size() == 5 && g_paid == 35 && Balanced(), "modtrip: refused after the planet was set: no fuel, a fault in the log and one message; the next trip works");
 	}
 #endif
 }

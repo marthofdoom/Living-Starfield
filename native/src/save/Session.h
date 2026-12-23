@@ -132,6 +132,7 @@ namespace ls::save
 		bool                  startClock_ = false;  // the state was made without a file: its hours start at the next clock
 		bool                  loadedClock_ = false; // the first clock after a load
 		std::string           options_;
+		PlugTable             names_;            // the frame job's own copy of state_.plugins, for what reads it without the lock
 		std::uint32_t         states_ = 0;       // reconciles so far; the frame job only
 		std::vector<Campaign> blocked_;          // campaigns a newer DLL has written, for this session
 		std::uint64_t         keys_ = 0;

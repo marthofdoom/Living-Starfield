@@ -261,7 +261,7 @@ namespace
 				r.to = r.at == at ? to : r.to;
 			}
 		};
-		over(kLand + 10, reinterpret_cast<const void*>(&W6Land));
+		over(kLand + 17, reinterpret_cast<const void*>(&W6Land));
 		over(kCreateSite, reinterpret_cast<const void*>(&W6CreateSite));
 		over(kPlanetOf + 10, reinterpret_cast<const void*>(+[](std::uint32_t body) -> void* { return body == kPlanetA ? g_w6Planets[0] : body == kPlanetB ? g_w6Planets[1] : nullptr; }));
 		over(kOverlayAt + 10, reinterpret_cast<const void*>(+[](void* world, const void*) -> void* {

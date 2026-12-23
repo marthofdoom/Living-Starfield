@@ -15,6 +15,7 @@ namespace ls
 		CallSite,   // a code seat: the rel32 of one E8 call is redirected
 		CheckCode,  // a function we call (or whose layout we rely on): id, address and first bytes verified, never written
 		CheckData,  // a global we read or write: id -> address only
+		Followed,   // engine code whose change another mod may intend: here id -> address only, travel::FollowRules reads the bytes
 	};
 
 	struct Seat

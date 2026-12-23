@@ -879,6 +879,7 @@ namespace
 		{ L"rebuilt", ScenarioRebuilt },
 #ifdef LS_DEV_DENSITYTEST
 		{ L"maptrip", ScenarioMapTrip },
+		{ L"modtrip", ScenarioModTrip },
 #endif
 #ifdef LS_DEV_DENSITYTEST
 		{ L"w6", ScenarioW6 },

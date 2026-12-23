@@ -364,10 +364,6 @@ static void TestExe(const char* exePath, const char* libPath)
 		          ((t5.At() + 1) & ~63u) == 0x1886300 && ((t5.At() + 4) & ~63u) == 0x1886300,
 			"T5 is at 0x1886327, right behind the pass's checked drain range, and its result is not used; its rel32 lies in the cache line 0x1886300");
 	}
-	// The ship: the star map asks these three before it lands, and undocks only a docked ship.
-	Check(Rel32Target(0x17E2847, 5) == land(kFn_ShipOf) && Rel32Target(0x17E2859, 5) == land(kFn_InSpace) && Rel32Target(0x17E2865, 5) == land(kFn_ShipJumps) &&
-	          Rel32Target(0x16BC1C3, 5) == land(kFn_ShipDocked) && Rel32Target(0x16BC1CF, 5) == 0x2138E90 && Rel32Target(0x17DED85, 5) == land(kFn_ShipOf),
-		"the ship: the star map's own test before its landing calls the functions of the rows; so does Land for the ship the player is in");
 	// The markers: the functions of the rows are the Papyrus natives of those names, and each takes its marker's data from 0x50A840.
 	{
 		const auto native = [&](std::uint32_t function, const char* name) {
@@ -1046,6 +1042,7 @@ int main(int argc, char** argv)
 	TestSeatGroups();
 	TestSites();
 	TestSpine();
+	TestRules();
 	TestMap();
 	TestTravel(argv[5]);
 	TestSave(argv[4], write);

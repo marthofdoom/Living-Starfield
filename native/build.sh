@@ -44,7 +44,7 @@ fi
 echo "ok   only core/PatchMemory.cpp names VirtualProtect; only core/Seats.cpp calls ReplaceBytes"
 # MIT only: the one third-party header is SFSE's PluginAPI.h.
 if grep -rhoE '#include *[<"][^>"]+[>"]' "$HERE/src" --include='*.cpp' --include='*.h' | sort -u \
-	| grep -vE '"(AddressLibrary|Apply|CampaignId|Charge|Checks|Clock|ConsolePeek|CoSave|Dev|DevInternal|DevTable|Factions|Files|FormDisk|FormRef|FrameGate|Game|GroupRows|Identity|LandSeats|Landing|Ledger|LoadGuard|LoadWatch|Log|MapView|Notice|Options|PairWrite|Patch|PluginAPI|ProtectedSet|Records|Ring|SaveFiles|SaveSeats|SeatTable|Seats|Session|SettingLimits|SiteSeats|Spine|SpineSeats|SpineTables|Store|Systems|Thunks|Tick|Travel|TravelSeats|Tunables|Version|Watcher|WorldRecords)\.h"' \
+	| grep -vE '"(AddressLibrary|Apply|CampaignId|Charge|Checks|Clock|ConsolePeek|CoSave|Dev|DevInternal|DevTable|Factions|Files|FormDisk|FormRef|FrameGate|Game|GroupRows|Identity|LandSeats|Landing|Ledger|LoadGuard|LoadWatch|Log|MapView|Notice|Options|PairWrite|Patch|PluginAPI|ProtectedSet|Records|Ring|Rules|SaveFiles|SaveSeats|SeatTable|Seats|Session|SettingLimits|SiteSeats|Spine|SpineSeats|SpineTables|Store|Systems|Thunks|Tick|Travel|TravelSeats|Tunables|Version|Watcher|WorldRecords)\.h"' \
 	| grep -vE '<[a-z_]+>|<(Windows|ShlObj|Psapi|bcrypt|intrin)\.h>'; then
 	echo "FAIL an include that is not ours, SFSE's PluginAPI.h, Windows or the C++ library"; exit 1
 fi
@@ -132,11 +132,11 @@ echo "ok   a faction id of 64 is refused"
 echo "== offline checks against the exe"
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$HERE/src/core" -I"$HERE/src/frame" -I"$HERE/src/settings" -I"$HERE/src/dev" -I"$HERE/src/game" \
 	-I"$HERE/src/save" -I"$HERE/src/sites" -I"$HERE/src/spine" -I"$HERE/src/travel" -isystem "$HERE/third_party/sfse" -o "$OUT/HostTest" \
-	"$HERE/tests/HostTest.cpp" "$HERE/tests/HostTestSave.cpp" "$HERE/tests/HostTestSeats.cpp" "$HERE/tests/HostTestSites.cpp" "$HERE/tests/HostTestSpine.cpp" "$HERE/tests/HostTestTravel.cpp" "$HERE/tests/HostTestMap.cpp" \
+	"$HERE/tests/HostTest.cpp" "$HERE/tests/HostTestSave.cpp" "$HERE/tests/HostTestSeats.cpp" "$HERE/tests/HostTestSites.cpp" "$HERE/tests/HostTestSpine.cpp" "$HERE/tests/HostTestTravel.cpp" "$HERE/tests/HostTestMap.cpp" "$HERE/tests/HostTestRules.cpp" \
 	"$HERE/src/dev/"{ConsolePeek,DevTable}.cpp \
-	"$HERE/src/core/"{AddressLibrary,Checks,GroupRows,LandRows,Notice,PatchBytes,Seats,SiteRows,SpineRows,TravelRows}.cpp \
+	"$HERE/src/core/"{AddressLibrary,Checks,GroupRows,LandRows,Notice,PatchBytes,RuleRows,Seats,SiteRows,SpineRows,TravelRows}.cpp \
 	"$HERE/src/save/"{CampaignId,CoSaveRead,CoSaveWrite,FormDisk,Retention,Session}.cpp "$HERE/src/save/readers/V1.cpp" \
-	"$HERE/src/sites/"{Backfill,Create,Discovery,Guards,Ledger,Limit,MapView,Reconcile,Reflag,Touch,Travel}.cpp "$HERE/src/spine/"{Spine,Store,Systems,Tick}.cpp "$HERE/src/travel/"{Landing,Watcher}.cpp
+	"$HERE/src/sites/"{Backfill,Create,Discovery,Guards,Ledger,Limit,MapView,Reconcile,Reflag,Touch,Travel}.cpp "$HERE/src/spine/"{Spine,Store,Systems,Tick}.cpp "$HERE/src/travel/"{Landing,Rules,Watcher}.cpp
 python3 -I "$HERE/tests/trips.py" "$SF_ESM" > "$OUT/tmp/trips.txt"
 "$OUT/HostTest" "$SF_EXE" "$SF_LIB" "$ROOT/esm/ids.toml" "$HERE/tests/golden" "$OUT/tmp/trips.txt" > "$OUT/hosttest.txt" || { cat "$OUT/hosttest.txt"; exit 1; }
 grep -c '^ok' "$OUT/hosttest.txt" | sed 's/^/ok   host test checks passed: /'
@@ -203,10 +203,10 @@ echo "ok   two release builds are byte-identical (/Brepro)"
 
 echo "== the release DLL holds nothing of the density test"
 want=$(printf '%s\n' src/Main.cpp.obj src/core/AddressLibrary.cpp.obj src/core/Checks.cpp.obj src/core/GroupRows.cpp.obj src/core/LandRows.cpp.obj src/core/Log.cpp.obj \
-	src/core/Notice.cpp.obj src/core/PatchBytes.cpp.obj src/core/PatchMemory.cpp.obj src/core/Seats.cpp.obj src/core/SiteRows.cpp.obj src/core/SpineRows.cpp.obj src/core/Thunks.cpp.obj src/core/TravelRows.cpp.obj src/save/CampaignId.cpp.obj \
+	src/core/Notice.cpp.obj src/core/PatchBytes.cpp.obj src/core/PatchMemory.cpp.obj src/core/RuleRows.cpp.obj src/core/Seats.cpp.obj src/core/SiteRows.cpp.obj src/core/SpineRows.cpp.obj src/core/Thunks.cpp.obj src/core/TravelRows.cpp.obj src/save/CampaignId.cpp.obj \
 	src/save/CoSaveRead.cpp.obj src/save/CoSaveWrite.cpp.obj src/save/FormDisk.cpp.obj src/save/Retention.cpp.obj src/save/SaveFiles.cpp.obj \
 	src/save/SaveSeats.cpp.obj src/save/Session.cpp.obj src/save/readers/V1.cpp.obj src/settings/Apply.cpp.obj src/settings/Options.cpp.obj \
-	src/sites/{Backfill,Create,Discovery,Guards,Ledger,Limit,MapView,Reconcile,Reflag,SiteSeats,Touch,Travel}.cpp.obj src/spine/{Spine,SpineSeats,Store,Systems,Tick}.cpp.obj src/travel/{Landing,LandSeats,TravelSeats,Watcher}.cpp.obj | sort)
+	src/sites/{Backfill,Create,Discovery,Guards,Ledger,Limit,MapView,Reconcile,Reflag,SiteSeats,Touch,Travel}.cpp.obj src/spine/{Spine,SpineSeats,Store,Systems,Tick}.cpp.obj src/travel/{Landing,LandSeats,Rules,TravelSeats,Watcher}.cpp.obj | sort)
 got=$(grep -oE 'CMakeFiles/LivingStarfield\.dir/[^ :|]+\.obj' "$OUT/msvc/build.ninja" | sed 's,CMakeFiles/LivingStarfield\.dir/,,' | sort -u)
 if [ "$want" != "$got" ] || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninja" \
 	|| ! grep -q '^LS_DEV_DENSITYTEST:BOOL=OFF$' "$OUT/msvc/CMakeCache.txt"; then
@@ -214,10 +214,10 @@ if [ "$want" != "$got" ] || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninj
 fi
 echo "ok   release target: option OFF, the same $(echo "$want" | wc -l) sources, no density-test definition"
 # Every release translation unit, preprocessed without the define, equals the same sources with the blocks removed.
-RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/GroupRows core/LandRows core/Log core/Notice core/PatchBytes core/PatchMemory core/Seats core/SiteRows core/SpineRows core/Thunks core/TravelRows
+RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/GroupRows core/LandRows core/Log core/Notice core/PatchBytes core/PatchMemory core/RuleRows core/Seats core/SiteRows core/SpineRows core/Thunks core/TravelRows
 	save/CampaignId save/CoSaveRead save/CoSaveWrite save/FormDisk save/Retention save/SaveFiles save/SaveSeats save/Session save/readers/V1
 	settings/Apply settings/Options sites/Backfill sites/Create sites/Discovery sites/Guards sites/Ledger sites/Limit sites/MapView sites/Reconcile
-	sites/Reflag sites/SiteSeats sites/Touch sites/Travel spine/Spine spine/SpineSeats spine/Store spine/Systems spine/Tick travel/Landing travel/LandSeats travel/TravelSeats travel/Watcher"
+	sites/Reflag sites/SiteSeats sites/Touch sites/Travel spine/Spine spine/SpineSeats spine/Store spine/Systems spine/Tick travel/Landing travel/LandSeats travel/Rules travel/TravelSeats travel/Watcher"
 preprocess() {  # $1 = folder holding src/ and third_party/, rest = source names; output on stdout
 	local dir=$1; shift
 	(cd "$dir" && for n in "$@"; do echo "src/$n.cpp"; done | xargs cl.exe /nologo /EP /std:c++20 /utf-8 /EHsc \

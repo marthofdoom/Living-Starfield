@@ -3,6 +3,7 @@
 #include "HostTest.h"
 
 #include "MapView.h"
+#include "Notice.h"
 #include "Travel.h"
 
 #include <algorithm>
@@ -33,6 +34,19 @@ namespace
 		void*                                          pPlanetState = &planetState;
 		std::uint32_t                                  nullCell = 0x77, nextCell = 0x1234;
 		bool                                           inShip = false, inSpace = false, jumps = false, docked = false, requests = true;
+		// The engine's travel rules. References are counted, courses too; `trace` is the order of the calls.
+		Form                                           grav, controls, lastShip;
+		void*                                          pControls = &controls;
+		void*                                          pGrav = &grav;
+		std::uint32_t                                  handle = 0x4711, mask = 0xFFFFFFFF, add = 0, verdict = 0, here = 0, legs = 1, star = 7, legStar = 7, fuel = 12, paid = 0;
+		std::int32_t                                   power = 3;
+		std::uint8_t                                   cruise = 0;
+		bool                                           allowed = true, open = true, players = true, lastDocked = false, incursion = false, keepsPlace = false;
+		std::string                                    words;    // of the engine's refusal
+		int                                            refs = 0, courses = 0, texts = 0, badCalls = 0;
+		std::string                                    trace;
+		travel::Steps                                  steps;
+		const char *                                   tClosed = "closed!", *tIncursion = "incursion!", *tJump = "no jumps!", *tFar = "no far travel!", *tPower = "no power!", *tDocked = "docked!";
 		std::uint32_t                                  setsBody = 0;  // 0: the one asked for
 		int                                            looked = 0, charged = 0;
 		struct Call
@@ -62,8 +76,10 @@ namespace
 		}
 		save::FormEngine   Forms();
 		travel::LandEngine Land();
+		travel::RuleEngine Rules();
 	};
 	World* g_w = nullptr;
+	void (*g_inLand)() = nullptr;  // what the engine might run inside Land
 
 	save::FormEngine World::Forms()
 	{
@@ -89,18 +105,117 @@ namespace
 		e.player = &pPlayer;
 		e.planetState = &pPlanetState;
 		e.nullCell = &nullCell;
-		e.shipOf = [](void* player, bool any) -> void* { return player == g_w->pPlayer && any && g_w->inShip ? &g_w->ship : nullptr; };
-		e.inSpace = [](void* ship, bool any) { return ship == &g_w->ship && !any && g_w->inSpace; };
-		e.jumps = [](void* ship) { return ship == &g_w->ship && g_w->jumps; };
-		e.docked = [](void* ship) { return ship == &g_w->ship && g_w->docked; };
 		e.land = [](travel::LandOut* out, std::uint32_t body, const double* coords, std::uint32_t marker, bool ship, std::int32_t mode) {
 			World& w = *g_w;
 			w.calls.push_back({ body, marker, coords[0], coords[1], ship, mode, w.charged });
+			w.trace += "Land ";
+			if (g_inLand) g_inLand();
 			out->cell = w.nextCell;
 			SetLe(w.planetState.b + game::kPlanetState_Body, w.setsBody ? w.setsBody : body);
+			if (!w.keepsPlace) SetLe(w.planetState.b + game::kPlanetState_Place, coords[0]);
 			w.player.b[game::kPlayer_TravelPending] = w.requests;
 			return out;
 		};
+		return e;
+	}
+
+	// The engine's side of travel/Rules.h. A course: 0xF0 bytes, whose list of legs the engine makes and frees.
+	bool EngineAllows(std::uint32_t body, bool notDocked, bool surface, void* text)
+	{
+		World& w = *g_w;
+		w.trace += "allowed ";
+		auto* const t = static_cast<std::uint8_t*>(text);
+		w.badCalls += body != 0x1002 || notDocked || surface || t[0] != 0 || t[0xC] != 1 || t[0xD] != 0;
+		if (!w.allowed) {
+			SetLe<std::uint16_t>(t + 0xC, static_cast<std::uint16_t>(w.words.size() + 1));
+			if (w.words.size() + 1 > 0xC) {
+				char* const far = new char[w.words.size() + 1];
+				std::strcpy(far, w.words.c_str());
+				SetLe(t, reinterpret_cast<std::uint64_t>(far));
+				++w.texts;
+			} else {
+				std::strcpy(static_cast<char*>(text), w.words.c_str());
+			}
+		}
+		return w.allowed;
+	}
+	std::uint32_t EngineAdds(void* course, std::uint32_t body)
+	{
+		World& w = *g_w;
+		w.trace += "add ";
+		w.badCalls += body != 0x1002 || w.courses != 1;
+		if (w.add == 0 && w.legs) {
+			auto* const c = static_cast<std::uint8_t*>(course);
+			auto* const legs = new std::uint8_t[0x28 * w.legs]();
+			SetLe(legs + 0x28 * (w.legs - 1), w.legStar);
+			SetLe(legs + 0x28 * (w.legs - 1) + 4, body);
+			SetLe(c + 0x28, w.legs);
+			SetLe(c + 0x30, reinterpret_cast<std::uint64_t>(legs));
+		}
+		return w.add;
+	}
+	void* EngineCosts(void* course)
+	{
+		g_w->trace += "cost ";
+		SetLe(static_cast<std::uint8_t*>(course) + 0x74, g_w->fuel);
+		SetLe(static_cast<std::uint8_t*>(course) + 0xE8, g_w->verdict);
+		return nullptr;
+	}
+	void EnginePays(void* ship, const void* cost)
+	{
+		g_w->trace += "pay ";
+		g_w->badCalls += ship != &g_w->ship || g_w->courses != 1;
+		g_w->paid += game::At<std::uint32_t>(cost, 4);
+	}
+	travel::RuleEngine World::Rules()
+	{
+		g_w = this;
+		steps.ok = true;
+		steps.allowed = reinterpret_cast<std::uintptr_t>(&EngineAllows);
+		steps.add = reinterpret_cast<std::uintptr_t>(&EngineAdds);
+		steps.cost = reinterpret_cast<std::uintptr_t>(&EngineCosts);
+		steps.pay = reinterpret_cast<std::uintptr_t>(&EnginePays);
+		grav.b[game::kForm_Type] = 0x6D;
+		travel::RuleEngine e;
+		e.follow = [] { return g_w->steps; };
+		e.open = [](std::uint32_t body, bool surface) { return g_w->trace += "open ", g_w->badCalls += body != 0x1002 || !surface, g_w->open; };
+		e.orbitControl = [](void* c, std::uint32_t mask) { return g_w->trace += "orbit ", g_w->badCalls += c != &g_w->controls || mask != 0x100, (g_w->mask & mask) != 0; };
+		e.travelControl = [](void* c, std::uint32_t mask) { return g_w->badCalls += c != &g_w->controls || (mask != 0x4000 && mask != 0x8000), (g_w->mask & mask) != 0; };
+		e.makeCourse = [](void* course) -> void* {
+			auto* const c = static_cast<std::uint8_t*>(course);
+			for (int i = 0; i < 0xF0; ++i) g_w->badCalls += c[i] != 0;
+			g_w->badCalls += reinterpret_cast<std::uintptr_t>(course) % 16 != 0;
+			SetLe(c, g_w->star);
+			SetLe(c + 4, g_w->here);
+			return ++g_w->courses, course;
+		};
+		e.endCourse = [](void* course) -> void* { return delete[] game::At<std::uint8_t*>(course, 0x30), --g_w->courses, nullptr; };
+		e.costCourse = &EngineCosts;
+		e.undock = [](void* ship) { g_w->trace += "undock ", g_w->badCalls += ship != &g_w->lastShip; };
+		e.payingShip = [](void** out) { return *out = &g_w->ship, ++g_w->refs, out; };
+		e.refOfHandle = [](void** out, const std::uint32_t* handle) { return g_w->badCalls += handle != &g_w->handle, *out = g_w->handle ? &g_w->lastShip : nullptr, g_w->refs += *out != nullptr, out; };
+		e.release = [](void* ref) { g_w->badCalls += ref != &g_w->ship && ref != &g_w->lastShip, --g_w->refs; };
+		e.freeText = [](void* text) { delete[] static_cast<char*>(text), --g_w->texts; };
+		e.incursion = [](std::uint32_t body) { return g_w->badCalls += body != g_w->here, g_w->incursion; };
+		e.shipPart = [](void* ship, void* value) -> void* { return g_w->badCalls += ship != &g_w->ship || (value && value != &g_w->grav), value; };
+		e.power = [](void*) { return g_w->power; };
+		e.currentBody = [](std::uint32_t* out) { return *out = g_w->here, out; };
+		e.shipOf = [](void* player, bool any) -> void* { return player == g_w->pPlayer && any && g_w->inShip ? &g_w->ship : nullptr; };
+		e.inSpace = [](void* ship, bool any) { return ship == &g_w->ship && !any && g_w->inSpace; };
+		e.jumps = [](void* ship) { return ship == &g_w->ship && g_w->jumps; };
+		e.docked = [](void* ship) { return ship == &g_w->ship ? g_w->docked : (ship == &g_w->lastShip && g_w->lastDocked); };
+		e.playersShip = [](void* ship) { return ship == &g_w->ship && g_w->players; };
+		e.player = &pPlayer;
+		e.controls = &pControls;
+		e.lastShip = &handle;
+		e.cruise = &cruise;
+		e.gravPart = &pGrav;
+		e.closed = &tClosed;
+		e.incursionText = &tIncursion;
+		e.gravJump = &tJump;
+		e.farTravel = &tFar;
+		e.noPower = &tPower;
+		e.dockedText = &tDocked;
 		return e;
 	}
 
@@ -146,7 +261,10 @@ static void TestMapView()
 	w.Make(0x8000, 0x4A);
 	auto         owned = std::make_unique<save::State>();
 	save::State& state = *owned;
-	state.plugins.Set({ "Starfield.esm", "Gone.esm" });
+	// The names of the frame job's own table count; the state's belongs to the lock, and a save may add to it at any time.
+	save::PlugTable names;
+	names.Set({ "Starfield.esm", "Gone.esm" });
+	state.plugins.Set({ "Not to be read.esm" });
 	for (std::uint32_t i = 0; i < kSites; ++i) {
 		Entry e = Make(0x9E3779B97F4A7C15ull * (i + 1), 0x1000 + i * 7 % kBodies, static_cast<std::uint16_t>((i % 4 ? kKnown : std::uint16_t{ kSite_Visited }) | (i % 10 ? 0 : 8)));
 		e.site.layout = { 0, 0x9000 + i % 40 };
@@ -170,7 +288,7 @@ static void TestMapView()
 	store.WriteSystem(4)->visits = 11;
 
 	const auto                     begin = std::chrono::steady_clock::now();
-	const MapView                  view(state, forms, &store, 4321, 9);
+	const MapView                  view(state, names, forms, &store, 4321, 9);
 	const auto                     us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - begin).count();
 	const std::span<const MapSite> all = view.Sites();
 	bool                           ok = all.size() == kSites && view.Bodies().size() == kBodies && view.Systems().size() == kSystems && view.Hour() == 4321 && view.Stamp() == 9;
@@ -215,22 +333,22 @@ static void TestMapView()
 		"map: bodies and systems with their records, or their start values");
 	Check(w.looked <= 300 + 40 + 5 && us < 200000, "map: each form is looked up once");
 	std::printf("     a view of 2,000 sites: %lld us\n", static_cast<long long>(us));
-	const MapView bare(state, forms, nullptr, 1, 1);
+	const MapView bare(state, names, forms, nullptr, 1, 1);
 	Check(bare.Sites().size() == kSites && bare.Bodies().empty() && bare.OfBody(0x1003).empty() && bare.HeldBy(3).size() == view.HeldBy(3).size(), "map: without the world's tables the sites are there, by holder and condition");
 
 	// The source: made when wanted, old views stay whole, a new state forgets it.
 	MapSource source;
 	source.Start(&forms);
-	source.Frame(state, &store, 1, 1);
+	source.Frame(state, names, &store, 1, 1);
 	const bool none = !source.Latest();
 	source.Want();
-	source.Frame(state, &store, 2, 1);
+	source.Frame(state, names, &store, 2, 1);
 	const auto first = source.Latest();
-	source.Frame(state, &store, 3, 1);
+	source.Frame(state, names, &store, 3, 1);
 	const bool same = first && first == source.Latest() && first->Hour() == 2;
 	state.sites.entries.resize(10);
 	source.Want();
-	source.Frame(state, &store, 4, 1);
+	source.Frame(state, names, &store, 4, 1);
 	const bool fresh = source.Latest()->Sites().size() == 10 && first->Sites().size() == kSites;
 	source.Forget();
 	Check(none && same && fresh && !source.Latest() && first->Find(e[1].site.identity), "map: a view is made when one is wanted; a reader keeps the old one; a new state forgets it");
@@ -247,7 +365,7 @@ static void TestMapView()
 			}
 		});
 		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-		for (std::uint32_t i = 0; seen < 1000 && std::chrono::steady_clock::now() < until; ++i) source.Frame(state, &store, i, 1);
+		for (std::uint32_t i = 0; seen < 1000 && std::chrono::steady_clock::now() < until; ++i) source.Frame(state, names, &store, i, 1);
 		stop = true;
 		reader.join();
 		Check(bad == 0 && seen >= 1000, "map: a reader on another thread while views are made");
@@ -255,7 +373,7 @@ static void TestMapView()
 	MapSource off;
 	off.Start(nullptr);
 	off.Want();
-	off.Frame(state, &store, 1, 1);
+	off.Frame(state, names, &store, 1, 1);
 	Check(!off.Latest(), "map: no engine, no view");
 }
 
@@ -267,7 +385,10 @@ static void TestTrips()
 	w.Make(0x9000, game::kType_Worldspace);
 	auto         owned = std::make_unique<save::State>();
 	save::State& state = *owned;
-	state.plugins.Set({ "Starfield.esm" });
+	// The names of the frame job's own table count; the state's belongs to the lock, and a save may add to it at any time.
+	save::PlugTable names;
+	names.Set({ "Starfield.esm" });
+	state.plugins.Set({ "Not to be read.esm" });
 	auto& entries = state.sites.entries;
 	entries = { Make(1, 0x1002, kKnown | kSite_Protected), Make(2, 0x1002, kKnown | kSite_Gone), Make(3, 0x1002, kSite_Visited), Make(4, 0x1002, kKnown | kSite_NoPosition),
 		Make(5, 0x1003, kKnown), Make(6, 0x1002, kSite_Examined | kSite_Travel), Make(7, 0x9000, kKnown), Make(8, 0x1002, kKnown) };
@@ -279,12 +400,15 @@ static void TestTrips()
 	std::uint64_t ms = 5000;
 	t.Start();
 	Check(!t.Ask(1, 1) && t.Says() == TripSays::Off, "trip: refused while there is no landing call");
-	t.Open(w.Forms(), w.Land(), [](std::uint32_t thread) { world->charged += thread == 11; });
-	const auto frame = [&](std::uint32_t stamp = 1) { t.Frame(state, stamp, ms += 16); };
+	t.Open(w.Forms(), w.Land(), w.Rules(), [](std::uint32_t thread) { world->charged += thread == 11; });
+	const auto frame = [&](std::uint32_t stamp = 1) { t.Frame(state, names, stamp, ms += 16); };
 	const auto drain = [&](std::uint32_t stamp = 1) { t.OnDrain(stamp, kMain); };
 	const auto reset = [&] {
 		w.calls.clear();
 		w.charged = 0;
+		w.paid = 0;
+		w.trace.clear();
+		SetLe(w.planetState.b + game::kPlanetState_Place, 9.0);
 		w.player.b[game::kPlayer_TravelPending] = 0;
 		SetLe<std::uint32_t>(w.planetState.b + game::kPlanetState_Body, 0x1001);
 		g_log.clear();
@@ -309,31 +433,209 @@ static void TestTrips()
 	Check(refused(4, TripSays::NoPlace) && refused(5, TripSays::NoPlace) && refused(7, TripSays::NoPlace) && refused(8, TripSays::NoPlace) && refused(99, TripSays::Unknown),
 		"trip: refused without a position, with a planet that is not there or no planet, with a number that is none, and for no entry");
 
-	// The ship.
+	// The order of the star map: asked, the course, its cost; the ship leaves, the cost once more, Land, and only then the fuel.
+	const auto clean = [&] { return w.refs == 0 && w.courses == 0 && w.texts == 0 && w.badCalls == 0; };
+	const auto made = [&](std::uint32_t paid) { return t.Says() == TripSays::Going && w.calls.size() == 1 && w.charged == 1 && w.paid == paid && clean(); };
+	w.here = 0x1001;
+	Check(go(1) && made(12) && w.trace == "allowed open add cost cost Land pay " && Logged("lands: body=4098 from=4097 fuel=12 tries=0"), "rules: on foot: the game is asked, the course is made, and the fuel is paid once, after the landing");
+	w.lastDocked = true;
+	Check(go(1) && made(12) && w.trace == "allowed open add cost undock cost Land pay ", "rules: the last ship leaves its dock before the landing, the cost is worked out again behind it");
+	w.lastDocked = false;
+	w.handle = 0;
+	Check(go(1) && made(12), "rules: no last ship: nothing to undock");
+	w.handle = 0x4711;
+
+	// Each refusal: nothing is landed, paid, charged or kept, and the player is told why.
+	const auto no = [&](const char* why) { return go(1) && t.Says() == TripSays::Rules && w.calls.empty() && w.charged == 0 && w.paid == 0 && clean() && t.Why() == why && Logged(why); };
+	w.allowed = false;
+	bool game = true;
+	for (const char* words : { "You cannot fast travel during combat!", "short", "exactly 11." }) {
+		w.words = words;
+		game &= no(words);
+	}
+	w.words.clear();
+	game &= no("the game does not allow fast travel now") && w.trace == "allowed ";
+	w.allowed = true;
+	Check(game, "rules: the game's no comes with the game's own words, long or short; without any, with ours");
+	w.open = false;
+	const bool closed = no("closed!") && w.trace == "allowed open ";
+	w.tClosed = nullptr;
+	const bool ours = no("the place is closed to fast travel");
+	w.tClosed = "closed!";
+	w.open = true;
+	Check(closed && ours, "rules: a body that is closed to fast travel");
+	bool course = true;
+	for (const auto& [add, why] : { std::pair{ 1u, "no course can be set to it" }, { 2u, "you are at that body already" }, { 3u, "no course can be set to it" }, { 4u, "no course can be set to it" }, { 5u, "no course can be set to it" }, { 6u, "closed!" } }) {
+		w.add = add;
+		course &= no(why) && w.trace == "allowed open add ";
+	}
+	w.add = 0;
+	w.legs = 0;
+	course &= no("no course can be set to it");
+	w.legs = 1;
+	Check(course, "rules: each answer of the course that is no course");
+	bool verdict = true;
+	for (const auto& [v, why] : { std::pair{ 1u, "the ship holds too little fuel for the route" }, { 2u, "a jump of the route is out of the ship's range" }, { 3u, "the route leads through an unexplored system" }, { 4u, "no course can be set to it" } }) {
+		w.verdict = v;
+		verdict &= no(why) && w.trace == "allowed open add cost ";
+	}
+	w.verdict = 0;
+	Check(verdict, "rules: too little fuel, out of range, an unexplored system on the way");
+
+	// The travel button's own tests (0x16BB6C0).
+	const auto with = [&](std::uint32_t mask, std::uint32_t legStar) { w.mask = mask, w.legStar = legStar; };
+	with(~0xC000u, 7);
+	bool button = no("no far travel!");
+	with(~0x8000u, 7);
+	button &= no("no far travel!");
+	with(~0x4000u, 7);
+	button &= go(1) && made(12);
+	with(~0xC000u, 8);
+	button &= no("no jumps!");
+	w.incursion = true;
+	button &= no("incursion!");
+	w.incursion = false;
+	with(~0x8000u, 8);
+	button &= go(1) && made(12);
+	with(~0x4000u, 8);
+	button &= go(1) && made(12);
+	w.legs = 3;  // the last one counts
+	with(~0xC000u, 8);
+	button &= no("no jumps!");
+	w.legs = 1;
+	w.here = 0x1002;  // another place on the planet the player stands on: the button does not ask
+	button &= go(1) && made(12);
+	w.here = 0x1001;
+	with(~0u, 7);
+	Check(button, "rules: the travel controls: far travel inside a system, a grav jump or far travel to another, the incursion's words, and none of them for the planet the player is on");
+	w.cruise = 1;
+	bool power = go(1) && made(12);
+	w.power = 0;
+	power &= no("no power!");
+	w.power = 3;
+	w.grav.b[game::kForm_Type] = 0x6C;
+	power &= no("no power!");
+	w.grav.b[game::kForm_Type] = 0x6D;
+	w.cruise = 0;
+	Check(power, "rules: cruising needs power in the grav drive");
+
+	// The ship. In the orbit of that very body it is the landing from the ship: no course and no fuel.
 	w.inShip = true;
-	const bool landed = go(1) && t.Says() == TripSays::Going;
 	w.docked = true;
-	const bool landedDocked = go(1) && t.Says() == TripSays::Going;  // on the ground it counts as docked too
+	const bool ground = go(1) && made(12);  // on the ground it counts as docked too
 	w.inSpace = true;
-	const bool dock = refused(1, TripSays::Docked);
+	const bool space = go(1) && made(12);   // docked in space, bound for elsewhere: the game's own test says no, here it says yes
 	w.jumps = true;
-	const bool jump = refused(1, TripSays::Jumps);
-	w.jumps = w.docked = false;
-	const bool space = go(1) && t.Says() == TripSays::Going && w.calls.size() == 1;
+	const bool jump = no("the ship is in a grav jump") && w.trace.empty();
+	w.jumps = false;
+	w.here = 0x1002;
+	const bool dock = no("docked!");
+	w.players = false;  // a station: it is docked, and it is not the player's ship
+	const bool station = go(1) && made(0) && w.trace == "orbit open Land ";
+	w.players = true;
+	w.docked = false;
+	const bool orbit = go(1) && made(0) && w.trace == "orbit open Land " && Logged("orbit fuel=0");
+	w.mask = ~0x100u;
+	const bool off = no("travel is switched off now");
+	w.mask = ~0u;
+	w.open = false;
+	const bool shut = no("closed!");
+	w.open = true;
 	w.inShip = w.inSpace = false;
-	Check(landed && landedDocked && dock && jump && space, "trip: from the ship on the ground and in space; refused in a grav jump and docked in space");
+	w.here = 0x1001;
+	Check(ground && space && jump && dock && station && orbit && off && shut,
+		"rules: refused in a grav jump, and docked in the orbit of the body; from the ship or a station in that orbit: the orbit control, no course, no fuel");
+
+	// A mod's patch, as FollowRules reads it (HostTestRules.cpp).
+	const travel::Steps vanilla = w.steps;
+	w.steps.pay = 0;
+	const bool free = go(1) && made(0) && w.trace == "allowed open add cost cost Land " && Logged("nothing is paid");
+	w.steps = vanilla;
+	w.steps.pay = reinterpret_cast<std::uintptr_t>(+[](void*, const void*) { g_w->paid += 1000; });
+	const bool dear = go(1) && made(1000);
+	w.steps = vanilla;
+	w.steps.cost = 0;
+	w.verdict = 2;
+	const bool range = go(1) && made(12) && w.trace == "allowed open add cost Land pay ";  // the one behind the undocking is another call of the star map
+	w.steps = vanilla;
+	w.verdict = 0;
+	w.steps.add = 0;
+	const bool noAdd = no("no course can be set to it");
+	w.steps = vanilla;
+	w.allowed = false;
+	w.steps.allowed = 0;
+	const bool skipped = go(1) && made(12) && w.trace == "open add cost cost Land pay ";
+	w.steps = vanilla;
+	w.steps.answer = travel::Steps::Answer::Always;
+	const bool always = go(1) && made(12);
+	w.allowed = true;
+	w.steps.answer = travel::Steps::Answer::Never;
+	const bool never = no("the game does not allow fast travel now");
+	w.steps = vanilla;
+	Check(free && dear && range && noAdd && skipped && always && never, "rules: each step a mod took out or led elsewhere is out or elsewhere for our trips too");
+	const auto               notices = [&] {
+		notice::Reset();
+		return notice::Frame(1), g_log.clear();
+	};
+	notices();
+	w.steps.ok = false;
+	const bool changed = no("another mod has changed the game's travel code") && w.trace.empty();
+	g_log.clear();
+	notice::Frame(1);
+	const bool toldChanged = Logged(notice::Text(notice::kFault_TripRules));
+	w.steps = vanilla;
+	Check(changed && toldChanged, "rules: code that is not understood: nothing of the engine is called, and the player is told");
 
 	// The game's answers.
+	notices();
 	w.nextCell = w.nullCell;
-	const bool noCell = go(1) && t.Says() == TripSays::Refused && w.calls.size() == 1 && w.charged == 0 && Logged("no cell");
+	w.setsBody = 0x1001;  // it left the planet alone
+	w.keepsPlace = true;
+	const bool noCell = go(1) && t.Says() == TripSays::Refused && w.calls.size() == 1 && w.charged == 0 && w.paid == 0 && clean() && Logged("no cell") && w.trace == "allowed open add cost cost Land ";
 	w.nextCell = 0x1234;
 	w.requests = false;
-	const bool noRequest = go(1) && t.Says() == TripSays::Refused && w.charged == 0 && Logged("no travel request");
+	const bool noRequest = go(1) && t.Says() == TripSays::Refused && w.charged == 0 && w.paid == 0 && Logged("no travel request");
 	w.requests = true;
-	w.setsBody = 0x1001;
-	const bool otherBody = go(1) && t.Says() == TripSays::Refused && Logged("body not set");
+	const bool otherBody = go(1) && t.Says() == TripSays::Refused && w.paid == 0 && Logged("body not set");
+	g_log.clear();
+	notice::Frame(1);
+	const bool quiet = !Logged("Living Starfield:");
+	Check(noCell && noRequest && otherBody && quiet, "trip: what Land answers decides: no cell, no travel request and another body are refusals, and cost no fuel and no time");
+	// It refused after it had set the planet: by the body alone, by the place on the same body alone.
+	const auto half = [&] {
+		notices();
+		const bool says = go(1) && t.Says() == TripSays::Halfway && w.charged == 0 && w.paid == 0 && clean() && Logged("LS !!!! the landing was refused after the game had set body");
+		g_log.clear();
+		notice::Frame(1);
+		return says && Logged(notice::Text(notice::kFault_TripHalfway));
+	};
+	w.requests = false;
 	w.setsBody = 0;
-	Check(noCell && noRequest && otherBody, "trip: what Land answers decides: no cell, no travel request and another body are refusals, and cost no time");
+	const bool body = half();
+	w.setsBody = 0x1001;
+	w.keepsPlace = false;
+	const bool place = half();
+	w.setsBody = 0;
+	w.requests = true;
+	Check(body && place, "trip: a refusal that leaves the planet changed is a fault: the log tells what was before, and the player gets a message");
+
+	// The engine runs the frame job, or another drain, inside Land: the trip is under way and stays so.
+	static Traveler*     trip = nullptr;
+	static save::State*  world2 = nullptr;
+	static std::uint64_t late = 0;
+	static bool          kept = false;
+	trip = &t;
+	world2 = &state;
+	late = ms + 10 * Traveler::kPatienceMs;
+	g_inLand = [] {
+		trip->Frame(*world2, world2->plugins, 1, late);
+		trip->Frame(*world2, world2->plugins, 2, late);
+		trip->OnDrain(1, 11);
+		kept = trip->Says() == TripSays::Waits && !trip->Ask(2, 1) && !trip->Posted();
+	};
+	const bool nested = go(1) && kept && made(12);
+	g_inLand = nullptr;
+	Check(nested, "trip: a frame job, a drain and a wish inside the landing call change nothing: one landing, one answer, one payment");
 
 	// Busy: each reason alone holds the call back; it runs when the last is gone.
 	reset();

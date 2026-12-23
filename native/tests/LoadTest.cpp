@@ -112,7 +112,7 @@ namespace
 	constexpr std::uint32_t kAllRelease = 0xFFFFF, kAllDevOwn = 0x300000;                      // bits of ChangedSeats
 	constexpr std::uint32_t kSaveGame1 = 0x18425D0, kReadSave = 0x1815620, kAfterLoad = 0x1844B30, kRemoveOne = 0x18B40B0, kCanRemove = 0x1328C90, kScanState = 0x1306E80, kSetScanned = 0x13070C0;
 	constexpr std::uint32_t kBlockCreation = 0x18ABD60, kCreateSite = 0x18AB8D0, kRequestCount = 0x18AD7A0, kDrain = 0x1EA3130;
-	constexpr std::uint32_t kLand = 0x17DEC70, kPlanetOf = 0x7791D0;  // checked 8 bytes; the stubs start at +10, before any push
+	constexpr std::uint32_t kLand = 0x17DEC70, kPlanetOf = 0x7791D0;  // checked 8 bytes, and 16 of Land; the stubs start behind them, Land's behind five pushes
 	constexpr std::uint32_t kPlanetState = 0x5FD9C30, kPlayer = 0x5F43230, kNullCell = 0x61FAEB0, kPlanetContent = 0x61E1D80;
 	constexpr std::uint32_t kMyGames = 0x5FD4260, kLocalSavePath = 0x5904168;
 	constexpr std::uint32_t kConsoleQueued = 0x591DC20, kConsoleDone = 0x591DC40, kConsoleBlock = 0x591DC10, kConsoleNext = 0x591DC38, kConsoleBlockEnd = 0x591DC48;
@@ -1175,7 +1175,7 @@ namespace
 		g_redirects.push_back({ kExecuteLine + 10, {}, reinterpret_cast<const void*>(&FakeExecuteLine), {}, 0 });
 		g_redirects.push_back({ kDrain, {}, reinterpret_cast<const void*>(&FakeDrain), {}, 0 });
 		SiteRedirects();
-		g_redirects.push_back({ kLand + 10, {}, reinterpret_cast<const void*>(&FakeLand), {}, 0 });
+		g_redirects.push_back({ kLand + 17, { 0x41, 0x5D, 0x41, 0x5C, 0x5F, 0x5E, 0x5D }, reinterpret_cast<const void*>(&FakeLand), {}, 0 });  // pop r13, r12, rdi, rsi, rbp
 		g_redirects.push_back({ kPlanetOf + 10, {}, reinterpret_cast<const void*>(&FakePlanetOf), {}, 0 });
 		g_redirects.push_back({ kCreateSite, {}, reinterpret_cast<const void*>(&FakeMakeSite), {}, 0 });
 		g_redirects.push_back({ kPlace + 10, {}, reinterpret_cast<const void*>(&FakePlace), {}, 0 });
@@ -1851,7 +1851,7 @@ namespace
 	{
 		std::uint8_t* const image = Image();
 		WriteIni(std::string(kSteps) + kAuto);
-		const std::uint32_t at[] = { 0x2116840, 0xB58D50, 0x211A7B0, 0x2139810, 0x17E2845, 0x16BC1C2, 0x1886320, 0x1EA2489, 0x1EA3272, 0x1EA8BA6, 0x1EA8C4A, 0x17DEC70, 0x7791D0, 0xC68FBF, 0x17DEE48, 0x17DEF2D, 0x17DEFBC, 0x17DF155, 0x17DF199, 0x78B077, 0x22CC3E0, 0x18B1B52,
+		const std::uint32_t at[] = { 0x1886320, 0x1EA2489, 0x1EA3272, 0x1EA8BA6, 0x1EA8C4A, 0x7791D0, 0xC68FBF, 0x17DEE48, 0x17DEF2D, 0x17DEFBC, 0x17DF155, 0x17DF199, 0x78B077, 0x22CC3E0, 0x18B1B52,
 			0x1F18950, 0x77927F, 0x96ECFF, 0x77FCA4, 0x1A20411, 0x17C68BD, 0x17DEEB0, 0x17DEF75, 0x78B52D, 0x96EFD5, 0x78D417, 0x3A5A2F, 0x1A33D3B, 0xC8A665,
 			0x78D371, 0x585CB1, 0xB1E191, 0xAD3521, 0x2075F01, 0xAD55C3, 0x18ABA74, 0xAD0693, 0x141CE3F, 0x78D448, 0x1EA3384, 0x585D2F, 0x5857DA, 0xB1E329, 0xAD3441, 0xAD3582,
 			0x2075F1D };
@@ -1865,7 +1865,7 @@ namespace
 				std::printf("     0x%X changed: not refused\n", a);
 			}
 		}
-		Check(refused == static_cast<int>(std::size(at)), "rows: one changed byte in any row or range of the landing call, the ship tests or the console queue: refused at load");
+		Check(refused == static_cast<int>(std::size(at)), "rows: one changed byte in any row or range of the landing call or the console queue: refused at load");
 	}
 	void RunDisarm(std::uint32_t change, const char* seat, const char* why, const char* what)
 	{

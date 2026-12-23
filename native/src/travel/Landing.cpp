@@ -25,17 +25,9 @@ namespace ls::travel
 		s.body = Read<std::uint32_t>(state, game::kPlanetState_Body);
 		s.lockOwner = Read<std::uint32_t>(state, game::kPlanetState_LockOwner);
 		s.lockWord = Read<std::uint32_t>(state, game::kPlanetState_LockWord);
+		s.place[0] = Read<double>(state, game::kPlanetState_Place);
+		s.place[1] = Read<double>(state, game::kPlanetState_Place + 8);
 		return s;
-	}
-
-	ShipSays AskShip(const LandEngine& engine)
-	{
-		void* const player = Read<void*>(engine.player, 0);
-		void* const ship = player ? engine.shipOf(player, true) : nullptr;
-		if (!ship || !engine.inSpace(ship, false)) {
-			return ShipSays::Nothing;
-		}
-		return engine.jumps(ship) ? ShipSays::Jumps : (engine.docked(ship) ? ShipSays::Docked : ShipSays::Nothing);
 	}
 
 	const char* BodyOf(const LandEngine& engine, std::uint32_t planetForm, std::uint32_t& body)

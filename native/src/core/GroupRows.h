@@ -173,18 +173,68 @@ namespace ls
 	{
 		kFn_Land = 0,
 		kFn_PlanetOfBody,
-		kFn_ShipOf,
-		kFn_InSpace,
-		kFn_ShipJumps,
-		kFn_ShipDocked,
 		kData_LandPlanetState,
 		kData_LandPlayer,
 		kData_NullCellHandle,
 		kData_ConsoleObject,
 		kLandRowCount
 	};
-	inline constexpr std::uint32_t kLandRangeCount = 16;
+	inline constexpr std::uint32_t kLandRangeCount = 14;
 	extern const Seat              kLandRows[kLandRowCount];
 	extern const Range             kLandRanges[kLandRangeCount];
 	extern const RowSet            kLandSet;
+
+	// The game's own fast-travel rules, for a trip to a site (RuleRows.cpp, travel/Rules.h). Policy "log and follow": these rows are
+	// Kind::Followed, so VerifySet looks at the addresses only, and travel::FollowRules says what changed bytes mean.
+	enum RuleRow : std::uint32_t
+	{
+		// Functions, by their first 16 bytes.
+		kRule_Allowed = 0,
+		kRule_DestinationOpen,
+		kRule_OrbitControl,
+		kRule_TravelControl,
+		kRule_CourseMake,
+		kRule_CourseEnd,
+		kRule_CourseAdd,
+		kRule_CourseCost,
+		kRule_Undock,
+		kRule_Pay,
+		kRule_FuelShip,
+		kRule_CurrentBody,
+		kRule_PlayersShip,
+		kRule_RefOfHandle,
+		kRule_RefRelease,
+		kRule_FreeText,
+		kRule_Incursion,
+		kRule_ShipPart,
+		kRule_PartPower,
+		kRule_ShipOf,
+		kRule_InSpace,
+		kRule_ShipJumps,
+		kRule_ShipDocked,
+		kRule_Land,
+		kRuleEntryCount,
+		// The star map's calls of four of them, and its branch on the first one's answer.
+		kRule_SiteAllowed = kRuleEntryCount,
+		kRule_SiteBranch,
+		kRule_SiteAdd,
+		kRule_SiteCost,
+		kRule_SitePay,
+		// Data.
+		kRule_Controls,
+		kRule_LastShip,
+		kRule_Cruise,
+		kRule_GravPart,
+		kRule_TextClosed,
+		kRule_TextIncursion,
+		kRule_TextGravJump,
+		kRule_TextFarTravel,
+		kRule_TextPower,
+		kRule_TextDocked,
+		kRuleRowCount
+	};
+	inline constexpr std::uint32_t kRuleRangeCount = 11;
+	extern const Seat              kRuleRows[kRuleRowCount];
+	extern const Range             kRuleRanges[kRuleRangeCount];
+	extern const RowSet            kRuleSet;
 }

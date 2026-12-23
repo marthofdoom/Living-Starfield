@@ -346,7 +346,7 @@ namespace
 			log::Line("LS !!!! no travel time in this session: %s", world ? "the seat group S-save is not installed, a load could not be told from a trip" : "it needs the world state");
 		}
 		travel::Start(Base(), trips && world && seats::Installed(seats::kGroup_Save), seats::Installed(seats::kGroup_Travel));
-		travel::OpenLanding(Base(), dataHandler, ledger && seats::Installed(seats::kGroup_Save) && seats::Installed(seats::kGroup_Land));
+		travel::OpenLanding(g_state.library, g_state.library_image, dataHandler, ledger && seats::Installed(seats::kGroup_Save) && seats::Installed(seats::kGroup_Land));
 		SetNoticeRoute();
 		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST

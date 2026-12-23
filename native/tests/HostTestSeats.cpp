@@ -150,7 +150,7 @@ static void TestGroupRows()
 {
 	const ImageView view{ g_image.data(), static_cast<std::uint32_t>(g_image.size()) };
 	char            line[400];
-	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet, &kLandSet, &kMarkerSet }) {
+	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet, &kLandSet, &kRuleSet, &kMarkerSet }) {
 		VerifySet(*set, g_library, view, [](bool ok, const char* l) { Check(ok, l); });
 		// One changed byte or one moved id is refused.
 		std::vector<std::uint8_t> copy = g_image, ids = g_libBytes;
@@ -168,7 +168,7 @@ static void TestGroupRows()
 		};
 		for (std::uint32_t i = 0; i < set->rowCount; ++i) {
 			const Seat& row = set->rows[i];
-			for (std::uint32_t b = 0; b < row.byteCount; ++b, ++n) {
+			for (std::uint32_t b = 0; b < row.byteCount && row.kind != Kind::Followed; ++b, ++n) {  // those are HostTestRules.cpp's
 				copy[row.At() + b] ^= 0x10;
 				all &= !VerifySeat(row, g_library, changed, line, sizeof(line));
 				copy[row.At() + b] ^= 0x10;
@@ -184,7 +184,7 @@ static void TestGroupRows()
 			}
 			moved(range.id, [&](const AddressLibrary& l) { return VerifyRange(range, l, view, line, sizeof(line)); });
 		}
-		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : (set == &kTravelSet ? "travel time" : (set == &kLandSet ? "S-land" : "the markers"))))))), n);
+		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : (set == &kTravelSet ? "travel time" : (set == &kLandSet ? "S-land" : (set == &kRuleSet ? "the travel rules" : "the markers")))))))), n);
 		Check(all && n > 50, line);
 		// An installed seat must not trip them at a later look.
 		bool clear = true;

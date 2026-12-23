@@ -57,8 +57,8 @@ namespace ls::sites
 	public:
 		static constexpr std::size_t kNone = spine::Tables::kNone;
 
-		// The frame job. `world` null, or not bound to the state: no body and no system, and sites by holder and condition only.
-		MapView(const save::State& state, const save::FormEngine& forms, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp);
+		// The frame job. `plugins`: a table no other thread adds to; not the state's, which a save may change at any time. `world` null, or not bound to the state: no body and no system, and sites by holder and condition only.
+		MapView(const save::State& state, const save::PlugTable& plugins, const save::FormEngine& forms, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp);
 
 		// In the order of their systems, then of their bodies; the ones of an unknown body last.
 		std::span<const MapSite>   Sites() const { return sites_; }
@@ -92,7 +92,7 @@ namespace ls::sites
 		// Any thread. Null: none yet, or a load has begun since. It holds a mutex for the copy of the pointer only.
 		std::shared_ptr<const MapView> Latest() const;
 
-		void Frame(const save::State& state, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp);  // the frame job
+		void Frame(const save::State& state, const save::PlugTable& plugins, const spine::Store* world, std::uint32_t hour, std::uint32_t stamp);  // the frame job
 		void Forget();  // the state is made anew
 
 	private:
