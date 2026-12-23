@@ -2,7 +2,7 @@
 
 records TYPE [--where field~regex] [--parent FORM] [--full]   get FORMID|EDID [--raw]   gmst PATTERN [--all]
 strings ID [--plugin P]                       ba2 ls|x PATTERN [--archive GLOB] [--out DIR]
-All but ba2 take --save FILE or --profile DIR (the load order) and --fallback-ids.
+All but ba2 take --save FILE or --profile DIR (the load order), and --fallback-ids.
 """
 import os
 import sys
@@ -91,7 +91,8 @@ def show(gd, rec, raw=False):
 
 
 def _game(a):
-    return GameData(profile=a.profile, save=a.save, fallback_ids=a.fallback_ids or None)
+    return GameData(profile=a.profile, save=a.save,
+                    fallback_ids=a.fallback_ids or None)
 
 
 def cmd_records(a):

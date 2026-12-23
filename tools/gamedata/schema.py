@@ -117,8 +117,8 @@ def C(name='conditions'):
     """CTDA: the function is its index in the engine's condition table; names are not decoded.
 
     param1 and param2 are as the file writes them: a number or a form id in this plugin's numbering, by function.
-    Where one names an existing form, param1_maybe_form / param2_maybe_form gives it as 'plugin:local'; for a numeric parameter
-    that is a chance match. With use_aliases or use_pack_data the parameters are indices and have no _maybe_form."""
+    Where one names an existing form, param1_maybe_form / param2_maybe_form gives it as 'plugin:local'; for a numeric
+    parameter that is a chance match. With use_aliases or use_pack_data the parameters are indices and have no _maybe_form."""
 
     def read(d, c):
         if len(d) < 28:
