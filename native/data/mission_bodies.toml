@@ -42,46 +42,55 @@ quests = [                                                # MQ207B, MQ207C
     { plugin = "Starfield.esm", form = 0x257DE1 },
 ]
 
-# Shattered Space marks seven more, moons of Kavnyk I and II. No mission is chosen for them:
-# they stay closed until marth decides. To change one: name its quests, or add `open = true`.
+# Shattered Space marks seven more, moons of Kavnyk I and II. marth, 2026-12-23: a body opens to human presence only if the
+# main factions know it (canon) and it is on the main starmap; otherwise it stays closed. All seven fail: the game's text
+# has House Va'ruun scrubbing the Kavnyk system from the maps of every government of the Settled Systems, and no quest
+# found publishes it. So they stay closed for good. To change one: name its quests, or add `open = true`.
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk I-a"
 plugin = "ShatteredSpace.esm"
 form = 0x0026BF
 quests = []
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk I-c"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C0
 quests = []
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk II-a"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C1
 quests = []
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk II-b"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C2
 quests = []
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk II-c"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C3
 quests = []
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk II-d"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C4
 quests = []
 
 [[body]]
+# closed: Kavnyk moon, system kept off the factions' maps by House Va'ruun
 name = "Kavnyk II-e"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C5

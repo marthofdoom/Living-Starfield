@@ -442,7 +442,7 @@ static void TestFlown()
 	r.seen.Reset();
 	Check(r.Moved(kMars) == 0 && r.g.calls.empty() && Logged("a flight cannot be told"), "travel: every move charged, without the seats: nothing inside a system");
 	Check(Near(r.Moved(kJemison), 4), "travel: and the straight distance between systems");
-	Run q(false);
+	Run q(false, Charged::StarMapOnly);
 	q.Moved(kEarth);
 	Check(q.Moved(kJemison) == 0 && q.g.calls.empty() && Logged("not charged: without the seats"), "travel: the star map only, without the seats: nothing");
 }
@@ -450,19 +450,16 @@ static void TestFlown()
 // Who started it (16.2).
 static void TestStarted()
 {
-	Check(kCharged == Charged::StarMapOnly, "travel: only trips the player starts are charged");
+	Check(kCharged == Charged::EveryMove, "travel: every move to another body is charged");
 	{
 		Run r;
 		r.Moved(kEarth);
-		const bool free = r.Moved(kJemison) == 0 && r.Moved(kEarth) == 0 && r.Moved(kMars) == 0;
-		Check(free && r.g.calls.empty() && Logged("from=0005DEB5 to=00200001 kind=moved ly=0.000 metres=0 legs=1 hours=0.0000 timescale=5 not charged: the player has not started it"),
-			"travel: an arrest, a quest or the console moves the player to another system, back and on to Mars: nothing");
-		Check(Near(r.To(kJemison), 4) && r.Moved(kEarth) == 0, "travel: a trip from the star map is charged; the move after it is not");
-		r.seen.Mark(Seen::kMap, 4);
-		r.Polls(60);
-		Check(r.Moved(kMars) == 0, "travel: a trip that did not begin does not make a later move cost time");
+		Check(Near(r.Moved(kJemison), 4) && Near(r.Moved(kEarth), 4) && Near(r.Moved(kMars) * 60, 21.76, 1e-3) && r.g.calls.size() == 3 && !Logged("kind=moved"),
+			"travel: an arrest, a quest or the console moves the player to another system, back and on to Mars: each charged once");
+		const std::size_t calls = r.g.calls.size();
+		r.Polls(100);
+		Check(r.g.calls.size() == calls && Near(r.To(kEarth) * 60, 21.76, 1e-3) && r.g.calls.size() == calls + 1, "travel: a move is charged once, and a trip from the star map once");
 		// A jump to a place without a body, then a flight to a planet of that system: the jump is still owed.
-		r.Moved(kEarth);
 		r.Plot({ { kNarion, 1 }, { kVolii, 2 } });
 		r.g.body = 0;
 		r.Polls(300);
@@ -470,49 +467,99 @@ static void TestStarted()
 		Check(Near(r.Moved(kNeon), 20 + 10) && Logged("kind=route ly=30.000"), "travel: a jump to a station, then a flight to a planet there: the jump's legs, once");
 	}
 	{
-		Run r(true, Charged::EveryMove);
+		// What moves the player without a trip: a load, a new game, a New Game Plus start (a new campaign, a game reset, or
+		// a galaxy and a calendar that are others).
+		Run        r;
+		int        other = 0;
+		const auto still = [&](const char* what, auto&& change) {
+			r.Moved(kEarth);
+			r.g.calls.clear();
+			change();
+			r.g.body = kNeon;
+			r.Polls(4);
+			Check(r.g.calls.empty(), what);
+		};
+		still("travel: a load places the player: nothing", [&] { ++r.world.loads; });
+		still("travel: a new game or New Game Plus start (a new campaign) places the player: nothing", [&] { ++r.world.states; });
+		still("travel: the same after a game reset", [&] { r.watcher.OnReset(); });
+		still("travel: the same when the galaxy is another one", [&] { r.g.pGalaxy = &other; });
+		still("travel: the same when the calendar is another one", [&] {
+			static Game g2;
+			r.g.pCalendar = g2.pCalendar;
+		});
+	}
+	{
+		Run r(true, Charged::StarMapOnly);
 		r.Moved(kEarth);
-		Check(Near(r.Moved(kJemison), 4) && Near(r.Moved(kEarth), 4) && Near(r.Moved(kMars) * 60, 21.76, 1e-3), "travel: with the other rule every move is charged");
+		const bool free = r.Moved(kJemison) == 0 && r.Moved(kEarth) == 0 && r.Moved(kMars) == 0;
+		Check(free && r.g.calls.empty() && Logged("from=0005DEB5 to=00200001 kind=moved ly=0.000 metres=0 legs=1 hours=0.0000 timescale=5 not charged: the player has not started it"),
+			"travel: the other rule: a move the player did not start costs nothing");
+		Check(Near(r.To(kJemison), 4) && r.Moved(kEarth) == 0, "travel: a trip from the star map is charged; the move after it is not");
+		r.seen.Mark(Seen::kMap, 4);
+		r.Polls(60);
+		Check(r.Moved(kMars) == 0, "travel: a trip that did not begin does not make a later move cost time");
 	}
 }
 
 // An autosave waits a few frames after the arrival: the trip is charged before it.
 static void TestAutosave()
 {
-	Run r;
-	r.To(kEarth);
-	r.seen.Mark(Seen::kMap, 4);
-	r.g.Pending(true);
-	r.Autosave();
-	r.g.Pending(false);
-	const bool there = r.g.calls.empty();
-	r.Autosave();
-	const bool here = r.g.calls.empty();
-	r.g.body = kJemison;
-	r.Autosave();
-	const bool once = r.g.calls.size() == 1 && Near(r.g.hour, 4);
-	for (int i = 0; i < 200; ++i) {
+	{
+		Run r;
+		r.Moved(kEarth);
+		r.g.body = kJemison;
 		r.Autosave();
+		const bool first = r.g.calls.empty();
+		r.Autosave();
+		const bool once = r.g.calls.size() == 1 && Near(r.g.hour, 4);
+		r.Autosave();
+		r.Polls(3);
+		Check(first && once && r.g.calls.size() == 1, "travel: a move and its autosave: charged in the second frame, once");
+		++r.world.loads;
+		r.g.body = kNeon;
+		r.Autosave();
+		r.Autosave();
+		r.Polls(3);
+		Check(r.g.calls.size() == 1, "travel: a move's save right after a load charges nothing");
 	}
-	Check(there && here && once && r.g.calls.size() == 1, "travel: an autosave is asked for: the arrival is charged in that frame, once");
-	const int asked = r.g.bodyAsked;
-	r.g.body = kEarth;
-	r.Autosave();
-	r.Autosave();
-	r.Autosave();
-	Check(r.g.calls.size() == 1 && r.g.bodyAsked == asked + 3 && r.Moved(kEarth) == 0, "travel: a save while no trip of the player's is on its way charges nothing");
-	r.seen.Mark(Seen::kMap, 4);
-	for (int i = 0; i < 100; ++i) {
-		r.Autosave();  // 100 frames are three polls
+	{
+		Run r(true, Charged::StarMapOnly);
+		r.To(kEarth);
+		r.seen.Mark(Seen::kMap, 4);
+		r.g.Pending(true);
+		r.Autosave();
+		r.g.Pending(false);
+		const bool there = r.g.calls.empty();
+		r.Autosave();
+		const bool here = r.g.calls.empty();
+		r.g.body = kJemison;
+		r.Autosave();
+		const bool first = r.g.calls.empty();
+		r.Autosave();
+		const bool once = r.g.calls.size() == 1 && Near(r.g.hour, 4);
+		for (int i = 0; i < 200; ++i) {
+			r.Autosave();
+		}
+		Check(there && here && first && once && r.g.calls.size() == 1, "travel: an autosave is asked for: the arrival is charged in the second frame, once");
+		const int asked = r.g.bodyAsked;
+		r.g.body = kEarth;
+		r.Autosave();
+		r.Autosave();
+		r.Autosave();
+		Check(r.g.calls.size() == 1 && r.g.bodyAsked == asked + 3 && r.Moved(kEarth) == 0, "travel: a save while no trip of the player's is on its way charges nothing");
+		r.seen.Mark(Seen::kMap, 4);
+		for (int i = 0; i < 100; ++i) {
+			r.Autosave();  // 100 frames are three polls
+		}
+		Check(Near(r.Moved(kJemison), 4), "travel: frames with a save asked for do not use up the 60 polls");
+		++r.world.loads;
+		r.seen.Mark(Seen::kMap, 4);
+		r.g.body = kNeon;
+		r.Autosave();
+		r.Autosave();
+		r.Polls(3);
+		Check(r.g.calls.size() == 2, "travel: a save right after a load charges nothing");
 	}
-	Check(Near(r.Moved(kJemison), 4), "travel: frames with a save asked for do not use up the 60 polls");
-	++r.world.loads;
-	r.seen.Mark(Seen::kMap, 4);
-	r.g.body = kNeon;
-	r.Autosave();
-	r.Autosave();
-	r.Polls(3);
-	Check(r.g.calls.size() == 2, "travel: a save right after a load charges nothing");
 }
 
 // The option off: the clock is exactly the unmodded game's, and no trip made meanwhile is charged later.

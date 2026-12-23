@@ -7,13 +7,13 @@
 // What a trip costs, and which one does (Docs/PLAN-STARTER.md 16.2), in game hours. No OS call and no engine call: HostTest runs all of it.
 namespace ls::travel
 {
-	// Which arrivals at another body cost time. This line is the whole switch between the two rules (16.2, pending marth).
+	// Which arrivals at another body cost time. This line is the whole switch between the two rules (16.2, marth 2026-12-23).
 	enum class Charged
 	{
-		StarMapOnly,  // the player started the trip: from the star map or the cockpit
-		EveryMove,    // a quest's or a script's move too
+		StarMapOnly,  // only a trip the player started: from the star map, the scanner, the console or the cockpit
+		EveryMove,    // a quest's or a script's move too; loads, new games and a New Game Plus start are no moves (Watcher)
 	};
-	inline constexpr Charged kCharged = Charged::StarMapOnly;
+	inline constexpr Charged kCharged = Charged::EveryMove;
 
 	// The engine's answer for a distance it does not know is the largest double, before any unit factor. So the raw answer is
 	// tested, before it is multiplied by anything.
