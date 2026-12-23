@@ -485,7 +485,7 @@ Other official statements (WEB): Wayward Radio mentions "a thirteen level dungeo
 ### 2.2 Wolfenstein rules (marth's ruling)
 
 - **Keys:** a small number of coloured key types per site (Wolfenstein 3D used two, gold and silver); each opens every door of its colour. The locked door is usually met before its key, so it is a goal the player carries in mind. A key is never behind its own door. Keys sit off the main line, in a branch or a guarded room. In Starfield terms: keycards (4.1 step 6, V4, V8).
-- **Secrets:** rooms behind push walls, invisible until activated, rewarding, never needed to finish (4.6).
+- **Secrets:** rooms behind push walls, looking like the wall around them with at most a subtle hint, rewarding, never needed to finish (4.6).
 
 ### 2.3 Relatives with a documented playability guarantee (WEB)
 
@@ -734,7 +734,7 @@ Rules for traps (all checked, 6.5):
 - **Spawns:** slots are filled outward from the boss by role: snipers on overlooks, a patrol on the longest cycle, sleepers in utility rooms. Empty slots are normal; force level sets how many fill.
 - **Loot:** slot tags pick the vanilla leveled lists; total value is budgeted per site size, with the largest share behind the boss and in secrets.
 - **Story chains:** a story set is a small script of roles (cause, trace, consequence), for example: a body in a utility room (cause), blood and a dropped slate in the corridor to it (trace), a barricaded door and a terminal entry in the hub (consequence). The set binds its roles to story slots along one path of the walk graph, in order. A site gets 1 to 3 sets; a set whose roles cannot all be bound is not used.
-- **Secrets (the Wolfenstein rule, marth 2026-12-22):** a hidden room sits behind a push wall that is invisible until activated: it uses the same kit piece as the wall around it, with no hint, tell or mismatched panel, and it never uses the game's own hidden-door pieces, cutter doors or vents. Pressing use on it slides it aside, as in Wolfenstein 3D. In caves the same applies to a rock face. Always optional: never on a required route, never holding a key (V3, V8).
+- **Secrets (the Wolfenstein rule, marth 2026-12-22):** a hidden room sits behind a push wall that is invisible until activated: it uses the same kit piece as the wall around it, with only a subtle environmental hint (scuff marks, a draught, a cable run that ends at the wall), and it never uses the game's own hidden-door pieces, cutter doors or vents. Pressing use on it slides it aside, as in Wolfenstein 3D. In caves the same applies to a rock face. Always optional: never on a required route, never holding a key (V3, V8).
 - **Keys:** each colour's card goes to the `key` slot of its key room, or onto a named guard there; gates get the colour's light strip and sign (4.1 step 6).
 - **Zones (facility and complex):** rooms are grouped into zones by level and wing. Only the zones near the player are manned at full process; the rest are spawned or woken as the player approaches (12.2, AI).
 - **Faction dressing:** the owner's layer is switched on per module; when the war changes the owner, only the layer changes, never the layout. Spacers get the plain or dirty state; other factions their own layer.
