@@ -309,3 +309,10 @@ All are war and presence rates. None touches the clock.
 4. **Should three hours be typical or best case?** Now it is typical when the player picks the big bases. Clearing only outposts would take far longer.
 5. **How much news should reach the player** about changes elsewhere: everything near visited systems, or only places they know?
 6. **Do UC and Freestar home systems stay unlosable** (D8)? The draft assumes yes.
+
+## Decided (marth, 2026-12-22)
+1. Long sleeps and waits on slow worlds (Venus included) count in full.
+2. Clean-up after a change of hands: one local day, capped at 72 game hours.
+3. 38% of unaided fronts changing hands is right.
+4. The ~3 hour player win is typical, not best case. Each base's worth is balanced by its expected clear time, so what the player targets barely changes the total: the player is a cog in the machine, and it should feel that way.
+5. UC and Freestar home systems: unlosable by rule in Lite. In the full mod there is no hard rule; they defend naturally through overwhelming numbers and power gaps, so losing one is possible in theory but not in practice.
