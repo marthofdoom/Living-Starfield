@@ -205,7 +205,7 @@ Play hours use 14 game hours each.
 `_local/research-tools/presence/`: `sim.py` (model), `cal.py` (fronts), `final.py` (all tests), `results.txt` (output).
 It uses the 120 real systems with their real positions and owners (READ). Lanes link each system to its nearest neighbours. Resources, sites, starting garrisons, extra starting holdings and the Ecliptic hub's position are random or ASSUMPTION. Main run: 24 galaxies x 120 days. The first 20 days are left out.
 
-**The tables below come from the first rule set.** With all rules of `WAR-DESIGN.md` 5 the pace is the same within the noise: 43% of fronts change hands, median 134 game hours, 3.1 play hours with the player (48 and 24 galaxies; `WAR-DESIGN.md` 5.6). Sections 6.3 and 6.4 were not run again.
+**The tables below come from the first rule set.** With all rules of `WAR-DESIGN.md` 5 the pace is the same within the noise: 43% of fronts change hands, median 134 game hours, 3.1 play hours with the player (48 and 24 galaxies; `WAR-DESIGN.md` 5.6). Sections 6.3 and 6.4 were not run again. All of these are about one front. How long a whole war takes: `WAR-DESIGN.md` 5.7 (`campaign.py`, `campaign_final.py`).
 
 ### 6.1 Fronts without the player
 A front is a non-home system held by someone where two hostile powers meet. Pauses of up to 72 game hours count as the same front.
@@ -298,6 +298,9 @@ All are war and presence rates. None touches the clock.
 | Income per faction | 8 / 6 / 6 / 5.5 per day | | Balance of power | ini |
 | Odds wanted before attacking | 1.5 | 1.1 to 2.5 | Caution | ini |
 | New operations per day per faction | 3 | 1 to 5 | Number of fronts | ini |
+| War chest; draw per day; systems beyond home below which it is used | 200; 10; 6 | 100 to 300; 5 to 15; 4 to 8 | Length of a whole war (`WAR-DESIGN.md` 5.7), not of a front | ini |
+| Rest after being beaten | 10 game days | 5 to 20 | How soon a beaten faction pushes back | ini |
+| Donation: credits per step; most income gained | 50,000; 25% | 25,000 to 100,000; 10 to 40% | Worth of giving money (`WAR-DESIGN.md` 5.8) | ini |
 | Reinforcement cap | 1.1 per day | 0.5 to 3 | How long a defender holds | ini |
 
 ## 9. Unsettled

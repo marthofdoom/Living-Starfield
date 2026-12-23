@@ -292,6 +292,8 @@ Only orbit clearly drives the pace. The others are within chance and add variety
 
 All other constants belong to new rules and are in `WAR-DESIGN.md` 5.
 
+**The whole war** (win, push back, donations) is tested in `WAR-DESIGN.md` 5.7 and 5.8. The war chest found there is part of T18 and T26: states near defeat spend stored reserves, and a power that has spent them cannot come back quickly.
+
 **Not simulated:** the fall of a home system (homes are fixed in the runs); the player scouting, raiding and escorting; the full-mod features of `WAR-DESIGN.md` 6. Sections 6.3 and 6.4 of `PRESENCE-TIMESCALE.md` (what a player sees, the presence cycle) were not run again with the new rules.
 
 ## 5. What Lite may have less of (options for marth, not decided)
@@ -315,7 +317,8 @@ The model is seeds against the live generator: the same rules, a finite stock of
 2. Whether planet keywords can be read for any body at run time, or must be exported into our table. Exporting is safe.
 3. Player time per site is still not measured, so the 3 hours remain an estimate.
 4. Mueller, Quinlivan and Blackett are quoted from summaries. Dupuy's posture table was not found; only his range is used.
-5. `PRESENCE-TIMESCALE.md`, "Decided" 5, gives home systems a different rule in Lite and in the full mod. `WAR-DESIGN.md` 5.5 now uses one rule for both, following marth's newer ruling. The old text is left as it was; marth should confirm.
+5. Settled by marth on 23 December 2026: home systems supply themselves and hold in both versions (`WAR-DESIGN.md` 5.5).
+6. How many credits a player earns per play hour in our loot economy. The donation scale depends on it (`WAR-DESIGN.md` 5.8).
 
 ## 7. Sources
 

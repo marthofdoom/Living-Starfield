@@ -19,6 +19,8 @@ Supply is computed per world and summed per system for the lanes (rule 1 of `PRE
 - Each world: holder colour, plus an icon per role (production, depot, shipyard, chokepoint).
 - Supply lanes between systems, thicker for more flow; red flashing where cut or threatened.
 - **The "why" is measured, not written:** once per universal day the simulation recomputes supply as if each world were lost (or gained) and shows the difference. Example: "Supplies 18% of Freestar's fuel on the Narion front. If lost, reach there drops from 72% to 41%." Or: "Taking this gives the Fleet a depot 6 pc closer to the front."
+- A donation is a cause like any other: "Output +63%, falling: 50,000 credits from you. The Narion front has 6 points more supply because of it."
+- Per hostile faction, how close it is to being beaten: systems beyond its home, and its war chest as a range (section 5.7).
 - Per front, the three worlds whose loss would hurt each side most.
 - Enemy strength is shown as a range with its age ("about 40 to 60, reported 3 days ago"), because nobody knows it exactly (section 5, fog of war).
 
@@ -62,6 +64,9 @@ For `STORY-DESIGN.md` 2.3, in addition to its list. Each has a day, an actor (th
 | `site_fortified`, `site_denied` | level; damage | open |
 | `morale_low`, `nonbattle_losses`, `desertion` | level; count | open; desertion secret until roll-call |
 | `evacuation`, `refugees_arrived` | count; origin or destination | open |
+| `donation_received` | world and site it boosted (or the war fund); credits in bands; output gained | open at the site, news later |
+| `war_chest_low`, `war_chest_empty` | share left | faction level; the other side learns it by scouting, prisoners or command texts |
+| `faction_beaten`, `faction_recovers` | systems left; days | faction level, news everywhere after the report delay |
 | `income_lost`, `overstretched`, `war_weariness_rose`, `mobilised`, `contract_signed`, `contract_ended` | share; days | faction level, for news and command texts |
 
 **Knowledge rule.** News reaches another system only by ship, after the report delay in section 5. A text may therefore be wrong because it is old: a cut-off garrison may write "the relief is coming" up to three days after the relief was destroyed.
@@ -118,11 +123,13 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
 | **Cost of war** (T18) | Budget cover S is income divided by upkeep **plus** the net strength sent out over the last ten days. A faction that fights beyond its means is overstretched: weaker everywhere, slower to recover morale, more desperate. In the simulation this is so on about 31% of days |
 | **War weariness** (T19) | W = `0.3 x log10(1 + L / 10)`, L being strength lost with a 30-day half-life. Income x `(1 - 0.3 W)`, odds wanted +W |
 | **Mobilisation** (T26) | A faction that has lost a fifth of its systems within 30 days gets 25% more income for 30 days, at most every 60. Afterwards weariness rises. Player: recruiting, more Vanguard and militia |
+| **War chest** (T18, T26) | Every faction holds a reserve of 200 strength for bad times. While it holds fewer than 6 systems beyond its home it draws up to 10 a day, `10 x (1 - systems beyond home / 6)`; at 6 or more it puts 20% of its income back until the chest is full. So a faction near defeat hits back hard, until it has nothing left. Without the player it is rarely touched |
+| **Donations** (T18) | See 5.8 |
 | **Refugees** (T17) | Of settlers who leave, 60% go to the nearest peaceful system within three hops, 30% to the nearest home hub |
 | **Ecliptic contracts** (T23) | UC or Freestar, short of reserves or weary, may hire Ecliptic at one losing front: 3 strength for 20 days at 15% of daily income. Ends early if budget cover falls below 0.5. Ecliptic breaks 1.5 times as easily, but 75% get away |
 
 ### 5.5 Home systems
-Same rule in Lite and the full mod (marth, 23 December 2026). **A home system supplies itself:** its stock never runs down from lost lanes or supply worlds, so it holds by overwhelming force and almost certainly never falls; it can be besieged and lose its outer worlds. A whole faction relocating after its home falls (the diaspora, `DESIGN.md` Phase 5c) is full-mod content and is not built for Lite. The pace runs keep home systems fixed, which matches this rule.
+Same rule in Lite and the full mod (marth, 23 December 2026). **A home system supplies itself:** its stock never runs down from lost lanes or supply worlds, so it holds by overwhelming force and almost certainly never falls; it can be besieged and lose its outer worlds. A whole faction relocating after its home falls (the diaspora, `DESIGN.md` Phase 5c) is full-mod content and is not built for Lite. The pace runs keep home systems fixed and fully supplied, also under a blockade, which matches this rule.
 
 ### 5.6 Pace check
 All rules together, 48 galaxies x 120 days; the player test on 24 galaxies.
@@ -135,6 +142,71 @@ All rules together, 48 galaxies x 120 days; the player test on 24 galaxies.
 | Won within 10 play hours with the player | | 98% (alone 29%) |
 
 Per game day in the whole galaxy: 1.9 raids that hit, 0.7 landings turned back, 2 troop shifts, 0.5 surprise attacks, 0.4 forces breaking, 0.2 new sieges. Rare: an Ecliptic contract about every 50 days, a mobilisation about every 100.
+
+### 5.7 Winning a war
+
+**The pace figures in 5.6 are for one front with the player staying there.** This section is about the whole war against one enemy faction.
+
+**Won** means the enemy of the player's side is *beaten*. Both must be true for 7 game days in a row:
+1. It holds **its home and at most 2 other systems**. For the Crimson Fleet and Ecliptic that is 3 systems, home included (where the home of Ecliptic lies is still an ASSUMPTION). UC and Freestar have four home systems each, so 6.
+2. Its **war chest is at most 10% full**. Otherwise it is only pushed back and will return at once.
+
+Home systems never fall (5.5), so a win pushes a faction back; it does not remove it. Spacers have no home and no staff, so there is no war to win against them.
+
+**After the win** the beaten faction gives up its footholds elsewhere, brings the troops home (60% arrive, half of its reserve is spent) and starts no attack for 10 game days. Then it rebuilds with an empty chest. A **significant push back** is when it has retaken 2 systems.
+
+**Floors, not targets** (marth, 23 December 2026: longer is fine, shorter is not):
+- Winning takes at least about **50 active play hours**.
+- The push back takes at least **10 to 15 play hours** without the player.
+
+Play hours convert as in 5.6: 14 game hours are one play hour (134 game hours = 9.6 play hours). So 50 play hours are 700 game hours, 29 game days. Travel adds game time on top (1 game hour per light-year between systems), not play time.
+
+**Start check.** A war may only begin in a galaxy where the enemy holds at least 8 systems beyond its home and its war chest is at least 75% full. Of 96 simulated galaxies 57 pass. Lite checks its fixed starting galaxies offline. The full mod lets the galaxy run on until it passes.
+
+**Campaign test.** 57 wars that pass the start check, player pledged to UC or Freestar, enemy Crimson Fleet or Ecliptic. The hopping player goes to the front with the most to gain for the time, clears orbit and sites until it is decided, then flies on. The drop-in player fights 1.5 hours, then plays 3 hours of something else.
+
+| Player | Play hours to win: 10% / 25% / **median** / 75% / 90% | Shortest | Hours of actual fighting, median | Push back after the win, play hours: 10% / median |
+|---|---|---|---|---|
+| Hops between fronts | 63 / 70 / **93** / 114 / 165 | 53 | 78 | 29 / 42 |
+| Same, giving 10,000 credits per play hour (about 1 million in all) | 62 / 71 / **86** / 111 / 146 | 53 | 82 | 30 / 43 |
+| Same, no limit on money | 61 / 73 / **94** / 133 / 174 | 49 | 84 | 31 / 51 |
+| Drops in | 152 / 250 / - / - / - (16 of 57 won) | 77 | 64 (won wars) | 37 / 53 |
+
+"-" means not won within 300 play hours, where the test stops. The hopping player fights on about 27 fronts of 3.1 hours each and makes 25 trips of 23 light-years. Hours of fighting leave out the time when no enemy front is left and the 7 days run; for the hopping player 9% of the wars need under 50 of those (10% point: 51). A drop-in player holds the enemy down but usually does not win: the enemy recovers while they are away.
+
+**Before the campaign rules** (war chest, both win conditions, start check) the median was 41 play hours, and 57% of the wars were over in less than 50. The per-front pace did not change with them: 44% of fronts change hands, median 131 game hours, 3.1 play hours with the player, 99% within 10 (48 and 24 galaxies).
+
+A player pledged to an outlaw side against UC or Freestar needs far longer: median 221 play hours, a quarter not within 300 (48 galaxies, no start check). They hold about 23 systems, not 10. By marth's rule this stays.
+
+**Not simulated:** two enemies beaten at once, a player who changes sides, and what the rest of the war map does after a win.
+
+### 5.8 Donations
+
+The player can give **credits** to the war effort (marth). It raises the output of the faction's own mines and factories. Same rule in Lite and the full mod.
+
+| Rule | Numbers |
+|---|---|
+| **Where** | At a mine or factory site the faction holds, for that world; or to the war fund, which splits it over all its mines and factories by output. If a world has no such site, it cannot take a donation |
+| **Which sites** | The game's own places, found by location keyword: `LocTypeOE_ThemeMiningKeyword` (8 places in the master file), `LocTypeOE_ThemeFrackingKeyword` (2), `LocTypeDungeon_ThemeMiningKeyword` (2), and the factories and plants among the 29 with `LocTypeDungeon_ThemeIndustrial`. That last keyword also covers warehouses, a listening post and a cave, so those are picked by hand (for example `DR015Helium3PlantLocation`, `DR011IndustrialBuildingLocation`, `RL067RoboticsFacilityLocation`). Our own generated sites carry their type already. Production sites in home systems need a hand-made list too |
+| **To whom** | The faction the player is pledged to, and its partner in the war (UC and Freestar). An unpledged player may give to any faction that is not hostile to them; it is not a pledge. Enemies of the pledged side refuse |
+| **Output** | `e = 1 - exp(-C / 50,000)`, C being the credits still at work on that world. A world gains up to 100% x e, a home system up to 40% x e. So 10,000 credits give 18% of the maximum, 25,000 39%, 50,000 63%, 100,000 86% |
+| **Fading** | C halves every 10 game days (17 play hours). It is lost if the world changes hands. Raid damage counts as for all output |
+| **Cap** | All donations together add at most 25% to the faction's income |
+| **Supply** | Systems within two lane hops of a donated world outside the home system get up to 10 points more supply, times e and the root of that world's own supply. Only the best donated world counts |
+
+**What it buys.** Giving to a home system is the big, general help: at most 0.8 strength a day for UC, or about 1 strength per 4,300 credits for the first credits. Giving to a frontier mine adds only about 0.07 strength a day, but it feeds the front next to it. That is the choice the player makes.
+
+| Player who only gives money, 48 galaxies, days 20 to 40 | Income per day | Strength with reserve | Supply at its troops |
+|---|---|---|---|
+| Nothing | 7.9 | 182 | 0.63 |
+| 10,000 credits per play hour | 9.2 (+15%) | 192 (+6%) | 0.64 |
+| No limit on money | 10.0 (+26%) | 201 (+11%) | 0.68 |
+
+So money makes the faction clearly stronger, but **it cannot buy the war**: in 5.7 even a donor without limits wins no sooner than one who gives nothing (the differences are chance; one of 57 wars ended at 49 hours). At a front the player's own fighting decides. Money counts where the player is not. The credit scale (10,000 per play hour as a generous player) is an ASSUMPTION and must follow what players earn in our loot economy.
+
+**Nothing here uses player-built outposts** (marth). Not decided: how the player hands over the money (a desk, a terminal or an officer at the site).
+
+**Later, through the same pipe:** the interface is "value X arrives at world W for faction F". Credits are the first kind of value. Donating resources and manufactured goods waits for our own crafting overhaul, which brings the player's factories. The economy mod (a manufacturing network, selling straight to manufacturers) then uses the same entry. Neither is designed now.
 
 ## 6. Full mod, planned
 
