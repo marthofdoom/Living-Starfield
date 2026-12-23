@@ -1,6 +1,6 @@
 ---
 name: game-data
-description: Read data out of an installed Starfield with the project's reader library (tools/gamedata): plugin records, localized strings and dialogue lines, game settings, BA2 archives, NIF meshes, materials and textures. Use this whenever a task needs a fact from the game files (a record value, a form id or editor id, a voice line, what a cell or pack-in contains, a file in an archive, a mesh's size), and before writing any one-off script that opens an .esm, .ba2, .strings, .nif or .mesh file, even if the user only says "look it up in the game data".
+description: "Read data out of an installed Starfield with the project's reader library (tools/gamedata): plugin records, localized strings and dialogue lines, game settings, BA2 archives, NIF meshes, materials and textures. Use this whenever a task needs a fact from the game files (a record value, a form id or editor id, a voice line, what a cell or pack-in contains, a file in an archive, a mesh's size), and before writing any one-off script that opens an .esm, .ba2, .strings, .nif or .mesh file, even if the user only says \"look it up in the game data\"."
 ---
 
 # Game data
@@ -20,7 +20,20 @@ description: Read data out of an installed Starfield with the project's reader l
 |---|---|
 | `LS_DATA` | the game's Data folder |
 | `LS_CACHE` | index cache; default `_local/gamedata-cache` of the main checkout |
-| `LS_PLUGINS` | comma-separated load order (names or paths); default: the installed official plugins |
+| `LS_PROFILE` | folder with `loadorder.txt` / `plugins.txt` (an MO2 profile); same as `--profile DIR` |
+| `LS_PLUGINS` | comma-separated load order (names or paths); beats `LS_PROFILE`, not `--profile` |
+| `LS_ALLOW_FALLBACK_IDS` | same as `--fallback-ids` |
+
+## Load order
+
+Give the profile the question is about: `get <name> --profile "<MO2>/profiles/<profile>"`. It takes the order from
+`loadorder.txt`, the active plugins from the official ones plus those `plugins.txt` stars, and finds mod plugins and
+their strings in the enabled mods (`modlist.txt`, `overwrite/`). Without one, only the installed official plugins are
+read, in a guessed order: load order form ids outside `00xxxxxx` are refused (`plugin:local` and editor ids work),
+and where two official plugins override the same record the winner may differ from the game's.
+
+A partial-form override (it carries only what it changes) is merged onto the last full record and marked
+`partial_merged`. `Ref.subrecords()` is not merged: it is the winning copy's own bytes.
 
 The first use of a plugin builds its index (all official plugins: under 10 s, about 600 MB peak, 120 MB of
 cache). Later queries take under a second and about 250 MB. A changed plugin is indexed again.
@@ -30,7 +43,7 @@ cache). Later queries take under a second and about 250 MB. A changed plugin is 
 Find a record:
 
     $PY -I tools/gamedata get DefaultCombatStyle            # editor id
-    $PY -I tools/gamedata get 0000334D                      # load order form id
+    $PY -I tools/gamedata get 0000334D                      # load order form id (01.., FD.., FE..: with --profile)
     $PY -I tools/gamedata get starfield.esm:00334d          # plugin:local, how the library keys forms
     $PY -I tools/gamedata records CSTY --where 'general.offensive_mult>0.8'
     $PY -I tools/gamedata records NPC_ --where 'edid~Spacer' --where 'name~.' --limit 20
@@ -38,7 +51,9 @@ Find a record:
 `--where` takes `field~regex`, `=`, `!=`, `<`, `>`; dotted fields reach into structs and lists. `--full` prints the
 decoded records. Undecoded subrecords are listed by signature; `--raw` shows their hex.
 
-Game settings: `gmst '^fJump'`. Only settings a plugin sets are there; the rest keep the executable's defaults.
+`get` also takes the editor id of a placed reference (`REFR`, `ACHR`).
+
+Game settings: `gmst '^fJump'` shows each setting's winning value (`--all`: every plugin's). Only settings a plugin sets are there; the rest keep the executable's defaults.
 
 Dialogue. A `DIAL` topic has a quest and a four-letter subtype; its `INFO` records hold the lines:
 
@@ -47,7 +62,9 @@ Dialogue. A `DIAL` topic has a quest and a four-letter subtype; its `INFO` recor
 
 In Python, `gd.responses(info)` also
 follows an `INFO` that borrows another's text (`shared_info`). Conditions say who speaks a line; their functions
-are numbers (`function`), so compare with a line whose speaker you know.
+are numbers (`function`), so compare with a line whose speaker you know. `param1` / `param2` are as the file writes
+them; `param1_form` / `param2_form` appear when the value names a form (a chance match if the parameter is a number).
+An actor with a level multiplier has `config.level_mult` (times the player's level) instead of `config.level`.
 
 A string by id: `strings 0x1234 --plugin ShatteredSpace.esm` (ids belong to one plugin).
 
@@ -60,9 +77,10 @@ A cell's contents, or what a pack-in is made of:
 Archives:
 
     $PY -I tools/gamedata ba2 ls 'pipeindspt_end01c'
-    $PY -I tools/gamedata ba2 x 'pipeindspt_end01c\.nif' --out /mnt/scratch/living-starfield/x
+    $PY -I tools/gamedata ba2 x 'pipeindspt_end01c\.nif' --out <scratch>/x
     ... --archive 'Starfield - Meshes*'       # narrows the search; much faster
 
+`<scratch>` is a scratch dir outside the repo (this machine: /mnt/scratch/living-starfield).
 Extracted textures are `.dds` files.
 
 Mesh and material:
@@ -80,7 +98,8 @@ Positions are metres in the model's frame; apply the part's matrix, then the pla
 ## Rules
 
 - Run Python on game files with `-I`.
-- Extracted files, caches and dumps stay under `_local/` (git-ignored) or `/mnt/scratch/living-starfield`.
+- Extracted files, caches and dumps stay under `_local/` (git-ignored) or a scratch dir outside the repo (this machine:
+  /mnt/scratch/living-starfield).
 - Public outputs may carry game DATA (numbers, settings, record values, names, short dialogue lines) but never
   asset FILES (meshes, textures, sounds, animations).
 - One heavy reader at a time. Cap big jobs (a whole-plugin sweep, many meshes):
@@ -98,11 +117,11 @@ Positions are metres in the model's frame; apply the part's matrix, then the pla
    know from elsewhere comes out right.
 4. Add a test for it in `tools/gamedata/tests/`, see it fail on a planted bug, then run
 
-       cd tools && $PY -m unittest discover -s gamedata/tests -t .
+       cd tools && $PY -I -m unittest discover -s gamedata/tests -t .
 
 ## Known gaps
 
-- Condition functions are numbers, and their parameters are raw (a form id or a value, by function).
+- Condition functions are numbers, so whether a parameter is a form or a value is not decoded.
 - No scripts (`VMAD`), navmeshes, terrain, voice or sound files, animations.
 - `NPC_` looks (face, body), `AIDT` and template inheritance (`TPLT`: read the template yourself); `RACE` beyond
   name, keywords and properties; `WEAP` audio, turret, charge and mod templates (a repeated `name` there lands in

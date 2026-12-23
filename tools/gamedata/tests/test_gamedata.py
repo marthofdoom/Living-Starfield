@@ -1,6 +1,6 @@
 """Reader tests. The ones that read game files run only when LS_DATA names the Starfield Data folder.
 
-    cd tools && LS_DATA="<Starfield>/Data" python -m unittest discover -s gamedata/tests -t .
+    cd tools && LS_DATA="<Starfield>/Data" python -I -m unittest discover -s gamedata/tests -t .
 """
 import os
 import re
