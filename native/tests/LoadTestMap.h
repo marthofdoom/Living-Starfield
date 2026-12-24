@@ -431,7 +431,7 @@ namespace
 		Frames(2);
 		g_noTravel = false;
 		const bool half = Logged("LS !!!! the landing was refused after the game had set body") && Logged("refused: the game refused the landing halfway, no travel request") && g_paid == 0 && g_messages.size() == 1 &&
-		                  g_messages[0].find("no saving since a trip failed halfway") != std::string::npos && Logged("the game writes no save until then") && Get<std::uint8_t>(g_player, 0xF64) == 1;
+		                  g_messages[0].find("no saving since a trip failed halfway") != std::string::npos && Logged("saves are off from now on, until a later trip arrives, another save is loaded or a script allows them") && Get<std::uint8_t>(g_player, 0xF64) == 1;
 		const auto wait = [](std::uint64_t ms) {
 			for (const std::uint64_t end = g_clock + ms; g_clock < end; g_clock += 484) {
 				Frames(1);

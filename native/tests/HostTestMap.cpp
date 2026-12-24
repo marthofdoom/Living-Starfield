@@ -758,11 +758,13 @@ static void TestTrips()
 		const std::string held = notice::Text(notice::kFault_TripHoldsSaves), bad = notice::Text(notice::kFault_TripHalfway);
 		const auto        told = [&](const std::string& what, std::size_t times) { return static_cast<std::size_t>(std::count(said.begin(), said.end(), what)) == times && said.size() == times; };
 
-		bool ok = untold && fails(0x6) && bits == 0x7 && told(held, 1);
+		bool ok = untold && fails(0x6) && bits == 0x7 && told(held, 1) && Logged("; saves are off from now on, until a later trip arrives, another save is loaded or a script allows them");
 		w.holds = false;
 		ok &= fails(0) && bits == 0 && told(bad, 1) && Logged("the game still makes them");
 		w.holds = true;
-		Check(ok, "halfway: saves are stopped with the game's own switch, not when it is not there or when nobody can be told; the message says which");
+		ok &= fails(0x1) && Logged("; a script holds the saves already; one made after it allows them again is a bad one") && !Logged("saves are off from now on");
+		ok &= !Logged("until then") && !Logged("no save until");
+		Check(ok, "halfway: saves are stopped with the game's own switch, not when it is not there or when nobody can be told; the message and the log say which, and promise nothing a script can undo");
 
 		ok = fails(0x4) && bits == 0x5;
 		for (int i = 0; i < 50; ++i) step();

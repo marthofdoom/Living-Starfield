@@ -169,8 +169,12 @@ namespace ls::sites
 			std::uint32_t at = 0;
 			rules_.currentBody(&at);
 			const Saves saves = halfway_.Begin(land_, after, at, notice::CanTell());
+			// The switch is the game's own, and a script can turn it as well: no promise that there is no save until the load.
+			const char* const then = saves == Saves::Held ? "saves are off from now on, until a later trip arrives, another save is loaded or a script allows them" :
+				saves == Saves::HeldBefore                ? "a script holds the saves already; one made after it allows them again is a bad one" :
+															"a save made now is a bad one, and the game still makes them";
 			log::Line("LS !!!! the landing was refused after the game had set body %u, place %.6f %.6f (before: %u, %.6f %.6f): the player is still where they were, load a save from before the trip; %s", after.body,
-				after.place[0], after.place[1], before.body, before.place[0], before.place[1], saves != Saves::GoOn ? "the game writes no save until then" : "a save made now is a bad one, and the game still makes them");
+				after.place[0], after.place[1], before.body, before.place[0], before.place[1], then);
 			Tell();
 			return End(TripSays::Halfway, why);
 		}
