@@ -1,12 +1,12 @@
 // What a guard does while it fights: how hard it presses, where it moves, its use of cover, blind fire and suppression.
 // No DOM, no THREE; ai.js calls combat() for every guard in that state.
-import { GUNS, meleeDamage, preferredRange } from './aidata.js?v=d338541';
+import { GUNS, meleeDamage, preferredRange } from './aidata.js?v=f01c7e7';
 import { clamp, lerp, alive, aggression, canAim, canSee, eyeOf, flat, go, turn, offAngle, startReload, stepGun, fireShot,
-  startSearch, enter, lost } from './ai.js?v=d338541';
-import { coverGood } from './cover.js?v=d338541';
-import { flank, flankStep, rush, suppressFire, retreat, fleeStep, running as fleeing, allies } from './group.js?v=d338541';
-import { BASH, ROBOT_SWING } from './anim.js?v=d338541';
-import { considerThrow, throwStep, avoid } from './grenade.js?v=d338541';
+  startSearch, enter, lost } from './ai.js?v=f01c7e7';
+import { coverGood } from './cover.js?v=f01c7e7';
+import { flank, flankStep, rush, suppressFire, retreat, fleeStep, running as fleeing, allies } from './group.js?v=f01c7e7';
+import { BASH, ROBOT_SWING } from './anim.js?v=f01c7e7';
+import { considerThrow, throwStep, avoid } from './grenade.js?v=f01c7e7';
 
 const DEG = 180 / Math.PI;
 // Meters per second (the game's): forward, backward, and crouched. A combat robot's own where they differ.
@@ -34,6 +34,11 @@ export function aggressionOf(env, e, d) {
   return aggression(off * Math.pow(groupOff, Math.max(0, attackers - 1)), d);
 }
 const suppressed = (env, e) => env.time < e.suppressedUntil;
+// Who runs straight in: melee, and the chargers, whose style alone has a charge (READ).
+const rushes = (e, w) => !!w.melee || e.role === 'charger';
+// How far off the target may be before this guard moves up: its preferred band, and for one that holds, as far as its gun
+// does full damage.
+const moveUpBeyond = (e, w) => (rushes(e, w) || e.push ? preferredRange(e.role, e.weapon)[1] : Math.max(preferredRange(e.role, e.weapon)[1], w.range[0]));
 export const inCover = (e) => e.act?.kind === 'cover' && e.act.phase !== 'run';
 
 // ----- Near misses -----
@@ -106,7 +111,7 @@ function peek(env, e) {
 function fromCover(env, e, w, d) {
   const a = e.act, q = a.point, { off, def } = e.style, far = preferredRange(e.role, e.weapon)[1];
   if (!coverGood(env, q, { x: e.known.x, y: e.known.y + 1.6, z: e.known.z }) || d > far + 12) { release(e); return; }
-  if (chance(env, three(clamp(e.f * 2 - 1, -1, 1), 0.1, 0.5, 0.75)) && !suppressed(env, e)) {
+  if (e.push && chance(env, three(clamp(e.f * 2 - 1, -1, 1), 0.1, 0.5, 0.75)) && !suppressed(env, e)) {
     const next = seekCover(env, e, { closer: 3, not: q });
     if (next) { takeCover(env, e, next); env.say?.(e, 'advance'); rush(env, e); return; }
   }
@@ -194,7 +199,7 @@ function dodge(env, e, target, d) {
 }
 // What to do next with a free moment.
 function choose(env, e, w, d, target) {
-  if (flank(env, e)) return;
+  if (e.push && flank(env, e)) return;
   const q = e.style, [near, far] = preferredRange(e.role, e.weapon);
   if (q.cover && env.time >= e.coverRetry) {
     e.coverRetry = env.time + between(env, 1, 2.5);
@@ -213,15 +218,16 @@ function choose(env, e, w, d, target) {
     if (chance(env, q.circle) && moveTo(env, e, target.x + Math.sin(a) * r, target.z + Math.cos(a) * r, ROBOT.jog, { time: 2.5 })) return;
   }
   if (e.out > 2) {
-    const step = between(env, 4, 8);
+    const step = between(env, 4, 8), limit = moveUpBeyond(e, w);
     e.out = 0;
-    if (approach(env, e, target, d > far ? step : -step, SPEED.jog)) return;
+    if ((d > limit || d < near - 1) && approach(env, e, target, d > limit ? step : -step, SPEED.jog)) return;
   }
   if (env.time >= e.nextAdjust) {
     e.nextAdjust = env.time + between(env, 0.5, 5);
     if (chance(env, q.adjust || 0)) {
       const spot = lerp(near, far, q.range), step = between(env, 4, 8);
-      if (approach(env, e, target, clamp(d - spot, -step, step), SPEED.jog)) return;
+      const by = clamp(d - spot, -step, step);
+      if ((by < 0 || e.push || d > moveUpBeyond(e, w)) && approach(env, e, target, by, SPEED.jog)) return;
     }
   }
   if (env.time >= e.nextStrafe) {
@@ -249,18 +255,19 @@ function moveStep(env, e, dt) {
   if (env.time >= a.until || !go(env, e, a.to, speed, dt, false)) release(e);
 }
 
-// Chargers, melee and anyone whose target is out of range or out of sight close in.
+// Chargers and melee close in, as does anyone whose target is beyond its range; out of sight, only those that press go
+// after it, and the rest hold where they are or shift cover.
 function advance(env, e, w, d, dt) {
   const p = env.player, melee = !!w.melee, [near, far] = preferredRange(e.role, e.weapon), spot = lerp(near, far, e.style.range);
-  const rush = melee || e.role === 'charger';
-  if (e.visible && (melee ? d > 1.3 : e.out > (rush ? 0 : 2) && d > far)) e.closing = true;
+  const rush = rushes(e, w);
+  if (e.visible && (melee ? d > 1.3 : e.out > (rush ? 0 : 2) && d > moveUpBeyond(e, w))) e.closing = true;
   if (e.closing && (!e.visible || d <= (melee ? 1.3 : spot))) e.closing = false;
-  if (e.t > 0.25 && !e.visible && e.unseen > 0.5) { go(env, e, e.known, SPEED.jog, dt); return true; }
+  if (e.t > 0.25 && !e.visible && e.unseen > 0.5 && (rush || e.push)) { go(env, e, e.known, SPEED.jog, dt); return true; }
   if (e.t > 0.25 && e.closing) { go(env, e, p, rush ? SPEED.run : SPEED.jog, dt, false); return true; }
   return false;
 }
 function movement(env, e, w, d, target, decided, dt) {
-  const [near, far] = preferredRange(e.role, e.weapon), rush = !!w.melee || e.role === 'charger';
+  const [near] = preferredRange(e.role, e.weapon), far = moveUpBeyond(e, w), rush = rushes(e, w);
   // Out of the preferred band for 2 s: that goes before strafing about
   e.out = e.visible && (d > far || d < near - 1) && e.act?.kind !== 'cover' ? e.out + dt : 0;
   if (e.act?.kind === 'move' && e.out > 2 && d > far) release(e);

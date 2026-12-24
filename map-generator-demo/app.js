@@ -1,12 +1,12 @@
 // The page: three.js view of one lsgen layout, walking, doors, cards, lifts, maps and the generate controls.
-import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=d338541';
-import { createGame } from './game.js?v=d338541';
-import { createSound } from './sound.js?v=d338541';
-import { proceduralMaps } from './textures.js?v=d338541';
-import { loadoutMenu } from './loadout.js?v=d338541';
-import { PLAYER_CROUCH_EYE } from './aidata.js?v=d338541';
-import { isCrouchKey, isPaused } from './ai.js?v=d338541';
-import { COMMIT } from './version.js?v=d338541';
+import { CELL, PART_GAP, WALL_T, DOOR_W, DOOR_H, RADIUS, DIRS, KEY_HEX, KEY_NAMES, buildWorld, makeGrid, stepPlayer } from './world.js?v=f01c7e7';
+import { createGame } from './game.js?v=f01c7e7';
+import { createSound } from './sound.js?v=f01c7e7';
+import { proceduralMaps } from './textures.js?v=f01c7e7';
+import { loadoutMenu } from './loadout.js?v=f01c7e7';
+import { PLAYER_CROUCH_EYE } from './aidata.js?v=f01c7e7';
+import { isCrouchKey, isPaused } from './ai.js?v=f01c7e7';
+import { COMMIT } from './version.js?v=f01c7e7';
 
 // =========================================================================
 // RENDERER
@@ -333,7 +333,7 @@ function showHint(html, ms) {
 function hideHint() { $('hint').classList.add('hidden'); $('hint').classList.remove('flex'); }
 
 // ----- Generation: the wasm core in a worker; the URL carries size, holder and seed -----
-const worker = new Worker('worker.js?v=d338541', { type: 'module' });
+const worker = new Worker('worker.js?v=f01c7e7', { type: 'module' });
 const pending = new Map();
 let nextId = 0;
 worker.onmessage = ({ data }) => {

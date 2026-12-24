@@ -1,8 +1,8 @@
 // What guards do together and when things go badly: flanking, paired rushes, suppressing fire, retreat, flight, a glance
 // at a fallen ally, and going down wounded. No DOM, no THREE.
-import { clamp, lerp, alive, flat, go, turn, canSee, eyeOf, enter } from './ai.js?v=d338541';
-import { SPEED, release, seekCover, takeCover, approach, inCover, three, between, chance } from './brain.js?v=d338541';
-import { GUNS } from './aidata.js?v=d338541';
+import { clamp, lerp, alive, flat, go, turn, canSee, eyeOf, enter } from './ai.js?v=f01c7e7';
+import { SPEED, release, seekCover, takeCover, approach, inCover, three, between, chance } from './brain.js?v=f01c7e7';
+import { GUNS } from './aidata.js?v=f01c7e7';
 
 const DEG = 180 / Math.PI;
 // The others still fighting within reach.
@@ -41,7 +41,7 @@ export function flankStep(env, e, dt) {
 
 // When one moves up, a partner near by may go with it.
 export function rush(env, e) {
-  const mate = allies(env, e, 12).find((a) => (!a.act || inCover(a)) && !GUNS[a.weapon].melee && a.known);
+  const mate = allies(env, e, 12).find((a) => a.push && (!a.act || inCover(a)) && !GUNS[a.weapon].melee && a.known);
   if (!mate || !chance(env, three(clamp(mate.f * 2 - 1, -1, 1), 0.25, 0.75, 1))) return;
   const point = mate.style.cover && seekCover(env, mate, { closer: 3 });
   if (point) takeCover(env, mate, point);

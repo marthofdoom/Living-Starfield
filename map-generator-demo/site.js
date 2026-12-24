@@ -1,9 +1,9 @@
 // What a layout holds: the enemies with their roles and weapons, the items, and the cover. No DOM, no THREE.
 // Placement draws from the seeded `rand`, so a link always gives the same site.
-import { CELL, UNIT, hits, groundUnder } from './world.js?v=d338541';
-import { floorOf, placeCover } from './cover.js?v=d338541';
-import { SHARES, weaponFor, styleFor } from './aidata.js?v=d338541';
-import { enemyStats } from './ai.js?v=d338541';
+import { CELL, UNIT, hits, groundUnder } from './world.js?v=f01c7e7';
+import { floorOf, placeCover } from './cover.js?v=f01c7e7';
+import { SHARES, weaponFor, styleFor } from './aidata.js?v=f01c7e7';
+import { enemyStats } from './ai.js?v=f01c7e7';
 
 export const TREASURE = { chip: 100, slate: 250, canister: 500, artifact: 2500 };
 

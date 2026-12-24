@@ -1,5 +1,5 @@
 // The player's level, difficulty, weapons and skills: three presets, each skill editable 0 to 4. Kept between visits.
-import { PRESETS, SKILLS, DIFFICULTY } from './aidata.js?v=d338541';
+import { PRESETS, SKILLS, DIFFICULTY, GUNS } from './aidata.js?v=f01c7e7';
 
 export function presetLoadout(n, difficulty = 2) {
   const p = PRESETS[n];
@@ -51,7 +51,7 @@ export function loadoutMenu(changed) {
     $('level-input').value = loadout.level;
     $('skill-list').querySelectorAll('select').forEach((s) => { s.value = loadout.skills[s.dataset.skill] || 0; });
     $('loadout-points').textContent = SKILLS.reduce((t, [name]) => t + (loadout.skills[name] || 0), 0);
-    $('loadout-weapons').textContent = loadout.weapons.join(', ');
+    $('loadout-weapons').textContent = loadout.weapons.map((n) => (GUNS[n].auto ? `${n} (auto)` : n)).join(', ');
   }
   draw();
 }

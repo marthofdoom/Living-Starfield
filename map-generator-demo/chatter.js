@@ -1,6 +1,6 @@
 // Which subtitle shows, and when: who is in earshot, and the waits between lines. No DOM.
-import { BARKS } from './barks.js?v=d338541';
-import { ROLE_LABEL } from './aidata.js?v=d338541';
+import { BARKS } from './barks.js?v=f01c7e7';
+import { ROLE_LABEL } from './aidata.js?v=f01c7e7';
 
 const NAMES = { ecliptic: 'Ecliptic', uc: 'UC', spacer: 'Spacer', crimson_fleet: 'Crimson Fleet', freestar: 'Freestar', robot: 'Robot' };
 // These do not wait for the group's last line.

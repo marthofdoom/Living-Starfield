@@ -1,20 +1,21 @@
 // The acceptance checks of the enemy AI: `?aitest` on the page, or `node aitest.js <web out dir>` (from build.sh).
 // Every check runs the game's own AI code; only the walls, the player and walking are stood in for here.
-import { buildWorld, makeGrid, hits, stepPlayer } from './world.js?v=d338541';
-import { loadGenerator } from './ls.js?v=d338541';
-import { GUNS, styleFor, warnRule, preferredRange } from './aidata.js?v=d338541';
-import { pose, newAnim, reloadTimes, keys, THROW, DEATH, TURRET } from './anim.js?v=d338541';
-import { createChatter } from './chatter.js?v=d338541';
-import { BARKS } from './barks.js?v=d338541';
-import { HEARD, gainAt } from './sound.js?v=d338541';
+import { buildWorld, makeGrid, hits, stepPlayer } from './world.js?v=f01c7e7';
+import { siteNav } from './nav.js?v=f01c7e7';
+import { loadGenerator } from './ls.js?v=f01c7e7';
+import { GUNS, styleFor, warnRule, preferredRange, PRESETS } from './aidata.js?v=f01c7e7';
+import { pose, newAnim, reloadTimes, keys, THROW, DEATH, TURRET } from './anim.js?v=f01c7e7';
+import { createChatter } from './chatter.js?v=f01c7e7';
+import { BARKS } from './barks.js?v=f01c7e7';
+import { HEARD, gainAt } from './sound.js?v=f01c7e7';
 import { createEnemy, stepEnemy, startCombat, fireShot, stepGun, detectEvent, wallDist, lowestPool, aggression, playerStats, damageToPlayer,
   isMoving, watchPlayer, reloadTime, footNoise, hitEnemy,
-  isCrouchKey, goToGround, meleeDealt, meterWord, isPaused, verticalScale, disarm, holdsGun, bodyHeight, eyeOf, canSee, slab, stepWorld, startReload, enemyStats, newGun } from './ai.js?v=d338541';
-import { nearMiss, shotPast, aimOff, takeCover } from './brain.js?v=d338541';
-import { maybeFlee, maybeDown } from './group.js?v=d338541';
-import { GRENADE, blastDamage, carried, lob, fly, stepGrenades, avoid } from './grenade.js?v=d338541';
-import { addSolid, floorOf, findPath, nearestOpen, LOW_H } from './cover.js?v=d338541';
-import { populate, seeded, entrancePosts } from './site.js?v=d338541';
+  pressTrigger, holdTrigger, cycle, isCrouchKey, goToGround, meleeDealt, meterWord, isPaused, verticalScale, disarm, holdsGun, bodyHeight, eyeOf, canSee, slab, stepWorld, startReload, enemyStats, newGun } from './ai.js?v=f01c7e7';
+import { nearMiss, shotPast, aimOff, takeCover } from './brain.js?v=f01c7e7';
+import { maybeFlee, maybeDown } from './group.js?v=f01c7e7';
+import { GRENADE, blastDamage, carried, lob, fly, stepGrenades, avoid } from './grenade.js?v=f01c7e7';
+import { addSolid, floorOf, findPath, nearestOpen, LOW_H } from './cover.js?v=f01c7e7';
+import { populate, seeded, entrancePosts } from './site.js?v=f01c7e7';
 
 const DT = 1 / 60;
 const rows = [];
@@ -128,6 +129,7 @@ function noises() {
   far.player.noise = { level: 100, until: far.time + 0.5 };
   detectEvent(far, far.player, 32);
   const heard = f.state === 'suspicious';
+  far.blind = true;                                                             // or it would see the player and fight from there
   run(far, 6);
   const went = f.z < -2;
   report(4, 'sprinting behind raises CAUTION only; a shot at 25 m sends a guard to look', sprint && heard && went,
@@ -203,6 +205,49 @@ function health() {
     return `${Math.round(got)}/${want[i]}${ok ? '' : '!'}`;
   }).join(' '));
   report('h', 'player health at L10/30/60; seconds one enemy takes to kill (got/wanted, +-30%)', pass, `health ${max.join('/')} | ` + out.join(' | '));
+}
+
+// The player's held trigger fires an automatic at its rate and anything else once a press; a guard's automatic runs at the
+// same rate inside its bursts.
+function trigger() {
+  const names = Object.keys(GUNS).filter((n) => !GUNS[n].melee && n !== 'Turret' && n !== 'Model A');
+  const autos = names.filter((n) => GUNS[n].auto), bad = [], out = [];
+  names.forEach((name) => {
+    const w = GUNS[name];
+    [30, 60, 144].forEach((fps) => {
+      const hand = { trigger: false, cool: 0 };
+      let shots = 0;
+      const shoot = () => { if (hand.cool > 0) return false; cycle(hand, w); shots++; return true; };
+      const hold = (seconds) => { for (let i = 0; i < seconds * fps; i++) holdTrigger(hand, w, 1 / fps, shoot); };
+      pressTrigger(hand, shoot);
+      hold(10);
+      if (w.auto) {
+        const rate = shots / 10;
+        if (Math.abs(rate - w.rate) > 0.05 * w.rate) bad.push(`${name} ${rate.toFixed(1)}/s of ${w.rate} at ${fps} fps`);
+        if (fps === 60) out.push(`${name} ${rate.toFixed(1)}/${w.rate}`);
+      } else {
+        if (shots !== 1) bad.push(`${name}: ${shots} rounds for one press`);
+        // Three more presses, a second apart
+        for (let k = 0; k < 3; k++) { hand.trigger = false; hold(1); pressTrigger(hand, shoot); hold(1); }
+        if (shots !== 4) bad.push(`${name}: ${shots} rounds for four presses`);
+      }
+    });
+  });
+  // The guards' rhythm
+  autos.forEach((name) => {
+    const w = GUNS[name], env = arena({ seed: 5 }), g = newGun(w);
+    let last = null, sum = 0, n = 0, t = 0;
+    for (let i = 0; i < 60 * 120; i++) {
+      t += DT;
+      if (!stepGun(g, w, DT, { trigger: true, dist: 10, rand: env.rand })) continue;
+      if (last !== null && t - last < 2 / w.rate) { sum += t - last; n++; }
+      last = t;
+    }
+    if (!(Math.abs(n / sum - w.rate) <= 0.05 * w.rate)) bad.push(`guard's ${name} ${(n / sum).toFixed(1)}/s of ${w.rate}`);
+  });
+  const none = PRESETS.filter((p) => !p.weapons.some((n) => GUNS[n].auto)).map((p) => p.name);
+  report('af', 'a held trigger fires automatics at their rate (+-5%), others once a press; every preset carries one', !bad.length && !none.length,
+    bad.length ? bad.slice(0, 4).join('; ') : `${out.join(', ')} a second at 60 fps${none.length ? '; no automatic: ' + none.join(', ') : ''}`);
 }
 
 // The glue of game.js: moving or still, crouching, and the reload bonus for standing still.
@@ -657,7 +702,7 @@ function robots(gen, seeds) {
 }
 
 // Nothing of the game's files in what is published: no asset path, no record or editor id, no address, no personal path.
-const PUBLIC = ['ai', 'aidata', 'aitest', 'anim', 'app', 'barks', 'brain', 'chatter', 'cover', 'game', 'grenade', 'group', 'loadout', 'ls', 'site',
+const PUBLIC = ['ai', 'aidata', 'aitest', 'anim', 'app', 'barks', 'brain', 'chatter', 'cover', 'game', 'grenade', 'group', 'loadout', 'ls', 'nav', 'site',
   'sound', 'textures', 'version', 'worker', 'world'].map((n) => n + '.js').concat('index.html');
 const FORBIDDEN = [
   ['asset file', /\.(n[i]f|dds|wem|bnk|es[mp]|ES[MP]|NIF|ba2|agx)\b/],
@@ -791,6 +836,147 @@ function noWarnings(gen, seeds) {
     `${seen} enemies shown the player at 7 m: ${warned} warned, ${held} did not attack`);
 }
 
+// A generated site with the game's own walls, doors and ways through them.
+function siteArena(world, grid, site, seed) {
+  const env = arena({ seed });
+  env.wallDist = (o, d, max) => wallDist(world, grid, o, d, max);
+  env.points = site.points;
+  env.nav = siteNav(world, grid, site, { now: () => env.time, player: env.player });
+  const { walk, searchSpots, spot, nearPoints, pathLen, fleeSpot, flankDoor, openRoute } = env.nav;
+  Object.assign(env, { walk, searchSpots, spot, nearPoints, pathLen, fleeSpot, flankDoor, openRoute });
+  env.enemies = site.enemies.map((s) => createEnemy(s, env.rand));
+  return env;
+}
+// The player's head or chest is in line of sight, as the guards' own sense looks for them
+const sighted = (env, e) => [env.player.height - 0.05, env.player.height * 0.65].some((h) => canSee(env, eyeOf(e), { x: env.player.x, y: env.player.y + h, z: env.player.z }));
+const range3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+// One shot at one guard, in every site. Whoever joins the fight in the first 10 s must have seen the player, or have been
+// in earshot of a shout (30 m in the open, 12 m without line of sight, 6 m without a route or across floors); no one else,
+// and who only heard it does not shout it on. Neither the shot nor a shout alerts another floor out of sight and reach.
+function spread(gen, seeds) {
+  const { recipes, holders } = gen.recipes();
+  const counts = [], away = [], wrong = [], parrots = [], floors = [], closed = { ranged: [0, 0], rush: [0, 0] };
+  let styled = 0;
+  let relayed = 0;
+  for (let n = 0; n < seeds; n++) {
+    const recipe = recipes[n % recipes.length].name, holder = holders[n % holders.length];
+    const data = JSON.parse(gen.generate(recipe, BigInt(n + 1) * 0x9e3779b1n, holder.id));
+    if (data.declined) continue;
+    const world = buildWorld(data), grid = makeGrid(world);
+    const site = populate(world, grid, { rand: seeded(n), roleRand: seeded(n + 1), holder: holder.name, count: 1, level: 30, peaceful: false });
+    const guards = site.enemies.filter((e) => e.kind === 'guard');
+    const pick = guards.find((e) => site.enemies.filter((o) => o.room === e.room).length === 1) || guards[0];
+    if (!pick) continue;
+    const env = siteArena(world, grid, site, n + 7), first = env.enemies[site.enemies.indexOf(pick)];
+    // The player in the guard's room, where it can see him
+    let at = null;
+    for (let r = 7; r >= 2 && !at; r--) for (let a = 0; a < 16 && !at; a++) {
+      const p = { x: first.x + Math.sin(a * Math.PI / 8) * r, y: first.y, z: first.z + Math.cos(a * Math.PI / 8) * r };
+      if (env.nav.roomAt(p.x, p.y, p.z) === first.room && canSee(env, eyeOf(first), { x: p.x, y: p.y + 1.6, z: p.z })) at = p;
+    }
+    if (!at) continue;
+    Object.assign(env.player, at, { look: { x: 0, y: 0, z: 1 } });
+    // Rooms from the guard's, through any door
+    const rooms = new Map([[first.room, 0]]), queue = [first.room];
+    for (let i = 0; i < queue.length; i++) (env.nav.roomDoors.get(queue[i]) || []).forEach((d) => {
+      const m = d.a === queue[i] ? d.b : d.a;
+      if (!rooms.has(m)) { rooms.set(m, rooms.get(queue[i]) + 1); queue.push(m); }
+    });
+    const heard = new Set(), joined = new Set(), alarmed = new Set();
+    const otherFloor = (a, b) => Math.abs(a.y - b.y) >= 3;
+    let shouter = null, due = null;
+    // `a` was alerted from `src`, `reach` meters being as far as that sound goes across a floor out of sight
+    const across = (a, src, reach, what) => {
+      if (otherFloor(a, src) && range3(a, src) > reach && !canSee(env, { x: a.x, y: a.y + 1.5, z: a.z }, { x: src.x, y: src.y + 1, z: src.z })) {
+        floors.push(`${recipe} #${n} ${what} ${a.role} ${Math.round(range3(a, src))} m`);
+      }
+    };
+    const newAlarms = () => env.enemies.forEach((a) => {
+      if (a.alarmAt === Infinity || alarmed.has(a)) return;
+      alarmed.add(a);
+      across(a, shouter, 30 * 0.2, 'shout');
+    });
+    const from = new Map(env.enemies.map((e) => [e, Math.hypot(e.x - at.x, e.z - at.z)])), least = new Map();
+    env.say = (e, what) => {
+      if (what !== 'alert' && what !== 'found_again') return;
+      shouter = { x: e.x, y: e.y, z: e.z };
+      if (e === due) parrots.push(`${recipe} #${n} ${e.role}`);
+      env.enemies.forEach((a) => {
+        const d = range3(a, e), los = canSee(env, { x: a.x, y: a.y + 1.5, z: a.z }, { x: e.x, y: e.y + 1, z: e.z });
+        if (a !== e && (a.room === e.room || d <= (los ? 30 : !otherFloor(a, e) && env.nav.openRoute(a, e) ? 12 : 6))) heard.add(a);
+      });
+    };
+    env.onState = (e, state) => {
+      if (state !== 'combat' || joined.has(e) || env.time > 10) return;
+      joined.add(e);
+      away.push(rooms.get(e.room));
+      if (e === first) return;
+      const sees = sighted(env, e) && range3(e, env.player) < 64;
+      if (heard.has(e) && !sees) relayed++;
+      if (!sees && !heard.has(e)) wrong.push(`${recipe} #${n} ${e.role} ${Math.round(range3(e, env.player))} m, ${rooms.get(e.room)} rooms off`);
+    };
+    env.player.noise = { level: 100, until: 0.5 };
+    detectEvent(env, env.player, 32);
+    env.enemies.forEach((a) => { if (a.state === 'suspicious') across(a, at, 32 * 0.2, 'shot'); });
+    hitEnemy(env, first, 1);
+    newAlarms();
+    for (let t = 0; t < 15; t += DT) {
+      env.time += DT;
+      env.enemies.forEach((e) => {
+        due = env.time >= e.alarmAt && e.state !== 'combat' ? e : null;
+        stepEnemy(env, e, DT);
+        due = null;
+        newAlarms();
+      });
+      stepWorld(env, DT);
+      env.nav.separate(env.enemies, DT);
+      world.doors.forEach((d) => { d.progress += Math.sign((d.open ? 1 : 0) - d.progress) * Math.min(Math.abs((d.open ? 1 : 0) - d.progress), 2 * DT); });
+      env.enemies.forEach((e) => { if (e.state === 'combat') least.set(e, Math.min(least.get(e) ?? Infinity, Math.hypot(e.x - at.x, e.z - at.z))); });
+    }
+    counts.push(joined.size);
+    least.forEach((d, e) => {
+      if (e.kind !== 'guard' || e.robot || from.get(e) < 12) return;
+      const c = closed[e.weapon === 'Knife' || e.role === 'charger' ? 'rush' : 'ranged'];
+      c[1]++; if (d < 8) c[0]++;
+      if (c === closed.ranged) styled += e.style.off * (1 - e.style.def) * (1 - e.style.wait);
+    });
+  }
+  const mid = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1] ?? 0;
+  report('al', `one shot alerts only those who see or hear it, ${seeds} seeds`, !wrong.length && !parrots.length && relayed > 0 && counts.length > 0.8 * seeds,
+    `${counts.length} sites: in combat within 10 s median ${mid(counts)}, max ${Math.max(...counts)}; rooms away median ${mid(away)}, max ${Math.max(...away)}; ${wrong.length} beyond earshot and sight${wrong.length ? ': ' + wrong.slice(0, 3).join('; ') : ''}; ${parrots.length} passed a shout on${parrots.length ? ': ' + parrots.slice(0, 3).join('; ') : ''}`);
+  report('fl', `a shot alerts nobody on another floor out of sight and reach, ${seeds} seeds`, !floors.length && counts.length > 0.8 * seeds,
+    `${floors.length} alerted across a floor${floors.length ? ': ' + floors.slice(0, 3).join('; ') : ''}`);
+  const share = ([a, b]) => (b ? a / b : 0);
+  // Only a guard whose style presses goes after a player out of sight, so no more of them than that close in
+  const want = closed.ranged[1] ? styled / closed.ranged[1] : 0;
+  report('cs', `from 12 m or more, no more ranged guards close inside 8 m in 15 s than press by style (+8 points), ${seeds} seeds`,
+    closed.ranged[1] > 0 && share(closed.ranged) <= want + 0.08 && (!closed.rush[1] || share(closed.rush) > share(closed.ranged)),
+    `ranged ${closed.ranged.join(' of ')} (${(100 * share(closed.ranged)).toFixed(0)}%, styles say up to ${(100 * want).toFixed(0)}%), chargers and melee ${closed.rush.join(' of ')}`);
+}
+
+// A guard that loses sight of the player from 20 m goes after him as often as its combat style's numbers say:
+// offensive x (1 - defensive) x (1 - wait); chargers always.
+function presses() {
+  const cases = [['spacer', 'assault'], ['crimson_fleet', 'assault'], ['ecliptic', 'assault'], ['uc', 'marine'], ['freestar', 'assault'], ['ecliptic', 'sniper'],
+    ['spacer', 'heavy'], ['spacer', 'charger']];
+  let pass = true;
+  const out = cases.map(([group, role], k) => {
+    const style = styleFor(group, role), rush = role === 'charger', want = rush ? 1 : style.off * (1 - style.def) * (1 - style.wait);
+    const fights = 400;
+    let closed = 0;
+    for (let n = 0; n < fights; n++) {
+      const env = arena({ dist: 20, seed: 1000 * k + n + 1 }), e = enemy(env, { group, role, weapon: rush ? 'Coachman' : 'Maelstrom' });
+      startCombat(env, e, env.player, false);
+      env.blind = true;
+      if (run(env, 9, () => Math.hypot(e.x - env.player.x, e.z - env.player.z) < 8) !== null) closed++;
+    }
+    const got = closed / fights, ok = Math.abs(got - want) <= 0.08;
+    pass = pass && ok;
+    return `${group} ${role} ${(100 * got).toFixed(0)}/${(100 * want).toFixed(0)}%${ok ? '' : '!'}`;
+  });
+  report('cp', 'out of sight at 20 m, guards go after the player as often as their style says (+-8 points)', pass, out.join(' | '));
+}
+
 // AI time per frame with 12 guards fighting in a generated site (the AI only, without drawing).
 function frameTime(gen) {
   const { recipes, holders } = gen.recipes();
@@ -836,9 +1022,9 @@ function frameTime(gen) {
 export async function runChecks(gen, seeds = 200, only = '', read = null) {
   rows.length = 0;
   const want = only ? only.split(',') : null;
-  const list = [[accuracy, '1'], [detection, '3'], [noises, '4'], [search, '6'], [crate, '7'], [warning, 'w'], [health, 'h'], [glue, 'g'], [refills, 'r'], [shotWarner, 's'], [toGround, 'c'], [knife, 'm'], [vertical, 'a'], [turns, '5'], [coverCycle, 'o'], [pinned, 'b'], [pellets, 'e'], [moving, 'u'], [together, 'f'], [hurtBadly, 'x'], [downedUnseen, 'i'], [grenades, 'n'], [dodging, 'av'], [machines, 't'], [timings, 'j'], [voices, 'y']];
+  const list = [[accuracy, '1'], [detection, '3'], [noises, '4'], [search, '6'], [crate, '7'], [warning, 'w'], [health, 'h'], [trigger, 'af'], [glue, 'g'], [refills, 'r'], [shotWarner, 's'], [toGround, 'c'], [knife, 'm'], [vertical, 'a'], [turns, '5'], [coverCycle, 'o'], [pinned, 'b'], [pellets, 'e'], [moving, 'u'], [together, 'f'], [hurtBadly, 'x'], [downedUnseen, 'i'], [grenades, 'n'], [dodging, 'av'], [presses, 'cp'], [machines, 't'], [timings, 'j'], [voices, 'y']];
   list.forEach(([fn, id]) => { if (!want || want.includes(id)) fn(); });
-  if (gen) [[() => reachable(gen, seeds), '8'], [() => frameTime(gen), '9'], [() => posted(gen, seeds), 'p'], [() => noWarnings(gen, seeds), 'l'], [() => robots(gen, seeds), 'q']].forEach(([fn, id]) => { if (!want || want.includes(id)) fn(); });
+  if (gen) [[() => reachable(gen, seeds), '8'], [() => frameTime(gen), '9'], [() => posted(gen, seeds), 'p'], [() => noWarnings(gen, seeds), 'l'], [() => robots(gen, seeds), 'q'], [() => spread(gen, seeds), 'al']].forEach(([fn, id]) => { if (!want || want.includes(id)) fn(); });
   if (read && (!want || want.includes('10'))) await published(read);
   return rows;
 }

@@ -1,13 +1,13 @@
 // How enemies sense, decide and shoot, and what a hit does. No DOM, no THREE: the game and the checks (aitest.js) run
 // this same code, each giving it its own `env` (the walls, the player, walking and what a shot does).
-import { CELL, WALL_T, DOOR_W, DOOR_H } from './world.js?v=d338541';
+import { CELL, WALL_T, DOOR_W, DOOR_H } from './world.js?v=f01c7e7';
 import { GUNS, HEALTH, ENEMY_DAMAGE, DIFFICULTY, PLAYER_HEALTH, rowAt, robotDamage, tierBonus,
   styleFor, warnRule, baseHealth,
-  PLAYER_HEIGHT, PLAYER_CROUCH_HEIGHT } from './aidata.js?v=d338541';
-import { combat, release, SPEED } from './brain.js?v=d338541';
-import { maybeFlee, maybeDown, downStep, fallen } from './group.js?v=d338541';
-import { carried, stepGrenades } from './grenade.js?v=d338541';
-import { TURRET, reloadTimes } from './anim.js?v=d338541';
+  PLAYER_HEIGHT, PLAYER_CROUCH_HEIGHT } from './aidata.js?v=f01c7e7';
+import { combat, release, SPEED } from './brain.js?v=f01c7e7';
+import { maybeFlee, maybeDown, downStep, fallen } from './group.js?v=f01c7e7';
+import { carried, stepGrenades } from './grenade.js?v=f01c7e7';
+import { TURRET, reloadTimes } from './anim.js?v=f01c7e7';
 
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const lerp = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
@@ -54,6 +54,20 @@ export function wallDist(world, grid, o, d, max) {
 export function canSee(env, a, b) {
   const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, len = Math.hypot(x, y, z);
   return len < 0.01 || env.wallDist(a, { x: x / len, y: y / len, z: z / len }, len) >= len - 0.05;
+}
+
+// ----- Hearing -----
+// Meters an alert shout is heard in the open (READ: the sound's own reach).
+export const SHOUT = 30;
+// Without line of sight a sound keeps this much of its strength (READ), and with no open way between the two rooms, or a
+// floor between them, this much of that (TUNING). Both shorten how far it carries (INFERRED).
+const MUFFLED = 0.4, SHUT_OFF = 0.5;
+// Whether a sound made at `at`, heard `reach` meters off in the open, reaches the guard at `ear`.
+export function carries(env, at, ear, reach) {
+  const d = Math.hypot(ear.x - at.x, ear.y - at.y, ear.z - at.z);
+  if (d > reach) return false;
+  if (canSee(env, { x: ear.x, y: ear.y + 1.5, z: ear.z }, { x: at.x, y: at.y + 1, z: at.z })) return true;
+  return d <= reach * MUFFLED * (Math.abs(ear.y - at.y) < 3 && env.openRoute(ear, at) ? 1 : SHUT_OFF);
 }
 
 // ----- Perception -----
@@ -148,6 +162,17 @@ export function stepGun(g, w, dt, { trigger, f = 0.5, moving = false, dist = 10,
   g.mag--;
   return shot;
 }
+// ----- The player's trigger -----
+// An automatic fires for as long as it is held, at its own rate; anything else once a press. `hand` is { trigger, cool };
+// `shoot` lets off one round, calls `cycle` and returns true, or returns false when none can leave.
+export function pressTrigger(hand, shoot) { hand.trigger = true; shoot(); }
+export function holdTrigger(hand, w, dt, shoot) {
+  hand.cool -= dt;
+  // What is left of a frame counts toward the next round, so that the rate holds at any frame rate
+  if (hand.trigger && w.auto) while (hand.cool <= 0 && shoot());
+  hand.cool = Math.max(hand.cool, 0);
+}
+export const cycle = (hand, w) => { hand.cool += 1 / w.rate; };
 // Half-angle of the accuracy cone in degrees. Sights are used beyond about 9 m while standing still.
 export function coneHalf(w, shot, acc, dist, moving) {
   const sight = w.scope ? 0.05 : dist > 9 && !moving ? 0.3 : 1;
@@ -283,19 +308,23 @@ export function createEnemy(spec, rand = Math.random) {
     act: null, crouch: false, blind: false, hurtAt: -9, nearMissAt: -9, misses: [], suppressedUntil: 0, coverRetry: 0,
     nextAdjust: 0, nextStrafe: 0, nextCrouch: 0, crouchUntil: 0, nextDodge: 0, dodgeAt: 0,
     grenades: spec.grenades ?? (spec.kind === 'turret' || spec.role === 'modelA' ? 0 : carried(spec.level, rand)), nextThrow: 0, down: 0, nextSuppress: 0, suppressing: 0,
-    nextRetreat: 0, glanceAt: null, glanceUntil: 0,
+    nextRetreat: 0, glanceAt: null, glanceUntil: 0, push: false,
   };
 }
 export const alive = (e) => e.state !== 'dead';
 export const enter = (e, state) => { e.state = state; e.phase = 0; e.t = 0; e.goal = null; release(e); };
 
-// Into combat. `tell` passes it on: the same room at once, others within 32 m a second later.
+// The share of fights in which a guard goes after a target it cannot see, or closes on one in range, instead of holding:
+// more the more offensive, less defensive and less given to waiting its style is (INFERRED from READ style values).
+export const pushing = ({ off = 0, def = 0, wait = 0 }) => off * (1 - def) * (1 - wait);
+// Into combat. `tell` shouts it: the same room hears at once, anyone else in earshot a second later. Who only heard the
+// shout does not pass it on.
 export function startCombat(env, e, at, tell = true) {
   if (!alive(e) || e.state === 'combat') return;
   const rand = env.rand, was = e.state;
   enter(e, 'combat');
   e.pool = 0; e.sensed = true; e.known = { x: at.x, y: at.y, z: at.z }; e.unseen = 0; e.seenFor = 0; e.alarmAt = Infinity;
-  e.react = 0.33 + rand() * 0.34; e.decide = 0; e.combatAt = env.time;
+  e.react = 0.33 + rand() * 0.34; e.decide = 0; e.combatAt = env.time; e.push = rand() < pushing(e.style);
   // A turret takes a moment to lock on and spin up, a robot to charge
   e.armAt = env.time + (e.kind === 'turret' ? TURRET.wake + 0.5 : e.robot ? 1 : 0);
   if (e.kind === 'turret') { env.sfx?.(e, 'lock'); env.sfx?.(e, 'spinup'); }
@@ -306,9 +335,7 @@ export function startCombat(env, e, at, tell = true) {
   env.enemies.forEach((a) => {
     if (a === e || !alive(a) || a.state === 'combat' || a.kind === 'turret') return;
     if (a.room === e.room) startCombat(env, a, at, false);
-    else if (flat(a, e) <= 32 && Math.abs(a.y - e.y) < 6 && (env.openRoute(a, e) || canSee(env, eyeOf(a), eyeOf(e)))) {
-      a.alarmAt = env.time + 1; a.alarm = e.known;
-    }
+    else if (carries(env, e, a, SHOUT)) { a.alarmAt = env.time + 1; a.alarm = e.known; }
   });
 }
 // The stealth pool has emptied, or a warning is due: warn (entrance guards) or attack.
@@ -345,7 +372,7 @@ export function detectEvent(env, at, radius, cap = 80) {
   env.events.push({ x: at.x, y: at.y, z: at.z, time: env.time });
   env.enemies.forEach((e) => {
     if (!alive(e) || e.state === 'combat' || e.state === 'warn' || e.kind === 'turret') return;
-    if (Math.hypot(e.x - at.x, e.y - at.y, e.z - at.z) <= radius) suspicious(env, e, at, cap, 12.5);
+    if (carries(env, at, e, radius)) suspicious(env, e, at, cap, 12.5);
   });
 }
 // The player hurt it. Returns true when this killed it.

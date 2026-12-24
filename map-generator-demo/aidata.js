@@ -13,6 +13,7 @@ export const PLAYER_HEIGHT = 1.8;
 export const PLAYER_CROUCH_EYE = 1.05;
 
 // ----- Weapons (dmg is before the level tier; reload is the whole animation, usable = firing may resume) -----
+// Mode and shots per second are each weapon's own, without modifications (READ).
 const gun = (mag, rate, reload, usable, rMin, rMax, cMin, cMax, inc, dec, delay, recoil, dmg, mode, more = {}) =>
   ({ mag, rate, reload, usable, range: [rMin, rMax], cone: [cMin, cMax], inc, dec, delay, recoil, dmg, auto: mode === 'auto', pellets: 1, ...more });
 const share = (reload) => +(reload * 0.62).toFixed(2);
@@ -192,7 +193,7 @@ export const SKILLS = [
 export const PRESETS = [
   { name: 'Rookie', level: 10, weapons: ['Sidestar', 'Maelstrom', 'Coachman'], resistance: 110,
     skills: { Ballistics: 2, 'Rifle Certification': 2, Wellness: 1, 'Pain Tolerance': 1, Stealth: 1, Medicine: 1 } },
-  { name: 'Veteran', level: 30, weapons: ['Regulator', 'Beowulf', 'Breach'], resistance: 230,
+  { name: 'Veteran', level: 30, weapons: ['Regulator', 'Drumbeat', 'Breach'], resistance: 230,
     skills: { Ballistics: 4, 'Pistol Certification': 1, 'Rifle Certification': 3, 'Shotgun Certification': 1, Wellness: 3,
       'Pain Tolerance': 2, Stealth: 2, Marksmanship: 2, 'Armor Penetration': 1, 'Rapid Reloading': 2, Isolation: 2, Medicine: 2,
       Rejuvenation: 1, Targeting: 1, Robotics: 1 } },

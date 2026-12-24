@@ -1,8 +1,8 @@
 // Frag grenades: who throws one and when, its flight and bounces, the blast, and getting out of its way.
 // No DOM, no THREE.
-import { clamp, lerp, alive, flat, canSee, detectEvent } from './ai.js?v=d338541';
-import { SPEED, release, moveTo, inCover, between, chance } from './brain.js?v=d338541';
-import { THROW } from './anim.js?v=d338541';
+import { clamp, lerp, alive, flat, canSee, detectEvent } from './ai.js?v=f01c7e7';
+import { SPEED, release, moveTo, inCover, between, chance } from './brain.js?v=f01c7e7';
+import { THROW } from './anim.js?v=f01c7e7';
 
 export const GRENADE = { speed: 21, gravity: 9.81 * 0.5, fuse: 2.5, damage: 100, inner: 3.5, radius: 8, bounce: 0.4 };
 export const blastDamage = (d) => GRENADE.damage * clamp((GRENADE.radius - d) / (GRENADE.radius - GRENADE.inner), 0, 1);

@@ -1,7 +1,7 @@
 // Cover pieces for the combat rooms, the cover points round them, and the 0.5 m walking grid of each room.
 // No DOM, no THREE.
-import { CELL, UNIT, DOOR_W, hits } from './world.js?v=d338541';
-import { canSee, clamp } from './ai.js?v=d338541';
+import { CELL, UNIT, DOOR_W, hits } from './world.js?v=f01c7e7';
+import { canSee, clamp } from './ai.js?v=f01c7e7';
 
 const STEP_M = 0.5, GROW = 0.4;
 export const LOW_H = 1.05, TALL_H = 2.0;

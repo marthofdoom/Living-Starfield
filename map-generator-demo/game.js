@@ -1,19 +1,19 @@
 // The light shooter layer of the public preview: guards, turrets, weapons, pickups, the HUD and what the map has seen.
 // Everything is made here in code (boxes and oscillators); the generated layout is the level.
-import { CELL, UNIT, PART_GAP, stepPlayer, groundUnder } from './world.js?v=d338541';
-import { GUNS, PLAYER_HEIGHT } from './aidata.js?v=d338541';
+import { CELL, UNIT, PART_GAP, stepPlayer } from './world.js?v=f01c7e7';
+import { GUNS, PLAYER_HEIGHT } from './aidata.js?v=f01c7e7';
 import { slab, wallDist, canSee, coneDir, roomLight, lightAt, stepEnemy, detectEvent, hitEnemy, newGun, clamp, lowestPool, meterWord, createEnemy,
   playerStats, playerRange, damageToPlayer, damageToEnemy, critChance, gunClass, sneakMultiplier, rank, alive,
   isMoving, watchPlayer, reloadTime, goToGround, meleeDealt, usesFists, isPaused, disarm, holdsGun, startCombat, bodyHeight,
-  stepWorld } from './ai.js?v=d338541';
-import { shotPast } from './brain.js?v=d338541';
-import { GRENADE } from './grenade.js?v=d338541';
-import { pose, newAnim, TURRET } from './anim.js?v=d338541';
-import { createChatter } from './chatter.js?v=d338541';
-import { HEARD, gainAt } from './sound.js?v=d338541';
-import { findPath, nearestOpen } from './cover.js?v=d338541';
-import { populate, seeded, TREASURE } from './site.js?v=d338541';
-import { loadout } from './loadout.js?v=d338541';
+  stepWorld, pressTrigger, holdTrigger, cycle } from './ai.js?v=f01c7e7';
+import { shotPast } from './brain.js?v=f01c7e7';
+import { GRENADE } from './grenade.js?v=f01c7e7';
+import { pose, newAnim, TURRET } from './anim.js?v=f01c7e7';
+import { createChatter } from './chatter.js?v=f01c7e7';
+import { HEARD, gainAt } from './sound.js?v=f01c7e7';
+import { siteNav } from './nav.js?v=f01c7e7';
+import { populate, seeded, TREASURE } from './site.js?v=f01c7e7';
+import { loadout } from './loadout.js?v=f01c7e7';
 
 // The three slots; which weapon is in each comes from the loadout.
 const SLOTS = [
@@ -35,8 +35,8 @@ const HOLDERS = {
 export function createGame({ THREE, scene, camera, player, controls, canvas, sound, toast, restart, next }) {
   const $ = (id) => document.getElementById(id);
   let world = null, grid = null, group = null, holder = HOLDERS.ecliptic;
-  let enemies = [], items = [], tracers = [], roomDoors = new Map(), cellRoom = new Map(), columns = new Map();
-  let visited = new Set(), seen = new Set(), lookAt = 0, navs = new Map(), coverPoints = [], lit = new Map(), env = null;
+  let enemies = [], items = [], tracers = [], columns = new Map();
+  let visited = new Set(), seen = new Set(), lookAt = 0, lit = new Map(), env = null;
   const state = { health: 100, max: 200, armour: 0, ammo: {}, mag: [0, 0, 0], heat: [], reloading: 0, weapon: 0, cool: 0, time: 0, clock: 0,
     started: false, dead: false, peaceful: false, secrets: 0, secretRooms: 0, trigger: false, recoil: 0, step: 0, flash: 0, moving: false,
     last: null, shotAt: -9, heal: 0, swing: 0, critUntil: 0, fastUntil: 0, speedUntil: 0, crouched: false, past: [] };
@@ -168,12 +168,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   scene.add(flashLight);
 
   // ----- World queries -----
-  const partOf = (x) => Math.max(0, Math.round(x / PART_GAP));
-  const roomAt = (x, y, z) => {
-    const p = partOf(x);
-    const i = cellRoom.get(p + ':' + Math.floor((x - p * PART_GAP) / CELL) + ':' + Math.floor(-z / CELL) + ':' + Math.floor(y / UNIT + 0.05));
-    return i === undefined ? -1 : i;
-  };
+  let partOf, roomAt, walk, separate, searchSpots, spot, nearPoints, pathLen, fleeSpot, flankDoor, openRoute;
   const sees = (a, b) => canSee(env, a, b);
   function tracer(a, b, color) {
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]),
@@ -226,8 +221,8 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       part(group, b.x1 - b.x0 + 0.04, 0.07, b.z1 - b.z0 + 0.04, m.position.x, b.y1 - 0.1, m.position.z, mat(0x8a7a3a));
       m.castShadow = m.receiveShadow = true;
     });
-    navs = site.navs;
-    coverPoints = site.points;
+    ({ partOf, roomAt, walk, separate, searchSpots, spot, nearPoints, pathLen, fleeSpot, flankDoor, openRoute } =
+      siteNav(world, grid, site, { now: () => state.clock, player }));
     state.boss = enemies.some((e) => e.kind === 'boss');
     state.loot = items.reduce((t, it) => t + (TREASURE[it.kind] || 0), 0);
   }
@@ -249,125 +244,6 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
 
   // ----- Enemies -----
   const distTo = (e) => Math.hypot(player.x - e.x, player.z - e.z);
-  // Doors a guard may pass: open doorways, leaves already open, and a release door from its own side. Never a shut card door.
-  const passable = (d, from) => d.kind === 'open' || d.progress > 0.7 || d.open || (d.kind === 'oneway' && from === d.a) || (d.kind === 'gate' && d.unlocked);
-  // `avoid`: a room not to pass through on the way.
-  function route(from, to, avoid = -1) {
-    const prev = new Map([[from, null]]), queue = [from];
-    for (let n = 0; n < queue.length && n < 60; n++) {
-      const r = queue[n];
-      if (r === to) break;
-      (roomDoors.get(r) || []).forEach((d) => {
-        const next = d.a === r ? d.b : d.a;
-        if (!prev.has(next) && (next !== avoid || next === to) && passable(d, r)) { prev.set(next, { r, d }); queue.push(next); }
-      });
-    }
-    let step = prev.get(to);
-    if (!step) return null;
-    while (step.r !== from) step = prev.get(step.r);
-    return step.d;
-  }
-  // The next point to head for on the way to `to`: through doors between rooms, round cover inside one.
-  function waypoint(e, to) {
-    const here = roomAt(e.x, e.y, e.z), there = roomAt(to.x, to.y ?? e.y, to.z);
-    let goal = to;
-    if (here >= 0 && there >= 0 && here !== there) {
-      const d = route(here, there, e.act?.avoidRoom);
-      if (!d) return null;
-      // Hunting or fighting guards open the doors that only need opening
-      if ((d.kind === 'oneway' && here === d.a) || (d.kind === 'gate' && d.unlocked && distTo(e) < 45)) d.open = true;
-      const s = d.a === here ? 1 : -1;
-      const off = Math.hypot(e.x - d.x, e.z - d.z);
-      if (off < 1.5) return { x: d.x - d.ax * s * 1.2, z: d.z - d.az * s * 1.2 };
-      goal = { x: d.x + d.ax * s * 0.9, y: d.y, z: d.z + d.az * s * 0.9 };
-    }
-    const nav = navs.get(here);
-    if (!nav || Math.abs(e.y - nav.y) > 0.6 || Math.abs((goal.y ?? e.y) - nav.y) > 0.6) return goal;
-    let p = e.path;
-    if (!p || p.room !== here || Math.hypot(goal.x - p.x, goal.z - p.z) > 1.5 || (state.clock - p.at > 0.5 && (!p.points.length || state.clock - p.at > 2)))
-      p = e.path = { room: here, at: state.clock, x: goal.x, z: goal.z, points: findPath(nav, e, goal) || [] };
-    while (p.points.length && Math.hypot(p.points[0].x - e.x, p.points[0].z - e.z) < 0.35) p.points.shift();
-    return p.points[0] || goal;
-  }
-  function walk(e, to, speed, dt) {
-    const next = waypoint(e, to);
-    if (!next) return null;
-    const dx = next.x - e.x, dz = next.z - e.z, len = Math.hypot(dx, dz);
-    if (len < 0.05) return null;
-    // No walking off a gallery or down a shaft
-    if (groundUnder(world, grid, e.x + dx / len * 0.6, e.y + 0.45, e.z + dz / len * 0.6, 1.2) === null) return null;
-    const ox = e.x, oz = e.z, step = Math.min(len, speed * dt);
-    stepPlayer(world, grid, e, dx / len * step, dz / len * step, dt);
-    e.pace = speed;
-    return Math.hypot(e.x - ox, e.z - oz) > step * 0.2 ? next : null;
-  }
-  // Guards keep 0.9 m apart.
-  function separate(dt) {
-    for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
-      const a = enemies[i], b = enemies[j];
-      if (!alive(a) || !alive(b) || a.down || b.down || a.kind === 'turret' || b.kind === 'turret' || Math.abs(a.y - b.y) > 1) continue;
-      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
-      if (d >= 0.9) continue;
-      const push = Math.min((0.9 - d) / 2, dt * 2), ux = d > 1e-3 ? dx / d : 1, uz = d > 1e-3 ? dz / d : 0;
-      stepPlayer(world, grid, a, -ux * push, -uz * push, 0.001);
-      stepPlayer(world, grid, b, ux * push, uz * push, 0.001);
-    }
-  }
-  // Where a searching guard looks after the last known place: cover points near it, then doorways.
-  function searchSpots(e, known) {
-    const here = roomAt(known.x, known.y, known.z), next = new Set((roomDoors.get(here) || []).map((d) => (d.a === here ? d.b : d.a)));
-    const near = coverPoints.filter((p) => (p.room === here || next.has(p.room)) && Math.abs(p.y - known.y) < 2 && Math.hypot(p.x - known.x, p.z - known.z) < 40)
-      .map((p) => [Math.hypot(p.x - known.x, p.z - known.z) * (0.5 + Math.random()), p]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
-    const doors = (roomDoors.get(here) || []).map((d) => ({ x: d.x, y: d.y, z: d.z }));
-    return near.concat(doors).slice(0, 3 + Math.floor(Math.random() * 3));
-  }
-  // A walkable spot of the guard's room at (x, z), or null.
-  function spot(e, x, z) {
-    const nav = navs.get(roomAt(e.x, e.y, e.z));
-    if (!nav || Math.abs(e.y - nav.y) > 0.6) return null;
-    return nearestOpen(nav, x, z, 0.4) < 0 ? null : { x, y: nav.y, z };
-  }
-  // Cover points in the guard's room and the ones next to it.
-  function nearPoints(e) {
-    const here = roomAt(e.x, e.y, e.z);
-    const rooms = new Set([here, ...(roomDoors.get(here) || []).filter((d) => passable(d, here)).map((d) => (d.a === here ? d.b : d.a))]);
-    return coverPoints.filter((q) => rooms.has(q.room) && Math.abs(q.y - e.y) < 0.6);
-  }
-  // Meters of walking to a point; Infinity when there is no way.
-  function pathLen(e, to) {
-    const here = roomAt(e.x, e.y, e.z), nav = navs.get(here);
-    const length = (from, points) => points.reduce(([at, sum], q) => [q, sum + Math.hypot(q.x - at.x, q.z - at.z)], [from, 0])[1];
-    if (here === to.room) {
-      const path = nav && findPath(nav, e, to);
-      return path ? length(e, path) : Infinity;
-    }
-    const d = route(here, to.room);
-    return d ? length(e, [d, to]) : Infinity;
-  }
-  // Away: the farthest cover point or doorway from the player within 32 m of walking.
-  function fleeSpot(e) {
-    const here = roomAt(e.x, e.y, e.z), now = distTo(e);
-    const spots = coverPoints.concat((roomDoors.get(here) || []).flatMap((d) => [d, ...(roomDoors.get(d.a === here ? d.b : d.a) || [])])
-      .map((d) => ({ x: d.x, y: d.y, z: d.z })));
-    return spots.filter((q) => Math.abs(q.y - e.y) < 2 && Math.hypot(q.x - e.x, q.z - e.z) <= 32 && distTo(q) > now + 4)
-      .sort((a, b) => distTo(b) - distTo(a)).slice(0, 5).find((q) => {
-        const there = roomAt(q.x, q.y, q.z);
-        return there === here || !!route(here, there);
-      }) || null;
-  }
-  // A way into the player's room by another door than the straight one, not passing through that room.
-  function flankDoor(e, at) {
-    const here = roomAt(e.x, e.y, e.z), there = roomAt(at.x, at.y, at.z);
-    if (here < 0 || there < 0 || here === there) return null;
-    const straight = route(there, here);
-    for (const d of roomDoors.get(there) || []) {
-      const out = d.a === there ? d.b : d.a, s = d.a === out ? 1 : -1;
-      if (d === straight || out === there || !passable(d, out) || (out !== here && !route(here, out, there))) continue;
-      return { avoidRoom: there, legs: [{ x: d.x + d.ax * s * 0.9, y: d.y, z: d.z + d.az * s * 0.9 },
-        { x: d.x - d.ax * s * 1.2, y: d.y, z: d.z - d.az * s * 1.2 }] };
-    }
-    return null;
-  }
   // The flash of an explosion, and the grenades in flight.
   const shells = new Map();
   function boom(g) {
@@ -395,10 +271,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       player: { x: 0, y: 0, z: 0, height: PLAYER_HEIGHT, light: 100, crouch: false, moving: false, sprint: false, invisible: 0, stealthDiv: 1,
         quietRun: false, dead: false, noise: { level: 0, until: 0 } },
       wallDist: (o, d, max) => wallDist(world, grid, o, d, max),
-      openRoute: (a, b) => {
-        const ra = roomAt(a.x, a.y, a.z), rb = roomAt(b.x, b.y, b.z);
-        return ra === rb || !!route(ra, rb);
-      },
+      openRoute,
       past(t) {
         const want = state.clock - t;
         for (let i = state.past.length - 1; i >= 0; i--) if (state.past[i].time <= want) return state.past[i];
@@ -534,16 +407,16 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   }
   function fire() {
     const slot = SLOTS[state.weapon], w = gunIn(state.weapon), name = loadout.weapons[state.weapon];
-    if (!world || state.peaceful || state.dead || state.done || state.cool > 0 || isPaused($('loadout-panel'))) return;
+    if (!world || state.peaceful || state.dead || state.done || state.cool > 0 || isPaused($('loadout-panel'))) return false;
     state.started = true;
-    if (state.reloading > 0) return;
+    if (state.reloading > 0) return false;
     if (!state.mag[state.weapon]) {
       state.cool = 0.3; sound.play('empty');
       if (state.ammo[slot.ammo]) reload(); else toast(`${name}: out of ammo`);
-      return;
+      return false;
     }
     state.mag[state.weapon]--;
-    state.cool = 1 / w.rate;
+    cycle(state, w);
     camera.updateMatrixWorld();
     const look = camera.getWorldDirection(new THREE.Vector3()), from = camera.position;
     // Hip fire: half the cone, tightened by Targeting
@@ -588,6 +461,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
     env.player.noise = { level: loud, until: state.clock + 0.5 };
     detectEvent(env, player, loud > 100 ? 64 : 32);
     if (impact) { detectEvent(env, impact, 8); sfx(impact, 'impact'); }
+    return true;
   }
   // V: a knife, or fists when Boxing is the better trained.
   function strike() {
@@ -667,7 +541,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
     $('hud-health').style.color = pct > 35 ? '#7ee6a0' : '#ff6a5a';
     $('hud-armour').textContent = Math.round(playerStats(loadout).resistance + 40 * state.armour);
     $('hud-ammo').textContent = state.reloading > 0 ? 'RELOADING' : `${state.mag[state.weapon]} / ${state.ammo[slot.ammo]}`;
-    $('hud-weapon').textContent = `${state.weapon + 1} ${loadout.weapons[state.weapon]}`;
+    $('hud-weapon').textContent = `${state.weapon + 1} ${loadout.weapons[state.weapon]}${gunIn(state.weapon).auto ? ' · auto' : ''}`;
     $('hud-enemies').textContent = enemies.filter(alive).length;
     $('hud-time').textContent = clock();
     $('hud-credits').textContent = state.credits;
@@ -707,14 +581,16 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
   }
 
   // ----- Input -----
-  document.addEventListener('mousedown', (e) => { if (e.button === 0 && controls.isLocked) { state.trigger = true; fire(); } });
-  window.addEventListener('mouseup', () => { state.trigger = false; });
+  document.addEventListener('mousedown', (e) => { if (e.button === 0 && controls.isLocked) pressTrigger(state, fire); });
+  window.addEventListener('mouseup', (e) => { if (e.button === 0) state.trigger = false; });
+  // Esc or the map takes the mouse away, and its release with it
+  controls.addEventListener('unlock', () => { state.trigger = false; });
   window.addEventListener('wheel', (e) => { if (controls.isLocked && !state.peaceful) select(state.weapon + Math.sign(e.deltaY)); });
   window.addEventListener('keydown', (e) => {
     if (e.target.closest && e.target.closest('input, select')) return;
     const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
     if (n >= 0) select(n);
-    if (e.code === 'KeyF' && !e.repeat) { state.trigger = true; fire(); }
+    if (e.code === 'KeyF' && !e.repeat) pressTrigger(state, fire);
     if (e.code === 'KeyR' && !e.repeat && controls.isLocked) reload();
     if (e.code === 'KeyV' && !e.repeat && controls.isLocked) strike();
   });
@@ -743,10 +619,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       holder = { id: HOLDERS[holderName] ? holderName : 'ecliptic' };
       Object.assign(holder, HOLDERS[holder.id]);
       enemies = []; items = []; tracers = []; shells.clear(); $('subtitles').textContent = ''; visited = new Set(); seen = new Set(); lookAt = 0;
-      cellRoom = new Map(w.cells.map((c) => [c.part + ':' + c.x + ':' + c.y + ':' + c.z, c.i]));
       columns = new Set(w.cells.map((c) => c.part + ':' + c.x + ':' + c.y + ':' + Math.floor(c.z / 2)));
-      roomDoors = new Map();
-      w.doors.forEach((d) => [d.a, d.b].forEach((r) => { if (!roomDoors.has(r)) roomDoors.set(r, []); roomDoors.get(r).push(d); }));
       lit = roomLight(w);
       const max = playerStats(loadout).maxHealth;
       Object.assign(state, { done: false, credits: 0, health: max, max, armour: 0, ammo: { ...START_AMMO }, mag: SLOTS.map((s, i) => gunIn(i).mag),
@@ -775,13 +648,13 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       if (state.started && !state.dead && !state.done) state.time += dt;
       state.clock += dt;
       env.time = state.clock;
-      state.cool -= dt; state.swing -= dt;
+      state.swing -= dt;
       state.heat.forEach((h, i) => {
         h.since += dt;
         if (h.since > gunIn(i).delay) h.cone = Math.max(gunIn(i).cone[0], h.cone - gunIn(i).dec * dt);
       });
       if (state.reloading > 0) { state.reloading -= dt; if (state.reloading <= 0) { state.reloading = 0; finishReload(); } }
-      if (state.trigger && gunIn(state.weapon).auto) fire();
+      holdTrigger(state, gunIn(state.weapon), dt, fire);
       state.flash -= dt;
       flash.visible = state.flash > 0;
       flash.position.z = -SLOTS[state.weapon].size[2] / 2 - 0.05;
@@ -795,7 +668,7 @@ export function createGame({ THREE, scene, camera, player, controls, canvas, sou
       if (!state.done) {
         enemies.forEach((e) => stepEnemy(env, e, dt));
         stepWorld(env, dt);
-        separate(dt);
+        separate(enemies, dt);
       }
       drawGrenades();
       enemies.forEach((e) => animateEnemy(e, dt));

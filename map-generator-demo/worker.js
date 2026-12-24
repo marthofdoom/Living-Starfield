@@ -1,6 +1,6 @@
 // Generation off the main thread: ultra can take seconds.
-import { loadGenerator } from './ls.js?v=d338541';
-import { COMMIT } from './version.js?v=d338541';
+import { loadGenerator } from './ls.js?v=f01c7e7';
+import { COMMIT } from './version.js?v=f01c7e7';
 
 const get = async (url) => {
   const r = await fetch(url + '?v=' + COMMIT);
