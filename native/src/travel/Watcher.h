@@ -1,6 +1,7 @@
 #pragma once
 #include "Charge.h"
 #include "Game.h"
+#include "Landing.h"
 
 #include <atomic>
 #include <cstdint>
@@ -58,11 +59,6 @@ namespace ls::travel
 		const void*  spaceScale = nullptr;       // f32, fCalendarTimeScaleSpace
 	};
 
-	struct World  // changes with every load begun and every campaign or state made: no trip leads from one to another
-	{
-		std::uint32_t loads = 0, states = 0;
-		bool          operator==(const World&) const = default;
-	};
 	struct Now
 	{
 		World         world;

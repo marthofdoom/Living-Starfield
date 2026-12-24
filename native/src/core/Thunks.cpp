@@ -1,6 +1,7 @@
 #include "Thunks.h"
 
 #include "Game.h"
+#include "LandSeats.h"
 #include "LoadGuard.h"
 #include "Log.h"
 #include "Ring.h"
@@ -39,6 +40,7 @@ namespace ls::seats
 #ifdef LS_DEV_DENSITYTEST
 		std::atomic<bool> g_watch{ false };
 		SeenFn            g_seen = nullptr;  // the frame job only
+		std::atomic<void (*)()> g_beforeDrain{ nullptr }, g_afterDrain{ nullptr };
 #endif
 
 		constexpr bool TakesForm(std::uint32_t seat) { return seat == kP5 || seat == kP6; }  // CanRemove
@@ -250,6 +252,31 @@ namespace ls::seats
 			}
 			return PassThunk<Seat>(first, rest...);
 		}
+
+		// The pass's call of the console queue drain, where a typed `cow` runs the landing call. The drain runs first; then a trip to
+		// a site that is asked for. No event in observe mode: it runs in every pass. The caller does not read the result (0x188632C).
+		Word DrainThunk(Word console)
+		{
+			const auto original = reinterpret_cast<Word (*)(Word)>(g_original[kT5]);
+			if (!Live<kT5>()) {
+				return original(console);
+			}
+#ifdef LS_DEV_DENSITYTEST
+			if (const auto before = g_beforeDrain.load(std::memory_order_acquire)) {
+				before();
+			}
+#endif
+			const Word result = original(console);
+			if (!g_observe.load(std::memory_order_relaxed)) {
+				travel::OnDrain(GetCurrentThreadId());
+			}
+#ifdef LS_DEV_DENSITYTEST
+			if (const auto after = g_afterDrain.load(std::memory_order_acquire)) {
+				after();
+			}
+#endif
+			return result;
+		}
 	}
 
 	// The argument lists were read at each callee's entry (Docs/PLAN-STARTER.md 4.1).
@@ -266,15 +293,16 @@ namespace ls::seats
 		case kP5: return reinterpret_cast<void*>(&SiteThunk<kP5>);  // rcx the instance form, may be null -> al
 		case kP6: return reinterpret_cast<void*>(&SiteThunk<kP6>);
 		case kP7: return reinterpret_cast<void*>(&SiteThunk<kP7>);
-		case kT2: return reinterpret_cast<void*>(&CreateThunk<kT2, 'B'>);
-		case kT3: return reinterpret_cast<void*>(&CreateThunk<kT3, 'S'>);
-		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, 'L'>);
+		case kT2: return reinterpret_cast<void*>(&CreateThunk<kT2, sites::kRoute_Block>);
+		case kT3: return reinterpret_cast<void*>(&CreateThunk<kT3, sites::kRoute_Scan>);
+		case kT4: return reinterpret_cast<void*>(&CreateThunk<kT4, sites::kRoute_Arrival>);
 		case kTT1: return reinterpret_cast<void*>(&FlightThunk);  // rcx, xmm1
 		case kTT2: return reinterpret_cast<void*>(&JumpThunk);    // rcx the ship's part
 		case kTT3: return reinterpret_cast<void*>(&MapThunk<kTT3, Word>);  // rcx the player's slot, rdx the request -> rax
 		case kTT4: return reinterpret_cast<void*>(&MapThunk<kTT4, Word>);
 		case kTT5: return reinterpret_cast<void*>(&MapThunk<kTT5, Word, Word, Word, Word, Word>);  // rcx out, edx, r8, r9d, u8, i32 -> rax
 		case kTT6: return reinterpret_cast<void*>(&PlaceThunk);  // rcx the player's slot, rdx the request
+		case kT5: return reinterpret_cast<void*>(&DrainThunk);  // rcx the console object
 		default: return nullptr;
 		}
 	}
@@ -290,6 +318,9 @@ namespace ls::seats
 		}
 		g_events.Reset();
 		g_dropsLogged = 0;
+#ifdef LS_DEV_DENSITYTEST
+		SubscribeDrain(nullptr, nullptr);
+#endif
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			g_original[i] = base + kSeats[i].targetRva;
 		}
@@ -301,6 +332,11 @@ namespace ls::seats
 	bool Observing() { return g_observe.load(std::memory_order_relaxed); }
 #ifdef LS_DEV_DENSITYTEST
 	void SetWatch(bool on) { g_watch.store(on, std::memory_order_relaxed); }
+	void SubscribeDrain(void (*before)(), void (*after)())
+	{
+		g_beforeDrain.store(before, std::memory_order_release);
+		g_afterDrain.store(after, std::memory_order_release);
+	}
 	void SetSeen(SeenFn reader) { g_seen = reader; }
 #endif
 

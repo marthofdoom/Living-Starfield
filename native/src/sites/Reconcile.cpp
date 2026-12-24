@@ -21,9 +21,23 @@ namespace ls::sites
 		bool IsRunTime(std::uint32_t id) { return (id >> 24) == 0xFF; }
 	}
 
+	// A site without a planet is asking: whether this record of its position is known to be somebody else's, by its planet or by
+	// its instance.
+	bool Ledger::IsPlaceOfAnother(Book& book, const Record& record, const void* self)
+	{
+		const SiteData& data = book.state.sites;
+		const FormRef   planet = PlanetOf(book, record.body), instance = RefOf(book, record.instance);
+		const auto      there = [&](const auto& s) {
+			return &s != self && ((instance.Any() && s.instance == instance) || (planet.Any() && s.planet == planet && s.longitude == record.longitude && s.latitude == record.latitude));
+		};
+		return std::any_of(data.entries.begin(), data.entries.end(), [&](const Entry& e) { return CanMove(e.site) && there(e.site); }) ||
+		       std::any_of(data.pending.begin(), data.pending.end(), there);
+	}
+
 	// The instances the last walk found at this place whose form is there. No planet: the engine had no form for it when the
-	// site was entered, and the position decides alone (two numbers of 64 bits).
-	std::vector<std::uint32_t> Ledger::HeldAt(Book& book, const FormRef& planet, double longitude, double latitude)
+	// site was entered, and the position decides alone. Two bodies can have a site at the same two numbers, so what is known to
+	// be another one's is left out, and who looks for the site takes the answer only when it is one instance.
+	std::vector<std::uint32_t> Ledger::HeldAt(Book& book, const FormRef& planet, double longitude, double latitude, const void* self)
 	{
 		if (places_.empty()) {
 			for (const Record& r : records_) {
@@ -41,7 +55,7 @@ namespace ls::sites
 		auto       at = std::lower_bound(places_.begin(), places_.end(), place, [](const Record& r, const auto& p) { return std::tie(r.longitude, r.latitude) < p; });
 		for (; at != places_.end() && at->longitude == longitude && at->latitude == latitude; ++at) {
 			const void* const form = engine_->forms.lookupForm(at->instance);
-			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && (!planet.Any() || PlanetOf(book, at->body) == planet)) {
+			if (form && game::At<std::uint8_t>(form, game::kForm_Type) == game::kType_Worldspace && (planet.Any() ? PlanetOf(book, at->body) == planet : !IsPlaceOfAnother(book, *at, self))) {
 				out.push_back(at->instance);
 			}
 		}
@@ -50,9 +64,9 @@ namespace ls::sites
 
 	// The engine's records say that this instance is not the site of that place: they hold another one there, or it elsewhere,
 	// or nothing there and it nowhere. The last says something only of an id the game gave out itself, and only while ids work.
-	bool Ledger::IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude)
+	bool Ledger::IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude, const void* self)
 	{
-		const std::vector<std::uint32_t> held = HeldAt(book, planet, longitude, latitude);
+		const std::vector<std::uint32_t> held = HeldAt(book, planet, longitude, latitude, self);
 		if (!held.empty()) {
 			return std::find(held.begin(), held.end(), id) == held.end();
 		}
@@ -85,14 +99,18 @@ namespace ls::sites
 			Site     probe;
 			probe.instance = p.instance;
 			const std::uint32_t id = InstanceId(book, probe);
-			if (id == 0 || IsOther(book, id, p.planet, p.longitude, p.latitude)) {
+			if (id == 0 || IsOther(book, id, p.planet, p.longitude, p.latitude, &p)) {
 				p.instance = FormRef{};  // of all of them first: an old id may be the new one of the next
 				moved.push_back(i);
 			}
 		}
 		std::size_t found = 0;
 		for (const std::size_t i : moved) {
-			for (const std::uint32_t id : HeldAt(book, pending[i].planet, pending[i].longitude, pending[i].latitude)) {
+			const std::vector<std::uint32_t> held = HeldAt(book, pending[i].planet, pending[i].longitude, pending[i].latitude, &pending[i]);
+			if (!pending[i].planet.Any() && held.size() != 1) {
+				continue;
+			}
+			for (const std::uint32_t id : held) {
 				const FormRef ref = RefOf(book, id);
 				if (std::none_of(pending.begin(), pending.end(), [&](const Pending& p) { return p.instance == ref; })) {
 					pending[i].instance = ref;
@@ -115,7 +133,17 @@ namespace ls::sites
 			if (!CanMove(s)) {
 				return false;
 			}
-			for (const std::uint32_t id : HeldAt(book, s.planet, s.longitude, s.latitude)) {
+			const std::vector<std::uint32_t> held = HeldAt(book, s.planet, s.longitude, s.latitude, &s);
+			if (!s.planet.Any() && held.size() > 1) {
+				// One of them is the site. None is taken for it, and none may go.
+				if (!(s.flags & kSite_Gone) || s.removedBy == kRemoval_Missing) {
+					extra_.insert(extra_.end(), held.begin(), held.end());
+					rebuild_ = true;
+					log::Line("LS site %016llX has no planet, and the game holds %zu sites at its position: none is taken for it, all are kept", static_cast<unsigned long long>(s.identity), held.size());
+				}
+				return false;
+			}
+			for (const std::uint32_t id : held) {
 				const FormRef ref = RefOf(book, id);
 				const bool    other = std::any_of(data.pending.begin(), data.pending.end(),
 					   [&](const Pending& p) { return p.instance == ref && p.layout.Any() && s.layout.Any() && p.layout != s.layout; });  // the spot holds another layout now
@@ -206,7 +234,7 @@ namespace ls::sites
 			idsWork_ = held != 0 && resolves == held;
 			for (std::size_t i = 0; i < data.entries.size(); ++i) {
 				Site& s = data.entries[i].site;
-				if (ids[i] && s.kind != kKind_Fixed && (CanMove(s) ? IsOther(book, ids[i], s.planet, s.longitude, s.latitude) : IsOtherWithoutPlace(book, ids[i]))) {
+				if (ids[i] && s.kind != kKind_Fixed && (CanMove(s) ? IsOther(book, ids[i], s.planet, s.longitude, s.latitude, &s) : IsOtherWithoutPlace(book, ids[i]))) {
 					ids[i] = 0;
 					s.instance = FormRef{};
 					missing.push_back(i);
@@ -223,6 +251,9 @@ namespace ls::sites
 				e.site.flags &= static_cast<std::uint16_t>(~kSite_Unverified);
 				if (e.site.kind != kKind_Fixed) {
 					Protect(e, ids[i]);
+				}
+				if (pass == Pass::Load && e.site.revivals) {
+					AskReflag(e.site);  // the save may have been made between its return and its marker's
 				}
 			}
 		}
@@ -279,6 +310,13 @@ namespace ls::sites
 					log::Line("LS not verified: %zu of %zu kept sites are not in this world (limit %zu)", missing.size(), live, allowed);
 				}
 			}
+		}
+
+		// Gone and without a place: nothing can bring it back, and it would count toward the limit for good. A worldspace of the
+		// running game that no record of the site manager names would leave one behind for each visit after a load.
+		const std::size_t dropped = std::erase_if(data.entries, [](const Entry& e) { return (e.site.flags & kSite_Gone) && (e.site.flags & kSite_NoPosition) && e.site.kind != kKind_Fixed; });
+		if (dropped) {
+			log::Line("LS %zu gone sites without a known place are not kept", dropped);
 		}
 
 		const std::size_t before = data.pending.size();

@@ -167,7 +167,7 @@ namespace ls::sites
 			std::size_t named = 0, left = 0;
 			for (const Found& f : touched) {
 				// The engine's mark is older than its leaving (6.5): it stays out until somebody touches it.
-				if (HasLeft(book, f.instance)) {
+				if (HasLeft(book, f.instance, static_cast<std::uint16_t>((f.discovered ? kSite_Discovered : 0) | (f.examined ? kSite_Examined : 0)))) {
 					++left;
 					continue;
 				}

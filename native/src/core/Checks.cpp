@@ -35,7 +35,7 @@ namespace ls
 			return false;
 		}
 
-		if (seat.byteCount != 0 && std::memcmp(image.base + at, seat.bytes, seat.byteCount) != 0) {
+		if (seat.kind != Kind::Followed && seat.byteCount != 0 && std::memcmp(image.base + at, seat.bytes, seat.byteCount) != 0) {
 			char found[56];
 			char expected[56];
 			Hex(image.base + at, seat.byteCount, found);
@@ -50,6 +50,10 @@ namespace ls
 			if (target != seat.targetRva) {
 				std::snprintf(line, lineSize, "REFUSED  %s: target id %u resolves to 0x%X, expected 0x%X", seat.name, seat.targetId, target, seat.targetRva);
 				return false;
+			}
+			if (seat.kind == Kind::Followed) {
+				std::snprintf(line, lineSize, "verified %s: id %u, 0x%X", seat.name, seat.id, at);
+				return true;
 			}
 			std::int32_t displacement;
 			std::memcpy(&displacement, image.base + at + 1, sizeof(displacement));

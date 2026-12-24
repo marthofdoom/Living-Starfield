@@ -44,7 +44,7 @@ fi
 echo "ok   only core/PatchMemory.cpp names VirtualProtect; only core/Seats.cpp calls ReplaceBytes"
 # MIT only: the one third-party header is SFSE's PluginAPI.h.
 if grep -rhoE '#include *[<"][^>"]+[>"]' "$HERE/src" --include='*.cpp' --include='*.h' | sort -u \
-	| grep -vE '"(AddressLibrary|Apply|CampaignId|Charge|Checks|Clock|CoSave|Dev|DevInternal|DevTable|Factions|Files|FormDisk|FormRef|FrameGate|Game|GroupRows|Identity|Ledger|LoadGuard|LoadWatch|Log|Notice|Options|PairWrite|Patch|PluginAPI|ProtectedSet|Records|Ring|SaveFiles|SaveSeats|SeatTable|Seats|Session|SettingLimits|SiteSeats|Spine|SpineSeats|SpineTables|Store|Systems|Thunks|Tick|TravelSeats|Tunables|Version|Watcher|WorldRecords)\.h"' \
+	| grep -vE '"(AddressLibrary|Apply|CampaignId|Charge|Checks|Clock|ConsolePeek|CoSave|Dev|DevInternal|DevTable|Factions|Files|FormDisk|FormRef|FrameGate|Game|GroupRows|Identity|LandSeats|Landing|Ledger|LoadGuard|LoadWatch|Log|MapView|Notice|Options|PairWrite|Patch|PluginAPI|ProtectedSet|Records|Ring|Rules|SaveFiles|SaveSeats|SeatTable|Seats|Session|SettingLimits|SiteSeats|Spine|SpineSeats|SpineTables|Store|Systems|Thunks|Tick|Travel|TravelSeats|Tunables|Version|Watcher|WorldRecords)\.h"' \
 	| grep -vE '<[a-z_]+>|<(Windows|ShlObj|Psapi|bcrypt|intrin)\.h>'; then
 	echo "FAIL an include that is not ours, SFSE's PluginAPI.h, Windows or the C++ library"; exit 1
 fi
@@ -65,6 +65,22 @@ frozen "save/readers/V1.cpp" 4a7638ea594ef92f146721245400a531bf7c13620339c388384
 frozen "the writer of format 1's sections (save/CoSaveWrite.cpp)" 4af4ebc7fbd791e25b253feefbe48c00496c017b26ec66f4e0d4488000d3d17b \
 	< <(sed -n -e '/^\t\t\/\/ Each appends its payload/,/^\t\tstd::uint32_t Opts(/p' -e '/^\t\tconstexpr Section kSections/,/{ "OPTS"/p' "$HERE/src/save/CoSaveWrite.cpp")
 echo "ok   the frozen reader and writer of format 1 are as they were at the freeze"
+# What the numbers in those records mean is frozen as well: Records.h holds them in static_asserts. Each exchange must not build.
+meanings() {  # $1 = a sed script over sites/Records.h
+	rm -rf "$OUT/tmp/meanings"
+	mkdir -p "$OUT/tmp/meanings"
+	sed -E "$1" "$HERE/src/sites/Records.h" > "$OUT/tmp/meanings/Records.h"
+	g++ -std=c++20 -fsyntax-only -I"$OUT/tmp/meanings" -I"$HERE/src/save" -x c++ - <<< '#include "Records.h"' 2> /dev/null
+}
+meanings '' || { echo "FAIL sites/Records.h does not build by itself"; exit 1; }
+for swap in 's/(kSite_Gone) = 8,/\1 = 16,/;s/(kSite_Protected) = 16,/\1 = 8,/' 's/(kRoute_Left) = 0,/\1 = 7,/' "s/(kRoute_Scan) = 'S'/\\1 = 'L'/;s/(kRoute_Arrival) = 'L'/\\1 = 'S'/" \
+	's/(kKind_Generated) = 1,/\1 = 4,/;s/(kKind_Quest) = 4,/\1 = 1,/' 's/(kTouch_Discovered) = 1,/\1 = 2,/;s/(kTouch_Examined) = 2,/\1 = 1,/' \
+	's/(kRemoval_Missing) = 16,/\1 = 17,/;s/(kRemoval_Limit) = 17,/\1 = 16,/'; do
+	if meanings "$swap" || cmp -s "$OUT/tmp/meanings/Records.h" "$HERE/src/sites/Records.h"; then
+		echo "FAIL the meaning of a number in the frozen records can be changed: $swap"; exit 1
+	fi
+done
+echo "ok   the numbers of kind, flag, removal, touch and route are fixed: six planted exchanges do not build"
 # The density test is reached from the release sources only through `#ifdef LS_DEV_DENSITYTEST` blocks (no #else, no
 # #ifndef, no `#if defined`), and nothing outside those blocks names the dev code.
 if grep -rn 'LS_DEV_DENSITYTEST' "$HERE/src" --exclude-dir=dev | grep -vE ':[0-9]+:#ifdef LS_DEV_DENSITYTEST$'; then
@@ -116,10 +132,11 @@ echo "ok   a faction id of 64 is refused"
 echo "== offline checks against the exe"
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$HERE/src/core" -I"$HERE/src/frame" -I"$HERE/src/settings" -I"$HERE/src/dev" -I"$HERE/src/game" \
 	-I"$HERE/src/save" -I"$HERE/src/sites" -I"$HERE/src/spine" -I"$HERE/src/travel" -isystem "$HERE/third_party/sfse" -o "$OUT/HostTest" \
-	"$HERE/tests/HostTest.cpp" "$HERE/tests/HostTestSave.cpp" "$HERE/tests/HostTestSeats.cpp" "$HERE/tests/HostTestSites.cpp" "$HERE/tests/HostTestSpine.cpp" "$HERE/tests/HostTestTravel.cpp" "$HERE/src/dev/DevTable.cpp" \
-	"$HERE/src/core/"{AddressLibrary,Checks,GroupRows,Notice,PatchBytes,Seats,SiteRows,SpineRows,TravelRows}.cpp \
+	"$HERE/tests/HostTest.cpp" "$HERE/tests/HostTestSave.cpp" "$HERE/tests/HostTestSeats.cpp" "$HERE/tests/HostTestSites.cpp" "$HERE/tests/HostTestSpine.cpp" "$HERE/tests/HostTestTravel.cpp" "$HERE/tests/HostTestMap.cpp" "$HERE/tests/HostTestRules.cpp" \
+	"$HERE/src/dev/"{ConsolePeek,DevTable}.cpp \
+	"$HERE/src/core/"{AddressLibrary,Checks,GroupRows,LandRows,Notice,PatchBytes,RuleRows,Seats,SiteRows,SpineRows,TravelRows}.cpp \
 	"$HERE/src/save/"{CampaignId,CoSaveRead,CoSaveWrite,FormDisk,Retention,Session}.cpp "$HERE/src/save/readers/V1.cpp" \
-	"$HERE/src/sites/"{Backfill,Create,Discovery,Guards,Ledger,Limit,Reconcile,Touch}.cpp "$HERE/src/spine/"{Spine,Store,Systems,Tick}.cpp "$HERE/src/travel/Watcher.cpp"
+	"$HERE/src/sites/"{Backfill,Create,Discovery,Guards,Ledger,Limit,MapView,Reconcile,Reflag,Touch,Travel}.cpp "$HERE/src/spine/"{Spine,Store,Systems,Tick}.cpp "$HERE/src/travel/"{Landing,Rules,Watcher}.cpp
 python3 -I "$HERE/tests/trips.py" "$SF_ESM" > "$OUT/tmp/trips.txt"
 "$OUT/HostTest" "$SF_EXE" "$SF_LIB" "$ROOT/esm/ids.toml" "$HERE/tests/golden" "$OUT/tmp/trips.txt" > "$OUT/hosttest.txt" || { cat "$OUT/hosttest.txt"; exit 1; }
 grep -c '^ok' "$OUT/hosttest.txt" | sed 's/^/ok   host test checks passed: /'
@@ -185,11 +202,11 @@ cmp -s "$OUT/tmp/release.first" "$OUT/msvc/LivingStarfield.dll" || { echo "FAIL 
 echo "ok   two release builds are byte-identical (/Brepro)"
 
 echo "== the release DLL holds nothing of the density test"
-want=$(printf '%s\n' src/Main.cpp.obj src/core/AddressLibrary.cpp.obj src/core/Checks.cpp.obj src/core/GroupRows.cpp.obj src/core/Log.cpp.obj \
-	src/core/Notice.cpp.obj src/core/PatchBytes.cpp.obj src/core/PatchMemory.cpp.obj src/core/Seats.cpp.obj src/core/SiteRows.cpp.obj src/core/SpineRows.cpp.obj src/core/Thunks.cpp.obj src/core/TravelRows.cpp.obj src/save/CampaignId.cpp.obj \
+want=$(printf '%s\n' src/Main.cpp.obj src/core/AddressLibrary.cpp.obj src/core/Checks.cpp.obj src/core/GroupRows.cpp.obj src/core/LandRows.cpp.obj src/core/Log.cpp.obj \
+	src/core/Notice.cpp.obj src/core/PatchBytes.cpp.obj src/core/PatchMemory.cpp.obj src/core/RuleRows.cpp.obj src/core/Seats.cpp.obj src/core/SiteRows.cpp.obj src/core/SpineRows.cpp.obj src/core/Thunks.cpp.obj src/core/TravelRows.cpp.obj src/save/CampaignId.cpp.obj \
 	src/save/CoSaveRead.cpp.obj src/save/CoSaveWrite.cpp.obj src/save/FormDisk.cpp.obj src/save/Retention.cpp.obj src/save/SaveFiles.cpp.obj \
 	src/save/SaveSeats.cpp.obj src/save/Session.cpp.obj src/save/readers/V1.cpp.obj src/settings/Apply.cpp.obj src/settings/Options.cpp.obj \
-	src/sites/{Backfill,Create,Discovery,Guards,Ledger,Limit,Reconcile,SiteSeats,Touch}.cpp.obj src/spine/{Spine,SpineSeats,Store,Systems,Tick}.cpp.obj src/travel/{TravelSeats,Watcher}.cpp.obj | sort)
+	src/sites/{Backfill,Create,Discovery,Guards,Ledger,Limit,MapView,Reconcile,Reflag,SiteSeats,Touch,Travel}.cpp.obj src/spine/{Spine,SpineSeats,Store,Systems,Tick}.cpp.obj src/travel/{Landing,LandSeats,Rules,TravelSeats,Watcher}.cpp.obj | sort)
 got=$(grep -oE 'CMakeFiles/LivingStarfield\.dir/[^ :|]+\.obj' "$OUT/msvc/build.ninja" | sed 's,CMakeFiles/LivingStarfield\.dir/,,' | sort -u)
 if [ "$want" != "$got" ] || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninja" \
 	|| ! grep -q '^LS_DEV_DENSITYTEST:BOOL=OFF$' "$OUT/msvc/CMakeCache.txt"; then
@@ -197,10 +214,10 @@ if [ "$want" != "$got" ] || grep -q 'LS_DEV_DENSITYTEST=1' "$OUT/msvc/build.ninj
 fi
 echo "ok   release target: option OFF, the same $(echo "$want" | wc -l) sources, no density-test definition"
 # Every release translation unit, preprocessed without the define, equals the same sources with the blocks removed.
-RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/GroupRows core/Log core/Notice core/PatchBytes core/PatchMemory core/Seats core/SiteRows core/SpineRows core/Thunks core/TravelRows
+RELEASE_SOURCES="Main core/AddressLibrary core/Checks core/GroupRows core/LandRows core/Log core/Notice core/PatchBytes core/PatchMemory core/RuleRows core/Seats core/SiteRows core/SpineRows core/Thunks core/TravelRows
 	save/CampaignId save/CoSaveRead save/CoSaveWrite save/FormDisk save/Retention save/SaveFiles save/SaveSeats save/Session save/readers/V1
-	settings/Apply settings/Options sites/Backfill sites/Create sites/Discovery sites/Guards sites/Ledger sites/Limit sites/Reconcile
-	sites/SiteSeats sites/Touch spine/Spine spine/SpineSeats spine/Store spine/Systems spine/Tick travel/TravelSeats travel/Watcher"
+	settings/Apply settings/Options sites/Backfill sites/Create sites/Discovery sites/Guards sites/Ledger sites/Limit sites/MapView sites/Reconcile
+	sites/Reflag sites/SiteSeats sites/Touch sites/Travel spine/Spine spine/SpineSeats spine/Store spine/Systems spine/Tick travel/Landing travel/LandSeats travel/Rules travel/TravelSeats travel/Watcher"
 preprocess() {  # $1 = folder holding src/ and third_party/, rest = source names; output on stdout
 	local dir=$1; shift
 	(cd "$dir" && for n in "$@"; do echo "src/$n.cpp"; done | xargs cl.exe /nologo /EP /std:c++20 /utf-8 /EHsc \
@@ -215,17 +232,17 @@ if [ ! -s "$OUT/pp/release.i" ] || ! cmp -s "$OUT/pp/release.i" "$OUT/pp/strippe
 	echo "FAIL release translation units change when the density-test blocks are removed"; diff "$OUT/pp/release.i" "$OUT/pp/stripped.i" | head -20; exit 1
 fi
 echo "ok   release translation units token-identical with and without the density-test blocks ($(wc -l < "$OUT/pp/release.i") lines)"
-for s in LS_DEV DT\ block DT\ auto DensityTest W6\ done ls_w6_; do
+for s in LS_DEV ls\ travel DT\ block DT\ auto DensityTest W6\ done ls_w6_; do
 	if [ "$(strings_in "$OUT/msvc/LivingStarfield.dll" "$s")" != 0 ]; then
 		echo "FAIL the release DLL holds the string \"$s\""; exit 1
 	fi
 done
-echo "ok   the release DLL holds no \"LS_DEV\", \"DT block\", \"DT auto\", \"DensityTest\", \"W6 done\" or \"ls_w6_\" string (ASCII or UTF-16)"
+echo "ok   the release DLL holds no \"LS_DEV\", \"ls travel\", \"DT block\", \"DT auto\", \"DensityTest\", \"W6 done\" or \"ls_w6_\" string (ASCII or UTF-16)"
 dll_check "$OUT/msvc/LivingStarfield.dll" "$OUT/dll.txt"
 
 echo "== load test (own Wine prefix and home, so its log stays in the build folder)"
 load_test "$OUT/msvc" loadtest
-# The seats the finished release DLL installs, from its own log, against the table of Docs/PLAN-STARTER.md 10.1 (4.1, 5.2, 6.3, 16.3).
+# The seats the finished release DLL installs, from its own log, against the table of Docs/PLAN-STARTER.md 10.1 (4.1, 5.2, 6.3, 6.6, 16.3).
 want_seats="SV1 0x183C987
 LD2 0x184177A
 LD1 0x18417EF
@@ -244,15 +261,16 @@ TT2 0x21125F5
 TT3 0x16D4C7A
 TT4 0x16D4F5F
 TT5 0x16BC5A6
-TT6 0x1A28E49"
+TT6 0x1A28E49
+T5 0x1886327"
 release_seats() {  # $1 = log
 	local got
 	got=$(tr -d '\r' < "$1" | sed -nE 's/^\[[0-9:.]+\] LS installed ([A-Z0-9]+) .* at (0x[0-9A-F]+)$/\1 \2/p')
 	[ "$got" = "$want_seats" ] || { echo "FAIL the installed release seats are not the plan's:"; diff <(echo "$want_seats") <(echo "$got") || true; exit 1; }
 }
 release_seats "$OUT/loadtest.log"
-grep -q 'patches=19 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=19"; exit 1; }
-echo "ok   the release DLL installs exactly the 19 seats of the plan's table"
+grep -q 'patches=20 ' "$OUT/loadtest.log" || { echo "FAIL the release READY line does not say patches=20"; exit 1; }
+echo "ok   the release DLL installs exactly the 20 seats of the plan's table"
 
 if [ "$DEV" = 1 ]; then
 	echo "== build (dev density-test DLL, build/msvc-dev: never ship it)"
@@ -265,8 +283,8 @@ if [ "$DEV" = 1 ]; then
 	load_test "$OUT/msvc-dev" loadtest-dev
 	grep -q 'DEV BUILD (density test) - never ship' "$OUT/loadtest-dev.log" || { echo "FAIL the dev DLL's log does not say DEV BUILD"; exit 1; }
 	release_seats "$OUT/loadtest-dev.log"
-	grep -q 'patches=22 ' "$OUT/loadtest-dev.log" || { echo "FAIL the dev READY line does not say patches=22 (19 release seats, T1, T4b, T5)"; exit 1; }
-	echo "ok   the dev DLL installs the 19 release seats and its own T1, T4b and T5"
+	grep -q 'patches=22 ' "$OUT/loadtest-dev.log" || { echo "FAIL the dev READY line does not say patches=22 (20 release seats, T1, T4b)"; exit 1; }
+	echo "ok   the dev DLL installs the 20 release seats and its own T1 and T4b"
 fi
 
 echo "build.sh: every check passed (release build$([ "$DEV" = 1 ] && echo " and dev density-test build"), ESM stage $STAGE)"

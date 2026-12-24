@@ -33,6 +33,7 @@ namespace ls::save
 		stamp_ = goodSeen_ = hour_ = 0;
 		fileDays_.reset();
 		options_.clear();
+		names_ = PlugTable{};
 		blocked_.clear();
 		keys_ = 0;
 		states_ = 0;
@@ -198,6 +199,9 @@ namespace ls::save
 				if (out_.spine) {
 					out_.spine->Renew();
 				}
+				if (out_.map) {
+					out_.map->Forget();
+				}
 			}
 			StepClock(clock);
 		}
@@ -208,6 +212,19 @@ namespace ls::save
 		if (out_.ledger) {
 			sites::Ledger::Book book{ lock_, state_, trusted_, stamp_, hour_, out_.utcMs(), out_.micros() / 1000, &started_ };
 			out_.ledger->Frame(book);  // takes the state lock for each change
+		}
+		if (out_.trips || out_.map) {
+			// A save adds to PLUG on its own thread (CopyQueue), and the table may move then. These two read names without the lock.
+			const std::lock_guard hold(lock_);
+			if (reconciled || names_.Names().size() != state_.plugins.Names().size()) {  // append only within a campaign
+				names_ = state_.plugins;
+			}
+		}
+		if (out_.trips) {
+			out_.trips->Frame(state_, names_, stamp_, out_.micros() / 1000);
+		}
+		if (out_.map) {
+			out_.map->Frame(state_, names_, out_.spine ? &out_.spine->Records() : nullptr, hour_, stamp_);
 		}
 		const std::lock_guard hold(lock_);
 		Settle(reconciled, clock);

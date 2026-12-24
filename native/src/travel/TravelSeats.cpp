@@ -1,6 +1,7 @@
 #include "TravelSeats.h"
 
 #include "GroupRows.h"
+#include "LandSeats.h"
 #include "Log.h"
 #include "Options.h"
 
@@ -96,10 +97,15 @@ namespace ls::travel
 		}
 	}
 
-	void OnReset() { g_watcher.OnReset(); }
+	void OnReset()
+	{
+		g_watcher.OnReset();
+		OtherWorld();
+	}
 
 	void Frame(std::uint64_t ms, bool tables, std::uint32_t loads, std::uint32_t states, bool saving)
 	{
+		WatchTrips({ loads, states }, ms);  // before a save that this arrival asks for
 		if (g_watcher.Due(ms, saving)) {
 			g_watcher.Frame({ { loads, states }, ms, On(), tables, saving });
 		}

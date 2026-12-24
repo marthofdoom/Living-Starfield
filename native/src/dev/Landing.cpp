@@ -1,10 +1,8 @@
-// Dev build only (LS_DEV_DENSITYTEST): the landing call of the automated density test (Docs/PLAN-LANDING.md). All
-// engine-facing code of that plan is in this file.
+// Dev build only (LS_DEV_DENSITYTEST): the landings of the automated density test (Docs/PLAN-LANDING.md). The call, its
+// arguments and what its result means are the release's (travel/Landing.h); here are the request, its log lines and what
+// AutoRun.cpp wants to see beside it.
 //
-// The game's Land 0x17DEC70 (id 97897) is called with the arguments of the console command `cow` (range "cow calls Land"):
-// (&out, body id, &{longitude, latitude} in radians, no marker, false, 0). It takes the planet state write lock and
-// loads the planet, so it must never run in the frame job (inside the renderer's submit, under SFSE's task mutex): the
-// frame job only posts a request, and seat T5 (DevSeats.cpp) runs it on the engine main thread right after the pass's
+// The frame job only posts a request, and seat T5 (core/Thunks.cpp) runs it on the engine main thread right after the pass's
 // console queue drain, where a typed `cow` would have run it.
 //
 // Logging here is allowed, unlike in the other thunks: LandOnDrain logs on the engine main thread only, as the frame
@@ -24,17 +22,10 @@ namespace ls::dev
 	namespace
 	{
 		// Offsets, each proven by a range of DevTable.cpp.
-		constexpr std::size_t  kForm_Type = 0x2E;           // u8 (PlanetData form of a body id: type 0xBA or null)
-		constexpr std::uint8_t kType_PlanetData = 0xBA;
-		constexpr std::size_t  kPlanetData_Body = 0x54;     // u32
 		constexpr std::size_t  kRef_Position = 0x8C;        // 3 x f32
 		constexpr std::size_t  kRef_Cell = 0xB0;
-		constexpr std::size_t  kPlayer_TravelFlag = 0xA9D;  // u8: the travel request at +0xA08 is valid
 		constexpr std::size_t  kCell_Flags = 0x48;          // bit 0: interior
 		constexpr std::size_t  kCell_Worldspace = 0x110;
-		constexpr std::size_t  kPlanet_LockOwner = 0x24;    // u32 thread id
-		constexpr std::size_t  kPlanet_LockWord = 0x28;     // u32
-		constexpr std::size_t  kPlanet_Body = 0x80;         // u32
 		constexpr std::size_t  kPlanet_Origin = 0xC8;       // key: u8 +0, u32 +4, +8, +0x14, +0x18
 		constexpr std::size_t  kContent_Queued = 0x348;     // u32
 		constexpr std::size_t  kContent_Waiting = 0x34C;    // u32
@@ -126,24 +117,19 @@ namespace ls::dev
 		if (!LandReady()) {
 			return v;
 		}
+		static_cast<travel::LandState&>(v) = travel::ReadLandState(g_land);
+		const void* const content = Read<void*>(g_land.planetContent, 0);
+		if (!v.have || !content) {
+			return {};
+		}
 		const void* const player = Read<void*>(g_land.player, 0);
 		const void* const state = Read<void*>(g_land.planetState, 0);
-		const void* const content = Read<void*>(g_land.planetContent, 0);
-		if (!player || !state || !content) {
-			return v;
-		}
-		v.have = true;
 		if (const void* const cell = Read<void*>(player, kRef_Cell)) {
-			v.inWorld = true;
 			v.exterior = (Read<std::uint8_t>(cell, kCell_Flags) & 1) == 0 && Read<void*>(cell, kCell_Worldspace) != nullptr;
 		}
-		v.travelPending = Read<std::uint8_t>(player, kPlayer_TravelFlag) != 0;
 		for (std::size_t i = 0; i < 3; ++i) {
 			v.pos[i] = Read<float>(player, kRef_Position + i * 4);
 		}
-		v.body = Read<std::uint32_t>(state, kPlanet_Body);
-		v.lockOwner = Read<std::uint32_t>(state, kPlanet_LockOwner);
-		v.lockWord = Read<std::uint32_t>(state, kPlanet_LockWord);
 		v.pcmQueued = Read<std::uint32_t>(content, kContent_Queued);
 		v.pcmWaiting = Read<std::uint32_t>(content, kContent_Waiting);
 		v.origin.hemisphere = Read<std::uint8_t>(state, kPlanet_Origin);
@@ -202,51 +188,35 @@ namespace ls::dev
 			return;  // fail closed: the request stays posted for the main thread
 		}
 		const LandView before = LandRead();
-		if (!before.have || before.travelPending || before.lockOwner != 0 || (before.lockWord & kLockWriterBits) != 0) {
+		if (travel::LandBusy(before)) {
 			++g_tries;
 			return;
 		}
-		// The body id is a run-time id of the galaxy database: resolved from the form at every call, never kept.
 		LandResult& r = g_result;
 		r.bodyBefore = before.body;
 		r.originBefore = r.originAfter = before.origin;
-		r.out.cell = *g_land.nullCell;  // a path that leaves it untouched reads as failure
-		void* const form = g_land.lookupForm(g_planetForm);
-		if (!form || Read<std::uint8_t>(form, kForm_Type) != kType_PlanetData) {
-			return Finish("bad form");
+		r.out.cell = *g_land.nullCell;
+		if (const char* const why = travel::BodyOf(g_land, g_planetForm, r.body)) {
+			return Finish(why);
 		}
-		r.body = Read<std::uint32_t>(form, kPlanetData_Body);
-		if (r.body == 0) {
-			return Finish("no body");
-		}
-		if (g_land.planetOf(r.body) != form) {
-			return Finish("body mismatch");
-		}
-		const double coords[2] = { g_lon * kRadians, g_lat * kRadians };
+		const double lon = g_lon * kRadians, lat = g_lat * kRadians;
 		// Written before the call: after a hang or a crash inside it this line is the last one.
 		log::Line("DT auto land call spot=%s planet=%08X body=%u body.before=%u origin.before=%s lon.rad=%.6f lat.rad=%.6f tries=%u tid=%u", g_spotName,
-			g_planetForm, r.body, r.bodyBefore, OriginText(r.originBefore).text, coords[0], coords[1], g_tries, tid);
+			g_planetForm, r.body, r.bodyBefore, OriginText(r.originBefore).text, lon, lat, g_tries, tid);
 		g_slot.store(Slot::Running, std::memory_order_release);
 		LARGE_INTEGER freq, start, end;
 		QueryPerformanceFrequency(&freq);
 		QueryPerformanceCounter(&start);
-		g_land.land(&r.out, r.body, coords, 0, false, 0);
+		travel::CallLand(g_land, r.out, r.body, lon, lat);
 		QueryPerformanceCounter(&end);
 		r.endedMs = GetTickCount64();
 		r.ms = static_cast<double>(end.QuadPart - start.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
 
-		// A cell handle alone does not prove that the game asked for the travel (plan 1.1).
 		const LandView after = LandRead();
 		r.travelAfter = after.travelPending;
 		r.originAfter = after.origin;
-		const char* why = nullptr;
-		if (r.out.cell == *g_land.nullCell) {
-			why = "no cell";  // the game refused the landing
-		} else if (!r.travelAfter) {
-			why = "no travel request";  // the cell did not resolve, or a home ship and no marker
-		} else if (after.body != r.body) {
-			why = "body not set";
-		} else if (r.bodyBefore == r.body && r.originAfter == r.originBefore) {
+		const char* why = travel::LandRefused(g_land, r.out, r.body, after);
+		if (!why && r.bodyBefore == r.body && r.originAfter == r.originBefore) {
 			why = "origin unchanged";  // another spot of the same body must move the origin
 		}
 		Finish(why);

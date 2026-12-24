@@ -48,6 +48,7 @@ namespace ls::sites
 		limitDue_ = countDue_ = true;
 		visited_ = visitedHour_ = 0;
 		extra_.clear();
+		reflag_.clear();
 	}
 
 	// ---------------------------------------------------------------- forms
@@ -112,7 +113,11 @@ namespace ls::sites
 
 	// PEND names what leaves while the game has it (Limit.cpp), and follows it to its new id behind a load. A copy made again
 	// since then has the identity of a tombstone. A weak site the game has deleted and made again is not known here.
-	bool Ledger::HasLeft(Book& book, std::uint32_t instance)
+	//
+	// A tombstone holds the flags the site left with. A mark of the engine's that is not among them is a touch we have not seen,
+	// of a session without the DLL or of the frame before a save: the site has not left then. Without an identity (a weak site), or
+	// when the tombstone is no longer kept, nothing says what it left with: it stays out, until a touch this DLL sees.
+	bool Ledger::HasLeft(Book& book, std::uint32_t instance, std::uint16_t marks)
 	{
 		const FormRef   ref = RefOf(book, instance);
 		const SiteData& data = book.state.sites;
@@ -120,11 +125,9 @@ namespace ls::sites
 		if (pending == data.pending.end() || ByInstance(book, ref)) {
 			return false;
 		}
-		if (pending->route == kRoute_Left) {
-			return true;
-		}
 		const std::uint64_t identity = IdentityOf(book, pending->planet, pending->layout, pending->longitude, pending->latitude);
-		return identity && std::any_of(data.tombs.begin(), data.tombs.end(), [&](const Tomb& t) { return t.identity == identity; });
+		const auto          tomb = std::find_if(data.tombs.begin(), data.tombs.end(), [&](const Tomb& t) { return identity && t.identity == identity; });
+		return tomb != data.tombs.end() ? (marks & ~tomb->flags) == 0 : pending->route == kRoute_Left;
 	}
 
 	bool Ledger::IsPlaced(Book& book, std::uint32_t instance)
@@ -153,6 +156,7 @@ namespace ls::sites
 		s.removedBy = kRemoval_None;
 		s.revivals = static_cast<std::uint16_t>(s.revivals + (revived && s.revivals < 0xFFFF ? 1 : 0));
 		Protect(entry, id);
+		AskReflag(s);
 	}
 
 	// A gone entry whose place is this one: the same planet and position. A layout tells two places apart only when both are
@@ -346,6 +350,9 @@ namespace ls::sites
 			if (book.state.backfillOwed && !tried_) {
 				Backfill(book);  // that pass found too many missing
 			}
+		}
+		if (!reflag_.empty()) {
+			Reflag(book);
 		}
 		if (limitDue_) {
 			Limit(book);

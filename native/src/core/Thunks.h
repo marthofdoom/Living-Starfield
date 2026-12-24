@@ -6,7 +6,8 @@
 // (save/SaveSeats.h). P1 to P6 answer "no" for a site the ledger keeps, without calling the original, and P7 watches
 // (sites/SiteSeats.h); T2 to T4 report the new site; TT1 to TT6
 // tell travel time of a flight, a jump and a trip from the star map (travel/TravelSeats.h), in observe mode too: they only
-// watch. Those of the sites run on any thread, most of them under the site manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
+// watch. T5 runs the landing of a trip to a site behind the console queue drain (travel/LandSeats.h), on the engine main thread and
+// with no lock held: it may log. Those of the sites run on any thread, most of them under the site manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
 namespace ls::seats
 {
 	// Before any seat is written: where the originals are; no subscriber, observe mode off.
@@ -48,6 +49,8 @@ namespace ls::seats
 	void LogObserved(std::uint32_t mainThreadId);
 
 #ifdef LS_DEV_DENSITYTEST
+	// T5, every run of the drain, observe mode or not: before the original and behind it. Null = nobody.
+	void SubscribeDrain(void (*before)(), void (*after)());
 	// Watch mode: P1 to P7 work as in the release and leave the same events as in observe mode, with the guards' answer as the
 	// result. The reader gets every event of both modes in LogObserved, before its line.
 	void SetWatch(bool on);

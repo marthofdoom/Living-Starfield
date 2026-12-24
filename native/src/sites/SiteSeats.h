@@ -1,6 +1,7 @@
 #pragma once
 #include "GroupRows.h"
 #include "Ledger.h"
+#include "MapView.h"
 
 #include <cstdint>
 
@@ -9,8 +10,10 @@
 namespace ls::sites
 {
 	// Data load, before the seats are written. `works`: every row of kSitesSet is good; else the ledger only carries a
-	// file's sites along and the mode stays amnesty. `count`: the rows of kCountSet are good.
-	Ledger* Start(std::uintptr_t base, void* dataHandler, bool works, bool count);
+	// file's sites along and the mode stays amnesty. `count`: the rows of kCountSet are good. `markers`: those of kMarkerSet.
+	Ledger* Start(std::uintptr_t base, void* dataHandler, bool works, bool count, bool markers);
+	// Data load, after Start: the view for the map screen (MapView.h). Its Want and Latest are for any thread.
+	MapSource& Map();
 	// Data load, the seats are written: subscribes to the engine's events. `guarded`: group S-sites is installed. Without it
 	// the two settings that make the engine delete by number are raised (5.6).
 	void Open(bool guarded, bool saving);

@@ -17,10 +17,12 @@ add_library(LivingStarfield SHARED
 	src/core/AddressLibrary.cpp
 	src/core/Checks.cpp
 	src/core/GroupRows.cpp
+	src/core/LandRows.cpp
 	src/core/Log.cpp
 	src/core/Notice.cpp
 	src/core/PatchBytes.cpp
 	src/core/PatchMemory.cpp
+	src/core/RuleRows.cpp
 	src/core/Seats.cpp
 	src/core/SiteRows.cpp
 	src/core/SpineRows.cpp
@@ -41,14 +43,20 @@ add_library(LivingStarfield SHARED
 	src/sites/Guards.cpp
 	src/sites/Ledger.cpp
 	src/sites/Limit.cpp
+	src/sites/MapView.cpp
 	src/sites/Reconcile.cpp
+	src/sites/Reflag.cpp
 	src/sites/SiteSeats.cpp
 	src/sites/Touch.cpp
+	src/sites/Travel.cpp
 	src/spine/Spine.cpp
 	src/spine/SpineSeats.cpp
 	src/spine/Store.cpp
 	src/spine/Systems.cpp
 	src/spine/Tick.cpp
+	src/travel/LandSeats.cpp
+	src/travel/Landing.cpp
+	src/travel/Rules.cpp
 	src/travel/TravelSeats.cpp
 	src/travel/Watcher.cpp
 	src/settings/Apply.cpp
@@ -65,6 +73,8 @@ target_link_options(LivingStarfield PRIVATE /Brepro)
 if(LS_DEV_DENSITYTEST)
 	target_sources(LivingStarfield PRIVATE
 		src/dev/AutoRun.cpp
+		src/dev/ConsoleOrders.cpp
+		src/dev/ConsolePeek.cpp
 		src/dev/DensityTest.cpp
 		src/dev/DevSeats.cpp
 		src/dev/DevTable.cpp
@@ -86,7 +96,7 @@ target_link_options(LoadTest PRIVATE /BASE:0x7F0000000 /DYNAMICBASE:NO)
 target_link_libraries(LoadTest PRIVATE shell32 ole32)
 if(LS_DEV_DENSITYTEST)
 	# The automated run and the landing request once more, inside the test: for a state the DLL never reaches by itself.
-	target_sources(LoadTest PRIVATE src/dev/AutoRun.cpp src/dev/Landing.cpp src/dev/SiteCheck.cpp)
-	target_include_directories(LoadTest PRIVATE src/core src/dev src/game src/frame src/settings)
+	target_sources(LoadTest PRIVATE src/dev/AutoRun.cpp src/dev/Landing.cpp src/dev/SiteCheck.cpp src/travel/Landing.cpp)
+	target_include_directories(LoadTest PRIVATE src/core src/dev src/game src/frame src/settings src/travel)
 	target_compile_definitions(LoadTest PRIVATE LS_DEV_DENSITYTEST=1)
 endif()

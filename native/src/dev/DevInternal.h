@@ -1,5 +1,6 @@
 #pragma once
 // Dev build only: shared between DevSeats.cpp, DensityTest.cpp, AutoRun.cpp, Landing.cpp, SiteCheck.cpp and W6Run.cpp.
+#include "Landing.h"
 #include "Ring.h"
 
 #include <atomic>
@@ -43,31 +44,22 @@ namespace ls::dev
 		const volatile std::uint64_t* done = nullptr;    // 0x591DC40
 	};
 	extern ConsoleRoute g_console;
+	extern const void*  g_consoleQueue;  // 0x591DC08, for ConsoleOrders.cpp
+	void OrdersBeforeDrain();            // seat T5, around the drain
+	void OrdersAfterDrain();
+	void OrdersForget();
 	extern const std::uint32_t* g_mainThreadId;
 
-	// The landing call (Landing.cpp, Docs/PLAN-LANDING.md 4.4), resolved from verified rows by DevSeats.cpp.
-	struct LandOut  // what the game's Land fills: 40 bytes (range "Land returns 40 bytes")
+	// The landing call (Landing.cpp, Docs/PLAN-LANDING.md 4.4; the call itself is travel/Landing.h), resolved from verified rows by
+	// DevSeats.cpp.
+	using travel::kLockWriterBits;
+	using travel::LandFn;
+	using travel::LandOut;
+	struct LandRoute : travel::LandEngine
 	{
-		std::uint32_t cell = 0;  // cell handle; the null handle = no landing
-		std::uint32_t pad = 0;
-		void*         marker = nullptr;  // null on the no-ship path
-		float         pos[3]{};
-		float         rot[3]{};
-	};
-	static_assert(sizeof(LandOut) == 40);
-	using LandFn = LandOut* (*)(LandOut* out, std::uint32_t body, const double* coords, std::uint32_t markerHandle, bool shipLanding, std::int32_t mode);
-	using PlanetOfBodyFn = void* (*)(std::uint32_t body);
-	struct LandRoute
-	{
-		LandFn               land = nullptr;
-		PlanetOfBodyFn       planetOf = nullptr;
-		void* (*lookupForm)(std::uint32_t id) = nullptr;
-		void* const*         planetState = nullptr;
-		void* const*         player = nullptr;
-		const std::uint32_t* nullCell = nullptr;
-		void* const*         planetContent = nullptr;
-		const char*          myGames = nullptr;        // char[0x104], UTF-8, ends with a backslash
-		const char* const*   localSavePath = nullptr;  // sLocalSavePath's value
+		void* const*       planetContent = nullptr;
+		const char*        myGames = nullptr;        // char[0x104], UTF-8, ends with a backslash
+		const char* const* localSavePath = nullptr;  // sLocalSavePath's value
 	};
 	extern LandRoute g_land;  // filled in Plan(), emptied in Disarm()
 
@@ -77,11 +69,10 @@ namespace ls::dev
 		std::uint32_t tileU = 0, tileV = 0, blockU = 0, blockV = 0;
 		bool          operator==(const LandOrigin&) const = default;
 	};
-	struct LandView
+	struct LandView : travel::LandState  // have: the planet content manager is there too
 	{
-		bool          have = false;  // the route and the three singletons are there
-		bool          inWorld = false, exterior = false, travelPending = false;
-		std::uint32_t body = 0, lockOwner = 0, lockWord = 0, pcmQueued = 0, pcmWaiting = 0;
+		bool          exterior = false;
+		std::uint32_t pcmQueued = 0, pcmWaiting = 0;
 		float         pos[3]{};
 		LandOrigin    origin;
 	};
@@ -98,7 +89,6 @@ namespace ls::dev
 		double        ms = 0;
 		std::uint64_t endedMs = 0;  // GetTickCount64 when the call returned (the frame job's clock)
 	};
-	inline constexpr std::uint32_t kLockWriterBits = 0xFFC00000;  // of LandView::lockWord (0x78BB02)
 
 	bool     LandReady();  // the route is there (Plan ran, no Disarm)
 	LandView LandRead();   // reads only
@@ -108,7 +98,7 @@ namespace ls::dev
 	bool LandTake(LandResult& result);
 	void LandCancel();   // frame job (timeout) and Disarm
 	bool LandRunning();  // the call is on the stack
-	void LandOnDrain();  // seat T5 only
+	void LandOnDrain();  // behind seat T5 only
 
 	// The created sites and their objects (SiteCheck.cpp), resolved from verified rows by DevSeats.cpp.
 	struct SiteRoute
@@ -156,7 +146,7 @@ namespace ls::dev
 	bool                     SiteCountPost(const Site& site, std::uint64_t ms);  // false: another request is posted
 	bool                     SiteCountTake(SiteCount& count);
 	void                     SiteCancel();   // frame job and Disarm
-	void                     SiteOnDrain();  // seat T5 only
+	void                     SiteOnDrain();  // behind seat T5 only
 
 	// The log of travel time (TravelCheck.cpp), resolved from verified rows by DevSeats.cpp.
 	struct TravelRoute

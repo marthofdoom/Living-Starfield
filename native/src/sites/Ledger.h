@@ -24,6 +24,7 @@
 //   Touch.cpp      the site the player is in (visited)
 //   Reconcile.cpp  the ledger against the live forms after a load and once a minute
 //   Backfill.cpp   the walk over the engine's site records; sites touched without us
+//   Reflag.cpp     the map marker of a site that was built again
 //   Limit.cpp      the ledger's limit, the engine's count limit
 //
 // Threads: the guards, OnCreated and OnMarker on any thread, with engine locks held: one ring push or one push under the
@@ -43,6 +44,9 @@ namespace ls::sites
 		game::ScanStateFn    scanState = nullptr;
 		game::ManagerLockFn  lock = nullptr, unlock = nullptr;
 		game::CanRemoveFn    canRemove = nullptr;
+		// All three or none: the markers of rebuilt sites are told that the player knows them.
+		game::MarkerFlagFn showMarker = nullptr, allowTravel = nullptr;
+		game::DiscoverFn   discoverMarker = nullptr;
 		// Null or pointing to null while the game resets: read again at every use.
 		void* const* manager = nullptr;
 		void* const* planetState = nullptr;
@@ -135,6 +139,19 @@ namespace ls::sites
 			std::uint16_t type = 0, category = 0;
 			bool          have = false;
 		};
+		struct Rebuilt  // its marker is to be told
+		{
+			FormRef       instance;
+			std::uint64_t askedMs = 0;
+			std::uint32_t tries = 0;
+		};
+		struct Found  // a marker of an instance
+		{
+			std::uint32_t id = 0;
+			void*         reference = nullptr;
+			void*         data = nullptr;
+			std::uint32_t flags = 0;
+		};
 		struct Place
 		{
 			enum class What : std::uint8_t
@@ -161,7 +178,7 @@ namespace ls::sites
 		void          Leave(Entry& entry, Removal why);
 		void          Protect(Entry& entry, std::uint32_t id);
 		void          DropPending(Book& book, const FormRef& instance);
-		bool          HasLeft(Book& book, std::uint32_t instance);  // it left the ledger at its limit, and nobody has touched it since
+		bool          HasLeft(Book& book, std::uint32_t instance, std::uint16_t marks);  // it left the ledger at its limit, and the engine has no newer mark; marks: of kSite_Discovered, kSite_Examined
 		bool          IsPlaced(Book& book, std::uint32_t instance);  // a site of the site manager, not a worldspace a plugin put there
 
 		// Discovery.cpp, Touch.cpp
@@ -184,13 +201,17 @@ namespace ls::sites
 			Walked,  // behind a backfill that ran to its end
 		};
 		void Resolve(Book& book, Pass pass);
-		std::vector<std::uint32_t> HeldAt(Book& book, const FormRef& planet, double longitude, double latitude);
-		bool        IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude);
+		std::vector<std::uint32_t> HeldAt(Book& book, const FormRef& planet, double longitude, double latitude, const void* self);  // self: the Site or Pending it is asked for
+		bool        IsPlaceOfAnother(Book& book, const Record& record, const void* self);
+		bool        IsOther(Book& book, std::uint32_t id, const FormRef& planet, double longitude, double latitude, const void* self);
 		bool        IsOtherWithoutPlace(Book& book, std::uint32_t id);
 		std::size_t MovePending(Book& book);
 		void FindMoved(Book& book, std::vector<std::size_t>& missing, bool gone, std::size_t& moved, std::size_t& back);
 		void Backfill(Book& book);
 		std::vector<std::uint32_t> MarkersOf(const void* world) const;  // the marker references a site's location names
+		void  AskReflag(const Site& site);
+		Found FindMarker(std::uint32_t instance, const Site& site) const;
+		void  Reflag(Book& book);
 		void Limit(Book& book);
 		void Rebuild(Book& book);
 		void CountLimit(Book& book);
@@ -223,7 +244,8 @@ namespace ls::sites
 		bool                       walked_ = false;
 		std::vector<Record>        places_;                  // of Resolve: records_ in the order of their positions
 		bool                       idsWork_ = false;         // of Resolve: the walk held an instance, and each one's id resolves
-		std::vector<std::uint32_t> extra_;  // instances kept without an entry: their marker did not resolve in the backfill
+		std::vector<std::uint32_t> extra_;  // instances kept without an entry: their marker did not resolve in the backfill, or one of them is a missing entry's and nothing says which
+		std::vector<Rebuilt>       reflag_;
 		std::uint64_t              dropsLogged_ = 0;
 		std::uint32_t              stale_ = 0, lost_ = 0;  // since the last log line: entries of an older load, entries without a use
 	};

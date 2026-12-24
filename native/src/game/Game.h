@@ -116,7 +116,11 @@ namespace ls::game
 	inline constexpr std::size_t   kMarker_Flags = 0x18;  // u32
 	inline constexpr std::size_t   kMarker_Type = 0x20;   // u16
 	inline constexpr std::size_t   kMarker_Category = 0x22;  // u16
+	inline constexpr std::uint32_t kMarkerFlag_Visible = 0x1;
+	inline constexpr std::uint32_t kMarkerFlag_Travel = 0x2;
+	inline constexpr std::uint32_t kMarkerFlag_StarMap = 0x10;  // with bit 0, and without bit 2: 0x16841A4
 	inline constexpr std::uint32_t kMarkerFlag_Discovered = 0x20;
+	inline constexpr std::uint32_t kRef_NotThere = 0x820;  // of the form flags: deleted 0x20, disabled 0x800; the engine's own test (0x18BBC8B)
 
 	// ObjectScannedEvent: the reference +0, u8 kind +0x12, 6 = map marker. MapMarkerDiscoveredEvent: the reference +0
 	inline constexpr std::size_t  kScanned_Kind = 0x12;
@@ -128,6 +132,10 @@ namespace ls::game
 
 	// Planet state [0x5FD9C30]: the body whose surface is loaded
 	inline constexpr std::size_t kPlanetState_Body = 0x80;  // u32
+	inline constexpr std::size_t kPlanetState_Place = 0xB0;  // 2 x f64: the place on it, set together with the body (0x78B532)
+	// and its write lock: the thread id of the writer and the lock word (0x78B077, 0x22CC3E0)
+	inline constexpr std::size_t kPlanetState_LockOwner = 0x24;  // u32
+	inline constexpr std::size_t kPlanetState_LockWord = 0x28;   // u32
 
 	// Forms of the world state (Docs/PLAN-STARTER.md 7.2, 7.7). PlanetData: its body id +0x54 is its form id, except in the
 	// engine's run-time copies. Location: a keyword list like that of the keyword component at +0x48, its parent at +0xC0.
@@ -161,6 +169,9 @@ namespace ls::game
 	using WorldOfRefFn = void* (*)(void* reference);                      // 0x565C60, id 45851
 	using PlanetFormFn = void* (*)(std::uint32_t body);                   // 0x7791D0, id 51562
 	using MarkerDataFn = void* (*)(void* extraList);                      // 0x50A840, id 44761
+	// Behind Papyrus natives: (vm, stack, reference, ...). The first two are used only to report a reference that is no marker.
+	using MarkerFlagFn = void (*)(void* vm, std::uint32_t stack, void* reference, bool on);  // SetMarkerVisibleOnStarMap 0x2080560 id 118459, EnableFastTravel 0x206C400 id 118275
+	using DiscoverFn = void (*)(void* vm, std::uint32_t stack, void* reference);  // SetMarkerDiscovered 0x2080440, id 118457
 	using WalkLocationFn = std::uint32_t (*)(void* location, void* visitor);  // 0xAC18B0, id 62144
 	using ScanStateFn = std::uint8_t (*)(void* reference);                // 0x1306E80, id 83007
 	using CanRemoveFn = bool (*)(void* instance);                         // 0x1328C90, id 83309
@@ -173,5 +184,8 @@ namespace ls::game
 	using DayLengthFn = void (*)(void* store, void* const* planetAndOut);  // 0x1F1AE90, id 114911
 	using DistanceFn = double (*)(std::uint32_t a, std::uint32_t b, std::uint32_t unit);  // 0x911190, id 56998
 	using CurrentBodyFn = std::uint32_t* (*)(std::uint32_t* out);         // 0x17E2710, id 97914: where the player is, in orbit too; 0 = nowhere
+	using ShipOfFn = void* (*)(void* player, bool any);                   // 0x2116840, id 119881: the ship or station it is in, or null; not counted
+	using InSpaceFn = bool (*)(void* reference, bool any);                // 0xB58D50, id 63482
+	using OfShipFn = bool (*)(void* ship);                                // in a grav jump 0x211A7B0 id 119914, docked 0x2139810 id 120230
 	using AdvanceClockFn = void (*)(void* calendar, float realSeconds);   // 0x18778E0, id 99158
 }

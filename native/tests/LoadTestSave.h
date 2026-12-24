@@ -106,6 +106,12 @@ namespace
 
 	// --- the player message ---
 	std::vector<std::string> g_messages;
+	struct FarTravelSeen
+	{
+		void *        ship, *from, *to;
+		std::uint32_t step;
+	};
+	std::vector<FarTravelSeen> g_farTravel;
 	int                      g_badMessages = 0, g_stringsReleased = 0;
 	void*                    FakeMakeString(void** slot, const char* text, bool keepCase)
 	{
@@ -117,6 +123,11 @@ namespace
 	void  FakeSendEvent(void* source, void** carrier)
 	{
 		auto* const event = static_cast<std::uint8_t*>(carrier[1]);
+		if (carrier[0] == Image() + 0x4D46B40) {  // far travel: the forms are LoadTestMap.h's to judge
+			g_farTravel.push_back({ Get<void*>(event, 0), Get<void*>(event, 8), Get<void*>(event, 0x10), Get<std::uint32_t>(event, 0x18) });
+			g_badMessages += carrier[2] != source || source != Image() + 0x82DB7D0;
+			return;
+		}
 		g_badMessages += source != g_console || carrier[2] != source || carrier[0] != Image() + kNoticeVtable || Get<std::uint16_t>(event, 0x10) != 1 ||
 		                 Get<void*>(event, 8) != nullptr || GetCurrentThreadId() != Get<std::uint32_t>(Image(), kMainThreadId);
 		g_messages.emplace_back(Get<const char*>(event, 0));
@@ -848,6 +859,7 @@ namespace
 
 #include "LoadTestWorld.h"
 #include "LoadTestAbsent.h"
+#include "LoadTestMap.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "LoadTestW6.h"
 #endif
@@ -875,6 +887,11 @@ namespace
 		{ L"trips", ScenarioTrips },
 		{ L"notrips", ScenarioNoTrips },
 		{ L"notripseats", ScenarioNoTripSeats },
+		{ L"rebuilt", ScenarioRebuilt },
+#ifdef LS_DEV_DENSITYTEST
+		{ L"maptrip", ScenarioMapTrip },
+		{ L"modtrip", ScenarioModTrip },
+#endif
 #ifdef LS_DEV_DENSITYTEST
 		{ L"w6", ScenarioW6 },
 		{ L"w6noland", ScenarioW6NoLand },

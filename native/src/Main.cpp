@@ -3,11 +3,12 @@
 // of the world, hour by hour (stage W5), and travel time (stage W8).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
-// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 19 call sites in groups, each group
+// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 20 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
 // permanent SFSE task. The seats of group S-save write a file at every save and count the loads (save/SaveSeats.h); those
 // of S-sites keep the engine from deleting a site the player has touched; those of S-create and two event sinks tell the
-// ledger what there is and what was touched (sites/); those of S-travel see the engine's own flights and jumps (travel/).
+// ledger what there is and what was touched (sites/); those of S-travel see the engine's own flights and jumps, and the one of S-land
+// carries the landing call of a trip to a known site (travel/).
 //
 // The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
 // engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset on a worker. It
@@ -23,6 +24,7 @@
 #include "Checks.h"
 #include "FrameGate.h"
 #include "Game.h"
+#include "LandSeats.h"
 #include "LoadWatch.h"
 #include "Log.h"
 #include "Notice.h"
@@ -252,6 +254,7 @@ namespace
 			} catch (...) {
 				g_stopped = true;
 				save::GiveUp();  // the guards would go on with a list of kept sites that no longer grows
+				travel::GiveUp();  // nobody would tell the player any more that the game's saves are held back
 				log::Line("LS !!!! the frame job failed (C++ exception): no more settings are applied until the game restarts, and every site is kept; mode=amnesty backfill=1");
 			}
 		}
@@ -315,6 +318,11 @@ namespace
 				log::Line("LS !!!! the engine's count limits stay as they are: %s", seats::WithoutRefused(line));
 			}
 		});
+		const bool markers = VerifySet(kMarkerSet, g_state.library, g_state.library_image, [](bool ok, const char* line) {
+			if (!ok) {
+				log::Line("LS !!!! the marker of a site that is built again stays unknown: %s", seats::WithoutRefused(line));
+			}
+		});
 		const bool world = VerifySet(kSpineSet, g_state.library, g_state.library_image, [](bool ok, const char* line) {
 			if (!ok) {
 				log::Line("LS !!!! no world state in this session, its hours wait: %s", seats::WithoutRefused(line));
@@ -326,7 +334,8 @@ namespace
 			}
 		});
 		spine::Spine* const spine = spine::Start(Base(), dataHandler, index, world);
-		if (!save::Start(Base(), options::g_engine.lookupForm, index, sites::Start(Base(), dataHandler, ledger, count), spine, why)) {
+		sites::Ledger* const sites = sites::Start(Base(), dataHandler, ledger, count, markers);
+		if (!save::Start(Base(), options::g_engine.lookupForm, index, sites, spine, travel::SiteTrips(), &sites::Map(), why)) {
 			seats::Refuse(seats::kGroup_Save, (std::string("the global ") + why + " of " + kEsmName + " is not there").c_str());
 		}
 		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
@@ -338,6 +347,7 @@ namespace
 			log::Line("LS !!!! no travel time in this session: %s", world ? "the seat group S-save is not installed, a load could not be told from a trip" : "it needs the world state");
 		}
 		travel::Start(Base(), trips && world && seats::Installed(seats::kGroup_Save), seats::Installed(seats::kGroup_Travel));
+		travel::OpenLanding(g_state.library, g_state.library_image, dataHandler, ledger && seats::Installed(seats::kGroup_Save) && seats::Installed(seats::kGroup_Land));
 		SetNoticeRoute();
 		FreeLibrary_();
 #ifdef LS_DEV_DENSITYTEST

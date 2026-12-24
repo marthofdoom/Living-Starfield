@@ -3,7 +3,9 @@
 #include "CoSave.h"
 #include "Files.h"
 #include "Ledger.h"
+#include "MapView.h"
 #include "Spine.h"
+#include "Travel.h"
 
 #include <atomic>
 #include <cstdint>
@@ -62,6 +64,8 @@ namespace ls::save
 			std::uint32_t gameVersion = 0, pluginVersion = 0;
 			sites::Ledger* ledger = nullptr;  // null: no site ledger in this session, sites of a file are only carried along
 			spine::Spine*  spine = nullptr;   // null: no world state, the hours go by without ticks
+			sites::Traveler*  trips = nullptr;  // null: no trips to sites
+			sites::MapSource* map = nullptr;    // null: no view for a map
 		};
 
 		// Before the seats are written: no campaign, no load, amnesty.
@@ -77,7 +81,8 @@ namespace ls::save
 
 		// The frame job, after its own test of LoadOpen. Steps 2 to 5 of 4.3: reconcile when something changed, the clock, the
 		// world's ticks, the ledger. The clock comes before the ledger: only it can tell that the save was played on without
-		// the DLL, and no site may be given up before that is known.
+		// the DLL, and no site may be given up before that is known. Behind the ledger the trip to a site and the map's view, which
+		// only read it.
 		void Frame(const Clock& clock);
 		void SetOptions(std::string text);  // for section OPTS
 		// The frame job will not run again in this session: amnesty for good, and the files saved from now on owe the backfill.
@@ -127,6 +132,7 @@ namespace ls::save
 		bool                  startClock_ = false;  // the state was made without a file: its hours start at the next clock
 		bool                  loadedClock_ = false; // the first clock after a load
 		std::string           options_;
+		PlugTable             names_;            // the frame job's own copy of state_.plugins, for what reads it without the lock
 		std::uint32_t         states_ = 0;       // reconciles so far; the frame job only
 		std::vector<Campaign> blocked_;          // campaigns a newer DLL has written, for this session
 		std::uint64_t         keys_ = 0;

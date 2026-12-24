@@ -150,7 +150,7 @@ static void TestGroupRows()
 {
 	const ImageView view{ g_image.data(), static_cast<std::uint32_t>(g_image.size()) };
 	char            line[400];
-	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet }) {
+	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet, &kLandSet, &kRuleSet, &kSaveHoldSet, &kMarkerSet }) {
 		VerifySet(*set, g_library, view, [](bool ok, const char* l) { Check(ok, l); });
 		// One changed byte or one moved id is refused.
 		std::vector<std::uint8_t> copy = g_image, ids = g_libBytes;
@@ -168,7 +168,7 @@ static void TestGroupRows()
 		};
 		for (std::uint32_t i = 0; i < set->rowCount; ++i) {
 			const Seat& row = set->rows[i];
-			for (std::uint32_t b = 0; b < row.byteCount; ++b, ++n) {
+			for (std::uint32_t b = 0; b < row.byteCount && row.kind != Kind::Followed; ++b, ++n) {  // those are HostTestRules.cpp's
 				copy[row.At() + b] ^= 0x10;
 				all &= !VerifySeat(row, g_library, changed, line, sizeof(line));
 				copy[row.At() + b] ^= 0x10;
@@ -184,7 +184,7 @@ static void TestGroupRows()
 			}
 			moved(range.id, [&](const AddressLibrary& l) { return VerifyRange(range, l, view, line, sizeof(line)); });
 		}
-		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : "travel time"))))), n);
+		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : (set == &kTravelSet ? "travel time" : (set == &kLandSet ? "S-land" : (set == &kRuleSet ? "the travel rules" : (set == &kSaveHoldSet ? "the switch that stops saves" : "the markers"))))))))), n);
 		Check(all && n > 50, line);
 		// An installed seat must not trip them at a later look.
 		bool clear = true;
@@ -225,7 +225,7 @@ void TestSeatGroups()
 		notice::Frame(0);
 		Check(n == kSeatCount && std::all_of(std::begin(g_live), std::end(g_live), [](bool b) { return b; }) && game.SeatsAre(false, kGroup_Save) && g_messages.empty() &&
 		          GroupWording(),
-			"groups: all 19 seats installed, every group live, no message");
+			"groups: all 20 seats installed, every group live, no message");
 	}
 	// One bad byte at each seat and each group row: that group (and what needs it) is out, nothing of it is written, one
 	// message, and no line reads REFUSED.
@@ -245,7 +245,7 @@ void TestSeatGroups()
 			for (std::uint32_t g = 0; g < kGroupCount; ++g) {
 				const bool out = g == group || kGroups[g].needs == group;
 				all &= Installed(static_cast<GroupIndex>(g)) != out && g_live[g] != out && game.SeatsAre(out, static_cast<GroupIndex>(g));
-				all &= Sent(static_cast<notice::Fault>(notice::kFault_GroupSave + g)) == out;
+				all &= Sent(static_cast<notice::Fault>(notice::kFault_GroupSave + g)) == (out && g != kGroup_Land);  // S-land: the log only, before the map
 			}
 			all &= Logged(start.c_str()) && (Logged("expected [") || Logged("vanilla is")) && GroupWording() && !g_wroteWhileLive;
 			++cases;
@@ -260,8 +260,16 @@ void TestSeatGroups()
 		for (std::uint32_t i = 0; i < kRouteRangeCount; ++i) {
 			spoil(kRouteRanges[i].At(), kGroup_Travel, i & 1);
 		}
+		for (std::uint32_t i = 0; i < kLandRangeCount; ++i) {
+			// Code that the ledger rests on too takes both groups out.
+			const bool shared = std::any_of(std::begin(kSiteRanges), std::end(kSiteRanges),
+				[&](const Range& r) { return r.At() <= kLandRanges[i].At() && kLandRanges[i].At() < r.At() + r.size; });
+			if (!shared) {
+				spoil(kLandRanges[i].At(), kGroup_Land, i & 1);
+			}
+		}
 		char what[200];
-		std::snprintf(what, sizeof(what), "groups: %d single bad bytes, at Plan or at Install: that group alone is out with its line and its message, never \"REFUSED\"", cases);
+		std::snprintf(what, sizeof(what), "groups: %d single bad bytes, at Plan or at Install: that group alone is out with its line and its message (S-land: the line only), never \"REFUSED\"", cases);
 		Check(all, what);
 	}
 	// Every write fails in turn, with and without its bytes stored; then also the undoes behind it.
@@ -343,6 +351,17 @@ void TestSeatGroups()
 		notice::Frame(1);
 		Check(waits && once && notAgain && lasting && g_messages.size() == 4 && g_shapeOk,
 			"message: waits for the player object, once per fault and load; a group's fault is said again after a load; the call shapes of Debug.Notification");
+		bool each = true;
+		for (const notice::Fault f : { notice::kFault_TripHalfway, notice::kFault_TripHoldsSaves }) {
+			for (std::size_t n = 1; n <= 3; ++n) {
+				notice::Raise(f);
+				notice::Frame(1);
+				notice::Frame(1);
+				each &= std::count(g_messages.begin(), g_messages.end(), std::string(notice::Text(f))) == static_cast<std::ptrdiff_t>(n);
+			}
+		}
+		Check(each && notice::CanTell(), "message: those of a trip that failed halfway come each time they are raised, within one load too");
+		g_messages.resize(4);
 		notice::Reset();
 		g_log.clear();
 		notice::Raise(notice::kFault_GroupSave);

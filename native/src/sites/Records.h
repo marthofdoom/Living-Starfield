@@ -74,13 +74,19 @@ namespace ls::sites
 		Site   site;
 		Status status;
 	};
-	inline constexpr std::uint8_t kRoute_Left = 0;
+	enum Route : std::uint8_t  // how a site came into PEND
+	{
+		kRoute_Left = 0,        // it left the ledger at its limit
+		kRoute_Block = 'B',     // T2, block creation
+		kRoute_Scan = 'S',      // T3, planet scan
+		kRoute_Arrival = 'L',   // T4, the player's arrival
+	};
 	struct Pending  // PEND, 40 bytes: created and not touched yet, or left the ledger and not touched since
 	{
 		FormRef       instance, planet, layout;  // of a weak site that left: no layout
 		double        longitude = 0, latitude = 0;
 		std::uint32_t hour = 0;
-		std::uint8_t  route = 0;  // 'B' block creation, 'S' planet scan, 'L' the player's arrival, kRoute_Left: at the ledger's limit
+		std::uint8_t  route = kRoute_Left;  // Route
 	};
 	struct Queued  // UNDR, 12 bytes: a marker event the frame job had not seen when the save was made
 	{
@@ -95,6 +101,16 @@ namespace ls::sites
 		std::uint8_t  reason = 0;
 		std::uint16_t flags = 0;  // of its SITE record
 	};
+
+	// These numbers stand in the files of format 1, which is frozen: a new meaning gets a new number (Docs/PLAN-STARTER.md 3.4).
+	// build.sh proves that an exchange of two does not build.
+	static_assert(kKind_Generated == 1 && kKind_Fixed == 2 && kKind_Quest == 4);
+	static_assert(kSite_Discovered == 1 && kSite_Examined == 2 && kSite_Visited == 4 && kSite_Gone == 8 && kSite_Protected == 16 && kSite_Weak == 32 && kSite_NoPosition == 64 &&
+	              kSite_Unverified == 128 && kSite_Pinned == 256 && kSite_Travel == 512);
+	static_assert(kRemoval_None == 0 && kRemoval_Count == 1 && kRemoval_Unload == 2 && kRemoval_Quest == 3 && kRemoval_NeverVisited == 4 && kRemoval_Old == 5 && kRemoval_Missing == 16 &&
+	              kRemoval_Limit == 17);
+	static_assert(kTouch_Discovered == 1 && kTouch_Examined == 2 && kTouch_Visited == 3);
+	static_assert(kRoute_Left == 0 && kRoute_Block == 0x42 && kRoute_Scan == 0x53 && kRoute_Arrival == 0x4C);
 
 	struct SiteData
 	{

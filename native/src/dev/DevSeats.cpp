@@ -1,12 +1,13 @@
 // Dev build only (LS_DEV_DENSITYTEST): the dev build's own call sites of Docs/PLAN-DENSITY-CHANCES.md 6.1 (T1, T4b), the
-// console route of the automated run (6.3), and T5, the console queue drain call that carries the landing call
-// (Docs/PLAN-LANDING.md). They are planned and written by core/Seats.cpp, as the release seats are. T2 to T4 are release
-// seats: the density test subscribes to their events. All three seats and the subscription, or none.
+// console route of the automated run (6.3). They are planned and written by core/Seats.cpp, as the release seats are. T2 to
+// T4 and T5 are release seats: the density test subscribes to the events of the first, and runs its landings and site requests
+// behind the second (Docs/PLAN-LANDING.md). Both seats and both subscriptions, or none.
 #include "Dev.h"
 #include "DevInternal.h"
 #include "Log.h"
 #include "DevTable.h"
 #include "GroupRows.h"
+#include "LandSeats.h"
 #include "Seats.h"
 #include "Thunks.h"
 
@@ -28,13 +29,10 @@ namespace ls::dev
 		using BlockFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t);
 		using CountFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t);
 
-		using DrainFn = std::uintptr_t (*)(std::uintptr_t);
-
 		BlockFn g_block = nullptr;
 		CountFn g_count = nullptr;
-		DrainFn g_drain = nullptr;
 
-		std::atomic<bool> g_live{ false };  // all three seats are written: until then the thunks only call their originals
+		std::atomic<bool> g_live{ false };  // both seats are written: until then the thunks only call their originals
 
 		std::atomic<std::uint64_t> g_serial{ 0 };
 		thread_local std::uint64_t tl_block = 0;
@@ -118,16 +116,12 @@ namespace ls::dev
 			return g_count(a, b);
 		}
 
-		// T5: (console object). The pass's call of the console queue drain, where a typed `cow` runs the same engine call.
-		// The drain runs first; then a posted landing or site request. The caller does not read the result (0x188632C); it is passed back.
-		std::uintptr_t DrainThunk(std::uintptr_t console)
+		// Behind seat T5, after the drain and a trip of the release's: a posted landing or site request.
+		void AfterDrain()
 		{
-			const std::uintptr_t result = g_drain(console);
-			if (g_live.load(std::memory_order_acquire)) {
-				LandOnDrain();
-				SiteOnDrain();
-			}
-			return result;
+			LandOnDrain();
+			SiteOnDrain();
+			OrdersAfterDrain();
 		}
 
 		seats::Planned g_planned[kSeatCount];
@@ -138,7 +132,6 @@ namespace ls::dev
 			switch (i) {
 			case kSeat_T1: return reinterpret_cast<void*>(&BlockThunk);
 			case kSeat_T4b: return reinterpret_cast<void*>(&CountThunk);
-			case kSeat_T5: return reinterpret_cast<void*>(&DrainThunk);
 			}
 			return nullptr;  // a seat without a thunk of its own: Plan refuses
 		}
@@ -162,8 +155,10 @@ namespace ls::dev
 				log::Line("LS dev %s", line);
 			}
 		}
-		// Where the bootstrap save goes: rows of the release group S-save (its own lines tell what is wrong).
-		return VerifySet(kSaveSet, library, image, [](bool, const char*) {}) && bad == 0;
+		// Where the bootstrap save goes, and the landing call: rows of the release groups S-save and S-land (their own lines tell
+		// what is wrong).
+		const auto quietly = [](bool, const char*) {};
+		return VerifySet(kSaveSet, library, image, quietly) && VerifySet(kLandSet, library, image, quietly) && bad == 0;
 	}
 
 	bool Plan(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uintptr_t base)
@@ -182,18 +177,13 @@ namespace ls::dev
 		}
 		g_block = reinterpret_cast<BlockFn>(base + kRows[kSeat_T1].targetRva);
 		g_count = reinterpret_cast<CountFn>(base + kRows[kSeat_T4b].targetRva);
-		g_drain = reinterpret_cast<DrainFn>(base + kRows[kSeat_T5].targetRva);
 		g_console.execute = reinterpret_cast<ExecuteConsoleLineFn>(base + kRows[kFn_ExecuteConsoleLine].At());
-		g_console.console = reinterpret_cast<void* const*>(base + kRows[kData_ConsoleObject].At());
+		g_console.console = reinterpret_cast<void* const*>(base + kLandRows[kData_ConsoleObject].At());
 		g_console.queued = reinterpret_cast<const volatile std::uint64_t*>(base + kRows[kData_ConsoleQueued].At());
 		g_console.done = reinterpret_cast<const volatile std::uint64_t*>(base + kRows[kData_ConsoleDone].At());
+		g_consoleQueue = reinterpret_cast<const void*>(base + kRows[kData_ConsoleQueue].At());
 		g_mainThreadId = reinterpret_cast<const std::uint32_t*>(base + kChecks[kData_EngineMainThread].At());
-		g_land.land = reinterpret_cast<LandFn>(base + kRows[kFn_Land].At());
-		g_land.planetOf = reinterpret_cast<PlanetOfBodyFn>(base + kRows[kFn_PlanetOfBody].At());
-		g_land.lookupForm = reinterpret_cast<void* (*)(std::uint32_t)>(base + kChecks[kFn_LookupFormByID].At());
-		g_land.planetState = reinterpret_cast<void* const*>(base + kRows[kData_PlanetState].At());
-		g_land.player = reinterpret_cast<void* const*>(base + kRows[kData_Player].At());
-		g_land.nullCell = reinterpret_cast<const std::uint32_t*>(base + kRows[kData_NullCellHandle].At());
+		static_cast<travel::LandEngine&>(g_land) = travel::LandEngineAt(base);
 		g_land.planetContent = reinterpret_cast<void* const*>(base + kRows[kData_PlanetContent].At());
 		g_land.myGames = reinterpret_cast<const char*>(base + kSaveRows[kData_MyGamesFolder].At());
 		g_land.localSavePath = reinterpret_cast<const char* const*>(base + kSaveRows[kData_LocalSavePath].At());
@@ -216,7 +206,9 @@ namespace ls::dev
 		g_ready = false;
 		g_live.store(false, std::memory_order_release);
 		seats::SubscribeCreate(seats::kConsumer_Dev, nullptr);
+		seats::SubscribeDrain(nullptr, nullptr);
 		g_console = {};
+		OrdersForget();
 		LandCancel();
 		g_land = {};
 		SiteCancel();
@@ -231,8 +223,9 @@ namespace ls::dev
 		if (!g_ready) {
 			return 0;
 		}
-		if (!seats::Installed(seats::kGroup_Create)) {
-			Disarm("the CreateSite seats T2 to T4 are not installed (see the lines above)");
+		if (!seats::Installed(seats::kGroup_Create) || !seats::Installed(seats::kGroup_Land)) {
+			Disarm(seats::Installed(seats::kGroup_Create) ? "the seat T5 of the console drain is not installed (see the lines above)" :
+			                                                "the CreateSite seats T2 to T4 are not installed (see the lines above)");
 			return 0;
 		}
 		seats::SubscribeCreate(seats::kConsumer_Dev, &OnCreate);
@@ -241,6 +234,7 @@ namespace ls::dev
 			Disarm("an observer seat could not be written (see the line above)");
 			return 0;
 		}
+		seats::SubscribeDrain(&OrdersBeforeDrain, &AfterDrain);
 		g_live.store(true, std::memory_order_release);
 		return kSeatCount;
 	}
