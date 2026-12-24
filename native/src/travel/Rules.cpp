@@ -1,5 +1,7 @@
 #include "Rules.h"
 
+#include "SeatTable.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -94,6 +96,51 @@ namespace ls::travel
 			return ", in no module";
 		}
 
+		// Our seat's call: through the jump in SFSE's branch pool into this plugin.
+		bool LeadsToUs(const CodeLook& look, std::uintptr_t to)
+		{
+			for (int hops = 0; look.ours && to && hops < 5; ++hops) {
+				if (look.ours(to)) {
+					return true;
+				}
+				to = look.isCode(to) && look.isCode(to + 13) ? JumpAt(reinterpret_cast<const std::uint8_t*>(to)) : 0;
+			}
+			return false;
+		}
+
+		// The places in the five functions that are looked at by themselves.
+		bool ByItself(std::uint32_t at)
+		{
+			const auto in = [at](const Seat& s) { return at >= s.At() && at < s.At() + s.byteCount; };
+			return std::any_of(kRuleRows + kRule_SiteAllowed, kRuleRows + kRule_SitePay + 1, in) || in(seats::kSeats[seats::kTT5]);
+		}
+
+		std::uint64_t HashOf(const ImageView& image, const WholeCode& code)
+		{
+			std::uint64_t hash = 0xCBF29CE484222325;
+			for (std::uint32_t at = code.rva; at < code.rva + code.size; ++at) {
+				hash = (hash ^ (ByItself(at) ? 0 : image.base[at])) * 0x100000001B3;
+			}
+			return hash;
+		}
+
+		// Where a changed function leaves the game: its first jump or call into code outside the exe. A guess for the log only: the bytes
+		// are not read as instructions, but what the game itself has there leads to no code outside.
+		std::string WayOut(const ImageView& image, const CodeLook& look, const WholeCode& code)
+		{
+			for (std::uint32_t at = code.rva; at < code.rva + code.size; ++at) {
+				const std::uint8_t* const p = image.base + at;
+				const std::uintptr_t      to = ByItself(at) ? 0 : (*p == 0xE8 ? reinterpret_cast<std::uintptr_t>(p) + kCall + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(game::At<std::int32_t>(p, 1))) : JumpAt(p));
+				const auto                base = reinterpret_cast<std::uintptr_t>(image.base);
+				if (to && (to < base || to >= base + image.size) && look.isCode(to)) {
+					char text[64];
+					std::snprintf(text, sizeof(text), ": at 0x%X it leads to other code", at);
+					return text + Whose(look, to);
+				}
+			}
+			return {};
+		}
+
 		void Tell(LineSink out, bool followed, const char* name, std::uint32_t rva, const std::uint8_t* found, const std::uint8_t* vanilla, std::uint32_t size, const char* means)
 		{
 			char       a[64] = {}, b[64] = {}, line[560];
@@ -131,8 +178,8 @@ namespace ls::travel
 			std::uintptr_t to = JumpAt(p.at);
 			to = to && isCode(to) ? to : 0;
 			const bool returns = p.Is({ 0xC3 }) || (p.Is({ 0xB0 }) && p.Is({ 0xC3 }, 2)) || (p.Is({ 0xB8 }) && p.Is({ 0xC3 }, 5)) || p.Is({ 0x31, 0xC0, 0xC3 }) || p.Is({ 0x33, 0xC0, 0xC3 });
-			// A course that is not made, or not freed, is nothing the star map could work with; nor is a source that is none.
-			const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land || i == kRule_FarTravelSource;
+			// A course that is not made, or not freed, is nothing the star map could work with; nor is a source or a system that is none.
+			const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land || i == kRule_FarTravelSource || i == kRule_CourseStart;
 			tell(p, to ? "it jumps to other code" : (returns && !must ? "it returns at once" : nullptr), to);
 		}
 
@@ -169,18 +216,48 @@ namespace ls::travel
 			}
 		}
 
+		// The star map's call of Land: the game's, or our own seat's. Another mod's is no step of ours.
+		if (const Seat& own = seats::kSeats[seats::kTT5]; std::memcmp(image.base + own.At(), own.bytes, own.byteCount) != 0) {
+			const Place p{ own, image.base + own.At() };
+			const bool  call5 = p.Is({ 0xE8 });
+			if (!call5 || !LeadsToUs(look, p.Relative())) {
+				Tell(out, false, "the star map lands", own.At(), p.at, own.bytes, own.byteCount,
+					("not understood" + (call5 && isCode(p.Relative()) ? ": it calls other code" + Whose(look, p.Relative()) : std::string())).c_str());
+				ok = false;
+			}
+		}
+
 		// The rest of what the star map does around them, and the layouts: as it is, or no trip.
+		bool       told[kRuleWholeCount] = {};
+		const auto wholeOf = [](std::uint32_t at) {
+			return static_cast<std::uint32_t>(std::find_if(std::begin(kRuleWholes), std::end(kRuleWholes), [at](const WholeCode& w) { return at >= w.rva && at < w.rva + w.size; }) - std::begin(kRuleWholes));
+		};
 		for (const Range& r : kRuleRanges) {
 			const std::uint8_t* const at = image.base + r.At();
 			for (std::uint32_t i = 0; i < r.size; ++i) {
 				if (at[i] != r.bytes[i]) {
 					const std::uint32_t from = i < kEntry ? 0 : i - kEntry / 2;
 					const std::uintptr_t to = from == 0 && r.size >= kEntry ? JumpAt(at) : 0;
-					Tell(out, false, r.name, r.At() + from, at + from, r.bytes + from, r.size - from < kEntry ? r.size - from : kEntry,
-						("not understood" + (to && isCode(to) ? ": it jumps to other code" + Whose(look, to) : std::string())).c_str());
+					const std::uint32_t  whole = wholeOf(r.At());
+					const std::string    way = to && isCode(to) ? ": it jumps to other code" + Whose(look, to) : (whole < kRuleWholeCount && !told[whole] ? WayOut(image, look, kRuleWholes[whole]) : std::string());
+					Tell(out, false, r.name, r.At() + from, at + from, r.bytes + from, r.size - from < kEntry ? r.size - from : kEntry, ("not understood" + way).c_str());
+					if (whole < kRuleWholeCount) {
+						told[whole] = true;
+					}
 					ok = false;
 					break;
 				}
+			}
+		}
+		// And all of the five functions, where no range has said it already.
+		for (std::uint32_t i = 0; i < kRuleWholeCount; ++i) {
+			const WholeCode& w = kRuleWholes[i];
+			if (const std::uint64_t hash = told[i] ? w.hash : HashOf(image, w); hash != w.hash) {
+				char line[400];
+				std::snprintf(line, sizeof(line), "!!!! no trips to sites: %s, 0x%X to 0x%X: its code is not the game's (%016llX, expected %016llX): not understood%s", w.name, w.rva, w.rva + w.size - 1,
+					static_cast<unsigned long long>(hash), static_cast<unsigned long long>(w.hash), WayOut(image, look, w).c_str());
+				out(line);
+				ok = false;
 			}
 		}
 		steps.ok = ok;
@@ -200,6 +277,13 @@ namespace ls::travel
 		for (const Range& r : kRuleRanges) {
 			if (library.Rva(r.id) != r.rva || r.At() + r.size > image.size) {
 				std::snprintf(line, sizeof(line), "%s: id %u resolves to 0x%X, expected 0x%X", r.name, r.id, library.Rva(r.id), r.rva);
+				out(line);
+				good = false;
+			}
+		}
+		for (const WholeCode& w : kRuleWholes) {
+			if (library.Rva(w.id) != w.rva || w.rva + w.size + kEntry > image.size) {
+				std::snprintf(line, sizeof(line), "%s: id %u resolves to 0x%X, expected 0x%X", w.name, w.id, library.Rva(w.id), w.rva);
 				out(line);
 				good = false;
 			}

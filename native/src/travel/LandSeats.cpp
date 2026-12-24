@@ -25,6 +25,7 @@ namespace ls::travel
 			CodeLook look;
 			look.isCode = [](std::uintptr_t address) { return patch::IsCode(reinterpret_cast<const void*>(address)); };
 			look.moduleOf = [](std::uintptr_t address, char* name, std::size_t size) { return patch::ModuleOf(reinterpret_cast<const void*>(address), name, size); };
+			look.ours = [](std::uintptr_t address) { return patch::IsOurs(reinterpret_cast<const void*>(address)); };
 			return FollowRules(g_image, look, &LogLine);
 		}
 	}

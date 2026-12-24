@@ -90,4 +90,11 @@ namespace ls::patch
 		std::snprintf(name, size, "%s+0x%llX", ascii, static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(address) - reinterpret_cast<std::uintptr_t>(module)));
 		return true;
 	}
+
+	bool IsOurs(const void* address)
+	{
+		MEMORY_BASIC_INFORMATION there{}, here{};
+		static const char        kHere = 0;
+		return VirtualQuery(address, &there, sizeof(there)) && VirtualQuery(&kHere, &here, sizeof(here)) && there.State == MEM_COMMIT && there.AllocationBase == here.AllocationBase;
+	}
 }

@@ -20,6 +20,13 @@
 //   a function that returns at once       the same
 //   anything else                         no trips, with the address and both byte strings in the log
 //
+// The same for the functions that run inside them and carry a rule of the trip (the count of the fuel, the range, the locks).
+//
+// The five functions of the star map and the surface map that run the player's own trip are looked at whole. We call none of them, so
+// a change in the middle of one (a jump over the fuel, a limit that is another) cannot reach our trips, and nothing in the bytes says
+// what it does. To log it and go on would hold our trips to limits the player's own trips no longer have, or let them skip ones a mod
+// has added; so it refuses, with a line and the message, until the code is the game's again.
+//
 // What is followed is called with the game's own arguments, but not from the star map: a hook of a call site that takes the star
 // map from a register of the caller (r14 there), or finds it 0x1258 before the course, gets another value from us and may crash
 // where vanilla would not. Nothing in the changed bytes shows that, so the log names whose code it is before it runs.
@@ -63,6 +70,7 @@ namespace ls::travel
 	{
 		bool (*isCode)(std::uintptr_t address) = nullptr;  // may the game run there?
 		bool (*moduleOf)(std::uintptr_t address, char* name, std::size_t size) = nullptr;  // whose code it is; false: no module's
+		bool (*ours)(std::uintptr_t address) = nullptr;  // is it this plugin's? Our seat TT5 lies in one of the five functions
 	};
 	// One line for each place that is not vanilla; one that leads to other code names the module it ends in.
 	Steps FollowRules(const ImageView& image, const CodeLook& look, LineSink out);

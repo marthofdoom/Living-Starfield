@@ -5,8 +5,10 @@
 
 #include "GroupRows.h"
 #include "Rules.h"
+#include "SeatTable.h"
 #include "Version.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -35,6 +37,9 @@ namespace
 	}
 	std::uintptr_t g_code = 0;  // the one address outside the image that holds code
 	std::uintptr_t g_first = 0, g_last = 0, g_stub = 0;
+	int            g_ownPlace = 0;  // stands for this plugin's code
+	const auto     g_own = reinterpret_cast<std::uintptr_t>(&g_ownPlace);
+	bool           IsOurs(std::uintptr_t a) { return a == g_own; }
 	bool           IsCode(std::uintptr_t a) { return a == g_code || (a >= g_first && a < g_last) || (a >= g_stub && a < g_stub + 64); }
 	// The one address outside is a mod's; the stub is memory of no module.
 	bool ModuleOf(std::uintptr_t a, char* name, std::size_t size)
@@ -67,6 +72,12 @@ static void TestRuleCalls()
 		{ kRule_ShipPart, 0x16BB82B, 5, 0 }, { kRule_ShipPart, 0x210EDCC, 5, 0 }, { kRule_PartPower, 0x16BB84F, 5, 0 }, { kRule_ShipOf, 0x17E2847, 5, 0 }, { kRule_ShipOf, 0x17DED85, 5, 0 },
 		{ kRule_InSpace, 0x17E2859, 5, 0 }, { kRule_ShipJumps, 0x17E2865, 5, 0 }, { kRule_ShipDocked, 0x16BC1C3, 5, 0 }, { kRule_ShipDocked, 0x17E7608, 5, 0 }, { kRule_Land, 0x16BC5A6, 5, 0 },
 		{ kRule_Land, 0x1689434, 5, 0 }, { kRule_Controls, 0x17E286E, 7, 0 }, { kRule_Controls, 0x16BB70E, 7, 0 }, { kRule_LastShip, 0x16BC197, 6, 0 }, { kRule_LastShip, 0x17E04CF, 6, 0 },
+		// Inside the functions we call: a rule of the trip.
+		{ kRule_CountShip, 0x2105936, 5, 0 }, { kRule_CountShip, 0x2104EA2, 5, 0 }, { kRule_CountJumps, 0x17E01D0, 5, 0 }, { kRule_CountJumps, 0x210E08D, 5, 0 }, { kRule_OnTheWay, 0x2110339, 5, 0 },
+		{ kRule_OnTheWay, 0x21105A0, 5, 0 }, { kRule_JumpRange, 0x21051A1, 5, 0 }, { kRule_JumpRange, 0x21101BD, 5, 0 }, { kRule_FuelRate, 0x21103FB, 5, 0 }, { kRule_FuelRate, 0x2110B4E, 5, 0 },
+		{ kRule_FuelRange, 0x2105193, 5, 0 }, { kRule_LightYears, 0x21051B5, 5, 0 }, { kRule_LightYears, 0x21103A4, 5, 0 }, { kRule_Explored, 0x21104EB, 5, 0 }, { kRule_CourseStart, 0x210513D, 5, 0 },
+		{ kRule_CoursePath, 0x2105209, 5, 0 }, { kRule_LegsWithin, 0x21056B1, 5, 0 }, { kRule_ClosedList, 0x17E72ED, 5, 0 }, { kRule_ClosedList, 0x17E7372, 5, 0 }, { kRule_LocksNear, 0x17E7548, 5, 0 },
+		{ kRule_LocksPlayer, 0x17E75CB, 5, 0 }, { kRule_LocksOther, 0x17E75DA, 5, 0 }, { kRule_TakeFuel, 0x210EE0C, 5, 0 }, { kRule_MayBeHome, 0x17E0742, 5, 0 }, { kRule_MakeHome, 0x17E0781, 5, 0 },
 		{ kRule_Cruise, 0x16BB7F3, 7, 1 }, { kRule_GravPart, 0x16BB80B, 7, 0 }, { kRule_GravPart, 0x210EDB5, 7, 0 }, { kRule_TextClosed, 0x1A29457, 7, 0 }, { kRule_TextIncursion, 0x16BB7B4, 7, 0 },
 		{ kRule_TextFarTravel, 0x16BB7D0, 7, 0 }, { kRule_TextGravJump, 0x16BB7D9, 8, 0 }, { kRule_TextPower, 0x16BB85B, 7, 0 },
 	};
@@ -95,7 +106,7 @@ static void TestFollow()
 	const auto at = [&](std::uint32_t rva) { return reinterpret_cast<std::uintptr_t>(base) + rva; };
 	const auto follow = [&] {
 		g_lines.clear();
-		return travel::FollowRules(view, { &IsCode, &ModuleOf }, &Take);
+		return travel::FollowRules(view, { &IsCode, &ModuleOf, &IsOurs }, &Take);
 	};
 	const auto same = [&](const Steps& s) {
 		return s.ok && s.allowed == at(0x17E73D0) && s.add == at(0x2104FF0) && s.cost == at(0x21058F0) && s.pay == at(0x210ED60) && s.answer == Steps::Answer::Asked;
@@ -138,7 +149,7 @@ static void TestFollow()
 		for (const auto& b : { rel(0xE9, rva, kData), far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign + 1, {}), far({ 0x48, 0xB8 }, foreign + 1, { 0xFF, 0xE0 }) }) {
 			nowhere &= !plant(rva, b).ok && Said("!!!! no trips to sites: ") && Said("not understood");
 		}
-		const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land || i == kRule_FarTravelSource;
+		const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land || i == kRule_FarTravelSource || i == kRule_CourseStart;
 		for (const auto& b : { std::vector<std::uint8_t>{ 0xC3 }, { 0xB0, 0x01, 0xC3 }, { 0x31, 0xC0, 0xC3 }, { 0x33, 0xC0, 0xC3 }, { 0xB8, 1, 0, 0, 0, 0xC3 } }) {
 			s = plant(rva, b);
 			returns &= must ? !s.ok : (same(s) && s.changed == 1 && Said("it returns at once"));
@@ -147,9 +158,9 @@ static void TestFollow()
 			bytes &= !plant(rva + n, { static_cast<std::uint8_t>(copy[rva + n] ^ 0x10) }).ok && g_lines.size() == 1;
 		}
 	}
-	Check(jumps, "follow: each of the 29 functions with a jump to other code at its start, of three kinds: called as it is, with one line");
+	Check(jumps, "follow: each of the 47 functions, the 18 inside the ones we call too, with a jump to other code at its start, of three kinds: called as it is, with one line");
 	Check(nowhere, "follow: a jump to where no code is: no trips");
-	Check(returns, "follow: a function that returns at once is called as it is; a course that is not made or freed, Land, and the source of an event are not");
+	Check(returns, "follow: a function that returns at once is called as it is; a course that is not made or freed or starts nowhere, Land, and the source of an event are not");
 	Check(bytes, "follow: each of their first 16 bytes (of one 11), changed alone: no trips, one line");
 
 	// The calls.
@@ -241,6 +252,52 @@ static void TestFollow()
 		}
 	}
 	Check(entries, "follow: a jump at the start of the star map's three functions, of the surface map's landing and of its test, and another target of the two calls before the payment: no trips, one line each");
+	// The five functions whole: any byte, and the jumps of review 3 in the middle of them.
+	const auto alone = [](std::uint32_t at2) {
+		const Seat& own = seats::kSeats[seats::kTT5];
+		for (std::uint32_t i = kRule_SiteAllowed; i <= kRule_SitePay; ++i) {
+			if (at2 >= kRuleRows[i].At() && at2 < kRuleRows[i].At() + kRuleRows[i].byteCount) return true;
+		}
+		return at2 >= own.At() && at2 < own.At() + own.byteCount;
+	};
+	bool        whole = true;
+	std::size_t bytesOf = 0, skipped = 0;
+	for (const WholeCode& f : kRuleWholes) {
+		for (std::uint32_t at2 = f.rva; at2 < f.rva + f.size; ++at2) {
+			if (alone(at2)) {
+				++skipped;
+				continue;
+			}
+			++bytesOf;
+			whole &= !plant(at2, { static_cast<std::uint8_t>(copy[at2] ^ 0x10) }).ok && g_lines.size() == 1 && Said("!!!! no trips to sites: ");
+		}
+		whole &= copy[f.rva + f.size] == 0xCC || copy[f.rva + f.size] == 0x48;  // the next one, or the space before it
+	}
+	std::snprintf(line, sizeof(line), "follow: each of the %zu bytes of the five functions that run the player's own trip, changed alone: no trips, one line", bytesOf);
+	Check(whole && bytesOf == 0x889 + 0x71E + 0x905 + 0x78F + 0x90 - 29 && skipped == 29, line);
+	bool middle = true;
+	for (const std::uint32_t from : { 0x16BA621u, 0x16BA6E8u, 0x16BB6D0u, 0x16BB760u, 0x16BBE80u, 0x16BC160u, 0x16BC1B4u, 0x16BC211u, 0x1689390u, 0x17E2820u, 0x17E2826u }) {
+		char way[64];
+		std::snprintf(way, sizeof(way), ": at 0x%X it leads to other code, Mod.dll+0x10", from);
+		middle &= !plant(from, rel(0xE9, from, kCave)).ok && g_lines.size() == 1 && Said("not understood");
+		for (const auto& b : { far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign, {}), far({ 0x48, 0xB8 }, foreign, { 0xFF, 0xE0 }) }) {
+			middle &= !plant(from, b).ok && g_lines.size() == 1 && Said("!!!! no trips to sites: ") && Said("not understood") && Said(way);
+		}
+	}
+	Check(middle, "follow: a jump at each of the 11 places of review 3 in the middle of those functions: no trips, one line that names the place and the module");
+	// Our own seat in one of them, and another mod's call in its place.
+	const Seat& own = seats::kSeats[seats::kTT5];
+	const auto seat = [&](std::uintptr_t to) {  // through a jump, as from SFSE's branch pool
+		const std::vector<std::uint8_t> jump = far({ 0xFF, 0x25, 0, 0, 0, 0 }, to, {});
+		std::copy(jump.begin(), jump.end(), copy.begin() + kCave);
+		const Steps r = plant(own.At(), rel(0xE8, own.At(), kCave));
+		std::copy_n(g_image.begin() + kCave, jump.size(), copy.begin() + kCave);
+		return r;
+	};
+	const bool mine = same(seat(g_own)) && g_lines.empty();
+	const bool theirs = !seat(foreign).ok && g_lines.size() == 1 && Said("!!!! no trips to sites: the star map lands at 0x16BC5A6: bytes [E8 ") && Said("not understood: it calls other code, ");
+	const bool cut = !plant(own.At(), { 0x90, 0x90, 0x90, 0x90, 0x90 }).ok && g_lines.size() == 1 && Said("the star map lands");
+	Check(mine && theirs && cut, "follow: the star map's call of Land may lead to our own seat; to another mod's code or nowhere: no trips");
 	Check(same(follow()) && copy == g_image, "follow: the copy is the exe again");
 
 	// The ids, at data load.

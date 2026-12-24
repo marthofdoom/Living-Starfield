@@ -218,6 +218,25 @@ namespace ls
 		kRule_GravJumpEvent,
 		kRule_FarTravelSource,
 		kRule_SendEvent,
+		// The ones above are called by this plugin; these run inside them and carry a rule of the trip.
+		kRule_CountShip,
+		kRule_CountJumps,
+		kRule_OnTheWay,
+		kRule_JumpRange,
+		kRule_FuelRate,
+		kRule_FuelRange,
+		kRule_LightYears,
+		kRule_Explored,
+		kRule_CourseStart,
+		kRule_CoursePath,
+		kRule_LegsWithin,
+		kRule_ClosedList,
+		kRule_LocksNear,
+		kRule_LocksPlayer,
+		kRule_LocksOther,
+		kRule_TakeFuel,
+		kRule_MayBeHome,
+		kRule_MakeHome,
 		kRuleEntryCount,
 		// The star map's calls of four of them, and its branch on the first one's answer.
 		kRule_SiteAllowed = kRuleEntryCount,
@@ -242,6 +261,20 @@ namespace ls
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;
+
+	// The five functions that run the player's own trip, whole: a change anywhere in them may switch a limit off. Their bytes as one
+	// number (FNV-1a, 64 bit), with zeros in the places that are looked at by themselves: the rows kRule_SiteAllowed to kRule_SitePay
+	// and our own seat TT5.
+	struct WholeCode
+	{
+		const char*   name;
+		std::uint32_t id;
+		std::uint32_t rva;
+		std::uint32_t size;  // to the end of its last part (.pdata)
+		std::uint64_t hash;
+	};
+	inline constexpr std::uint32_t kRuleWholeCount = 5;
+	extern const WholeCode         kRuleWholes[kRuleWholeCount];
 
 	// The game's own switch that stops saves (RuleRows.cpp): set when a landing was refused halfway. Optional: without it that alone.
 	inline constexpr std::uint32_t kSaveHoldRangeCount = 8;

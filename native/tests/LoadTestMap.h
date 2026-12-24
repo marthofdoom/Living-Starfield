@@ -384,6 +384,30 @@ namespace
 		std::memcpy(Image() + 0x16BBDE0, vanilla, sizeof(vanilla));
 		Check(g_lands.size() == 2 && g_order.empty() && g_paid == 0 && Logged("LS !!!! no trips to sites: the star map travels at 0x16BBDE0: bytes [48 B8 ") && Logged("]: not understood: it jumps to other code, ntdll.dll+0x") && Balanced(),
 			"modtrip: a jump in front of the star map's trip: refused before the engine is asked anything, with a log line that names the module (the message comes once per load)");
+		// In the middle of it, where no range lies.
+		std::memcpy(vanilla, Image() + 0x16BC160, sizeof(vanilla));
+		std::memcpy(Image() + 0x16BC160, jump, sizeof(jump));
+		Trip();
+		std::memcpy(Image() + 0x16BC160, vanilla, sizeof(vanilla));
+		Check(g_lands.size() == 2 && g_order.empty() && Logged("LS !!!! no trips to sites: the star map travels, 0x16BBDE0 to 0x16BC6E4: its code is not the game's (") && Logged("not understood: at 0x16BC160 it leads to other code, ntdll.dll+0x") && Balanced(),
+			"modtrip: a jump in the middle of it: the same, by the function's hash; our own seat in it is no change");
+		// Another mod's call where our seat was.
+		std::uint8_t seat[5];
+		std::memcpy(seat, Image() + 0x16BC5A6, sizeof(seat));
+		Plant(0x16BC5A6, { 0xE8, 0xC5, 0x26, 0x12, 0x01 });
+		Trip();
+		const bool taken = g_lands.size() == 2 && g_order.empty() && Logged("LS !!!! no trips to sites: the star map lands at 0x16BC5A6: bytes [E8 C5 26 12 01], expected [E8 C5 26 12 00]: not understood");
+		std::memcpy(Image() + 0x16BC5A6, seat, sizeof(seat));
+		Check(taken && seat[0] == 0xE8 && std::memcmp(seat + 1, "\xC5\x26\x12", 3) != 0, "modtrip: the star map's call of Land with another target than our seat: no trip");
+		// At the start of a function that runs inside the ones we call: followed, and told. It is not run here.
+		std::memcpy(vanilla, Image() + 0x2110180, sizeof(vanilla));
+		std::memcpy(Image() + 0x2110180, jump, sizeof(jump));
+		g_allows = false;
+		Trip();
+		std::memcpy(Image() + 0x2110180, vanilla, sizeof(vanilla));
+		g_allows = true;
+		Check(g_lands.size() == 2 && g_order == "allowed " && Logged("LS trips to sites follow a changed place: what the count of a course runs: the fuel and the range of each jump at 0x2110180: bytes [48 B8 ") && Balanced(),
+			"modtrip: a jump at the start of a function inside the count of a course: followed, and the log says so");
 		Plant(0x16BA65D, { 0xEB });
 		g_allows = false;
 		Trip();
