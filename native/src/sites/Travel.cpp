@@ -213,7 +213,7 @@ namespace ls::sites
 			log::Line("LS !!!! the landing refused halfway is not put right, but a script has allowed saves again: one made now is a bad one");
 			notice::Raise(notice::kFault_TripHalfway);
 			break;
-		case News::Taken: log::Line("LS the landing refused halfway is not put right, and a script holds the saves now as well: they stay off until it allows them"); break;
+		case News::Taken: log::Line("LS the landing refused halfway is not put right, and a script holds the saves now as well: they stay off until it allows them, and the player is told then"); break;
 		case News::Righted: log::Line("LS the landing refused halfway is put right by a later trip%s", halfway_.Ours() ? ": the game saves again" : ""); break;
 		case News::Loaded: log::Line("LS the landing refused halfway is over: another world is there"); break;
 		}

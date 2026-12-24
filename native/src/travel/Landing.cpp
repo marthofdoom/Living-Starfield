@@ -81,7 +81,7 @@ namespace ls::travel
 		bad_ = last_ = { after.body, { after.place[0], after.place[1] } };
 		apart_ = at != 0 && at != after.body;
 		lastAt_ = at;
-		landed_ = trip_ = look_ = timed_ = false;
+		landed_ = trip_ = look_ = timed_ = theirs_ = false;
 		void* const player = engine.canHoldSaves && tells ? Read<void*>(engine.player, 0) : nullptr;
 		if (!player) {
 			return ours_ ? Saves::Held : Saves::GoOn;
@@ -91,6 +91,7 @@ namespace ls::travel
 			ours_ = true;
 			others_ = before & kOtherSwitches;
 		}
+		theirs_ = !ours_;
 		return ours_ ? Saves::Held : Saves::HeldBefore;
 	}
 
@@ -133,6 +134,7 @@ namespace ls::travel
 			}
 			if ((now & kOtherSwitches) != others_) {
 				ours_ = false;
+				theirs_ = true;
 				return News::Taken;
 			}
 		}
@@ -147,6 +149,14 @@ namespace ls::travel
 				}
 				open_ = false;
 				return News::Righted;  // Ours() still tells whose bit it was
+			}
+		}
+		// A script's hold ends as ours may: from here on the game writes saves that name two places. A bit it sets only now is its own.
+		if (!ours_ && engine.canHoldSaves) {
+			const bool before = theirs_;
+			theirs_ = (switches.load() & kNoSaves) != 0;
+			if (before && !theirs_) {
+				return News::Lifted;
 			}
 		}
 		if (nowMs - toldMs_ >= kAgainMs) {

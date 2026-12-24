@@ -843,6 +843,60 @@ static void TestTrips()
 		arrive(0x1002);
 		step();
 		Check(ok && bits == 0x3, "halfway: a script's own bit stays, whether it was there before ours or came later");
+		// Its hold ends while the fault is open: the game saves again, and the player hears of it at once, once.
+		const auto again2 = [&] { return Logged("a script has allowed saves again: one made now is a bad one") && said.back() == bad; };
+		ok = true;
+		for (const int how : { 0, 1, 2 }) {  // there before the fault; taken over from us; set after another had been lifted
+			ok &= fails(how == 0 ? 0x1 : 0) && bits == 1;
+			if (how == 1) bits = 0x3;
+			if (how == 2) {
+				bits = 0;
+				step();
+				bits = 1;
+			}
+			step();
+			if (how != 1) step();  // one it took over may end in the very next frame
+			const std::size_t heard = said.size();
+			ok &= how == 2 || !again2();
+			g_log.clear();
+			bits &= 0xFE;
+			step();
+			ok &= again2() && said.size() == heard + 1;
+			g_log.clear();
+			for (int i = 0; i < 50; ++i) step();
+			ok &= said.size() == heard + 1 && !Logged("a script has allowed saves");
+			ok &= again(1);
+			arrive(0x1002);
+			step();
+			ok &= Logged("is put right by a later trip") && (bits & 1) == 0;
+		}
+		// Before the first look behind the refusal.
+		t.Start();
+		open();
+		route();
+		w.here = 0x1001;
+		bits = 1;
+		step();
+		w.requests = false;
+		ok &= go(1) && t.Says() == TripSays::Halfway;
+		w.requests = true;
+		bits = 0;
+		step();
+		ok &= again2();
+		// It ends in the frame of the arrival: nothing is bad any more.
+		ok &= fails(0x1) && again(1);
+		arrive(0x1002);
+		bits = 0;
+		step();
+		ok &= Logged("is put right by a later trip") && !Logged("a script has allowed saves") && told(bad, 1);
+		// Without the game's switch its byte says nothing.
+		w.holds = false;
+		ok &= fails(0x1) && bits == 1;
+		bits = 0;
+		step();
+		ok &= !Logged("a script has allowed saves") && told(bad, 1);
+		w.holds = true;
+		Check(ok, "halfway: a script's hold that ends before the fault does is told of in the next frame, once, whenever it began; not when the trip has arrived");
 		ok = fails(0) && bits == 1;
 		bits = 0;  // SetInChargen(false, false, false)
 		step();

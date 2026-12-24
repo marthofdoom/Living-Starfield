@@ -97,7 +97,7 @@ namespace ls::travel
 		{
 			None,
 			Again,    // kAgainMs have gone by: tell the player again
-			Lifted,   // the bit is gone, and it was not us: a script, or a reset
+			Lifted,   // the bit is gone, ours or a script's, and it was not us: the game saves again
 			Taken,    // a script holds the saves now as well
 			Righted,  // it is over, and the bit is gone if it was ours
 			Loaded,   // it is over: another world
@@ -127,6 +127,7 @@ namespace ls::travel
 
 		bool          open_ = false, ours_ = false;
 		std::uint8_t  others_ = 0;      // the two other switches when we set ours
+		bool          theirs_ = false;  // a script held the saves at the last look, and not we
 		Spot          bad_;             // what the refusal left in the planet state
 		bool          apart_ = false;   // the player was at another body then
 		bool          landed_ = false;  // since: a landing of ours
