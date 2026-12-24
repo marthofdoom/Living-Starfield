@@ -45,7 +45,8 @@ namespace
 		bool                                           allowed = true, open = true, lastDocked = false, incursion = false, noShip = false, keepsPlace = false, holds = true;
 		std::string                                    words;    // of the engine's refusal
 		int                                            refs = 0, courses = 0, texts = 0, badCalls = 0;
-		std::string                                    trace;
+		std::string                                    trace, events;
+		float                                          lightYears = 0;
 		travel::Steps                                  steps;
 		const char *                                   tClosed = "closed!", *tIncursion = "incursion!", *tJump = "no jumps!", *tFar = "no far travel!", *tPower = "no power!";
 		std::uint32_t                                  setsBody = 0;  // 0: the one asked for
@@ -163,6 +164,7 @@ namespace
 		auto* const c = static_cast<std::uint8_t*>(course);
 		const bool  second = game::At<std::uint32_t>(c, 0x68) == 2;
 		g_w->trace += second ? "cost2 " : "cost ";
+		SetLe(c + 0x78, g_w->lightYears);
 		SetLe(c + 0x74, second ? g_w->exploredFuel : g_w->fuel);
 		SetLe(c + 0xE8, second ? g_w->explored : g_w->verdict);
 		return nullptr;
@@ -188,6 +190,14 @@ namespace
 		g_w->trace += "pay ";
 		g_w->badCalls += ship != &g_w->ship || g_w->courses != 1;
 		g_w->paid += game::At<std::uint32_t>(cost, 4);
+	}
+	// The two kinds of event behind a landing that worked: "jump<step>", "far<step>", each with its places.
+	void Event(const char* kind, std::uint32_t step, void* ship, void* from, void* to)
+	{
+		World&     w = *g_w;
+		const auto id = [](void* form) { return form ? std::to_string(game::At<std::uint32_t>(form, game::kForm_Id)) : std::string("-"); };
+		w.badCalls += ship != &w.ship || w.calls.size() != 1 || (w.steps.pay && w.trace.find("pay ") == std::string::npos && w.paid == 0);
+		w.events += kind + std::to_string(step) + ":" + id(from) + ">" + id(to) + " ";
 	}
 	travel::RuleEngine World::Rules()
 	{
@@ -218,6 +228,16 @@ namespace
 		e.addBody = &EngineAdds;
 		e.copyCourse = &EngineCopies;
 		e.undock = [](void* ship) { g_w->trace += "undock ", g_w->badCalls += ship != &g_w->lastShip; };
+		e.homeShip = [](bool keepOwner) { g_w->trace += "home ", g_w->badCalls += keepOwner || !g_w->calls.empty(); };
+		e.formOfBody = [](std::uint32_t body) -> void* { return g_w->Forms().lookupForm(body); };
+		e.gravJumpEvent = [](std::uint32_t step, void* ship, void* to) { Event("jump", step, ship, nullptr, to); };
+		e.farTravelSource = []() -> void* { return &g_w->file; };
+		e.farTravelVtable = &file;
+		e.sendEvent = [](void* source, void* carrier) {
+			g_w->badCalls += source != &g_w->file || game::At<void*>(carrier, 0) != &g_w->file || game::At<void*>(carrier, 0x10) != source;
+			void* const event = game::At<void*>(carrier, 8);
+			Event("far", game::At<std::uint32_t>(event, 0x18), game::At<void*>(event, 0), game::At<void*>(event, 8), game::At<void*>(event, 0x10));
+		};
 		e.payingShip = [](void** out) { return *out = g_w->noShip ? nullptr : &g_w->ship, g_w->refs += !g_w->noShip, out; };
 		e.refOfHandle = [](void** out, const std::uint32_t* handle) { return g_w->badCalls += handle != &g_w->handle, *out = g_w->handle ? &g_w->lastShip : nullptr, g_w->refs += *out != nullptr, out; };
 		e.release = [](void* ref) { g_w->badCalls += ref != &g_w->ship && ref != &g_w->lastShip, --g_w->refs; };
@@ -432,6 +452,7 @@ static void TestTrips()
 		w.charged = 0;
 		w.paid = 0;
 		w.trace.clear();
+		w.events.clear();
 		SetLe(w.planetState.b + game::kPlanetState_Place, 9.0);
 		w.player.b[game::kPlayer_TravelPending] = 0;
 		SetLe<std::uint32_t>(w.planetState.b + game::kPlanetState_Body, 0x1001);
@@ -461,10 +482,16 @@ static void TestTrips()
 	const auto clean = [&] { return w.refs == 0 && w.courses == 0 && w.texts == 0 && w.badCalls == 0; };
 	const auto made = [&](std::uint32_t paid) { return t.Says() == TripSays::Going && w.calls.size() == 1 && w.charged == 1 && w.paid == paid && clean(); };
 	w.here = 0x1001;
-	Check(go(1) && made(12) && w.trace == "allowed open add cost cost Land pay " && Logged("lands: body=4098 from=4097 fuel=12 tries=0"), "rules: on foot: the game is asked, the course is made, and the fuel is paid once, after the landing");
+	Check(go(1) && made(12) && w.trace == "allowed open add cost home cost Land pay " && Logged("lands: body=4098 from=4097 fuel=12 tries=0"), "rules: on foot: the game is asked, the course is made, and the fuel is paid once, after the landing");
 	w.lastDocked = true;
-	Check(go(1) && made(12) && w.trace == "allowed open add cost undock cost Land pay ", "rules: the last ship leaves its dock before the landing, the cost is worked out again behind it");
+	Check(go(1) && made(12) && w.trace == "allowed open add cost home undock cost Land pay ", "rules: the last ship leaves its dock before the landing, the cost is worked out again behind it");
 	w.lastDocked = false;
+	// Who listens to the star map's trips hears of ours: far travel inside a system, from where the player was, and a grav jump.
+	bool told = go(1) && made(12) && w.events == "far0:4097>4098 far1:4097>4098 ";
+	w.lightYears = 7.5f;
+	told &= go(1) && made(12) && w.events == "jump0:->4098 jump2:->4098 ";
+	w.lightYears = 0;
+	Check(told, "rules: behind the payment the events of the star map: far travel begins and ends, or a grav jump does when the course has light years");
 	w.handle = 0;
 	Check(go(1) && made(12), "rules: no last ship: nothing to undock");
 	w.handle = 0x4711;
@@ -514,14 +541,14 @@ static void TestTrips()
 		w.verdict = v;
 		w.explored = 0;
 		w.fuel = 12;
-		explored &= go(1) && made(20) && w.trace == "allowed open add cost add2 cost2 copy cost cost Land pay " && Logged(" fuel=20 ");
+		explored &= go(1) && made(20) && w.trace == "allowed open add cost add2 cost2 copy cost home cost Land pay " && Logged(" fuel=20 ");
 	}
 	w.verdict = 0;
 	w.fuel = 12;
-	explored &= go(1) && made(12) && w.trace == "allowed open add cost cost Land pay ";
+	explored &= go(1) && made(12) && w.trace == "allowed open add cost home cost Land pay ";
 	w.legs = 3;
 	w.verdict = 3;
-	explored &= go(1) && made(20) && w.trace == "allowed open add cost add2 cost2 copy cost cost Land pay ";
+	explored &= go(1) && made(20) && w.trace == "allowed open add cost add2 cost2 copy cost home cost Land pay ";
 	w.legs = 1;
 	w.explored = 3;
 	w.verdict = 0;
@@ -585,7 +612,7 @@ static void TestTrips()
 	w.allowed = true;
 	const bool station = go(1) && made(0) && w.trace == "allowed orbit open Land ";  // the ship says docked, the game does not mind
 	w.docked = false;
-	const bool orbit = go(1) && made(0) && w.trace == "allowed orbit open Land " && Logged("orbit fuel=0");
+	const bool orbit = go(1) && made(0) && w.trace == "allowed orbit open Land " && Logged("orbit fuel=0") && w.events.empty();
 	const travel::Steps own = w.steps;  // what a mod did to the star map's call and branch is not the surface map's
 	w.steps.allowed = 0;
 	w.steps.answer = travel::Steps::Answer::Always;
@@ -607,14 +634,14 @@ static void TestTrips()
 	// A mod's patch, as FollowRules reads it (HostTestRules.cpp).
 	const travel::Steps vanilla = w.steps;
 	w.steps.pay = 0;
-	const bool free = go(1) && made(0) && w.trace == "allowed open add cost cost Land " && Logged("nothing is paid");
+	const bool free = go(1) && made(0) && w.trace == "allowed open add cost home cost Land " && Logged("nothing is paid");
 	w.steps = vanilla;
 	w.steps.pay = reinterpret_cast<std::uintptr_t>(+[](void*, const void*) { g_w->paid += 1000; });
 	const bool dear = go(1) && made(1000);
 	w.steps = vanilla;
 	w.steps.cost = 0;
 	w.verdict = 2;
-	const bool range = go(1) && made(12) && w.trace == "allowed open add add2 cost2 cost Land pay ";  // the one behind the undocking is another call of the star map
+	const bool range = go(1) && made(12) && w.trace == "allowed open add add2 cost2 home cost Land pay ";  // the one behind the undocking is another call of the star map
 	w.steps = vanilla;
 	w.verdict = 0;
 	w.steps.add = 0;
@@ -622,7 +649,7 @@ static void TestTrips()
 	w.steps = vanilla;
 	w.allowed = false;
 	w.steps.allowed = 0;
-	const bool skipped = go(1) && made(12) && w.trace == "open add cost cost Land pay ";
+	const bool skipped = go(1) && made(12) && w.trace == "open add cost home cost Land pay ";
 	w.steps = vanilla;
 	w.steps.answer = travel::Steps::Answer::Always;
 	const bool always = go(1) && made(12);
@@ -649,7 +676,7 @@ static void TestTrips()
 	w.nextCell = w.nullCell;
 	w.setsBody = 0x1001;  // it left the planet alone
 	w.keepsPlace = true;
-	const bool noCell = go(1) && t.Says() == TripSays::Refused && w.calls.size() == 1 && w.charged == 0 && w.paid == 0 && clean() && Logged("no cell") && w.trace == "allowed open add cost cost Land ";
+	const bool noCell = go(1) && t.Says() == TripSays::Refused && w.calls.size() == 1 && w.charged == 0 && w.paid == 0 && clean() && Logged("no cell") && w.events.empty() && w.trace == "allowed open add cost home cost Land ";
 	w.nextCell = 0x1234;
 	w.requests = false;
 	const bool noRequest = go(1) && t.Says() == TripSays::Refused && w.charged == 0 && w.paid == 0 && Logged("no travel request");

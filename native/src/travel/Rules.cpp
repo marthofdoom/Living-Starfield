@@ -18,6 +18,7 @@ namespace ls::travel
 		constexpr std::size_t kCourse_Mode = 0x68;
 		constexpr std::size_t kCourse_Cost = 0x70;
 		constexpr std::size_t kCourse_Fuel = 0x74;
+		constexpr std::size_t kCourse_LightYears = 0x78;  // f32
 		constexpr std::size_t kCourse_Verdict = 0xE8;
 		constexpr std::size_t kLegSize = 0x28;  // star +0, body +4
 		constexpr std::size_t kLeg_Reached = 0x8;  // u8
@@ -31,6 +32,23 @@ namespace ls::travel
 		constexpr std::uint8_t  kType_ActorValue = 0x6D;
 
 		constexpr std::uint32_t kCall = 5, kEntry = 16;
+
+		struct FarTravelEvent  // 0x16BC5D6 to 0x16BC5E4
+		{
+			void*         ship;
+			void*         from;
+			void*         to;
+			std::uint32_t step;
+			std::uint32_t pad = 0;
+		};
+		static_assert(sizeof(FarTravelEvent) == 0x20);
+		struct EventCarrier  // 0x16BC600 to 0x16BC60C
+		{
+			const void*     vtable;
+			FarTravelEvent* event;
+			void*           source;
+		};
+		static_assert(sizeof(EventCarrier) == 0x18);
 
 		struct Place
 		{
@@ -113,8 +131,8 @@ namespace ls::travel
 			std::uintptr_t to = JumpAt(p.at);
 			to = to && isCode(to) ? to : 0;
 			const bool returns = p.Is({ 0xC3 }) || (p.Is({ 0xB0 }) && p.Is({ 0xC3 }, 2)) || (p.Is({ 0xB8 }) && p.Is({ 0xC3 }, 5)) || p.Is({ 0x31, 0xC0, 0xC3 }) || p.Is({ 0x33, 0xC0, 0xC3 });
-			// A course that is not made, or not freed, is nothing the star map could work with.
-			const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land;
+			// A course that is not made, or not freed, is nothing the star map could work with; nor is a source that is none.
+			const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land || i == kRule_FarTravelSource;
 			tell(p, to ? "it jumps to other code" : (returns && !must ? "it returns at once" : nullptr), to);
 		}
 
@@ -203,6 +221,12 @@ namespace ls::travel
 		set(e.addBody, kRule_CourseAdd);
 		set(e.copyCourse, kRule_CourseCopy);
 		set(e.undock, kRule_Undock);
+		set(e.homeShip, kRule_HomeShip);
+		set(e.formOfBody, kRule_FormOfBody);
+		set(e.gravJumpEvent, kRule_GravJumpEvent);
+		set(e.farTravelSource, kRule_FarTravelSource);
+		set(e.sendEvent, kRule_SendEvent);
+		set(e.farTravelVtable, kRule_FarTravelVtable);
 		set(e.payingShip, kRule_FuelShip);
 		set(e.refOfHandle, kRule_RefOfHandle);
 		set(e.release, kRule_RefRelease);
@@ -336,6 +360,7 @@ namespace ls::travel
 
 	RuleSays Rules::Ask(std::uint32_t body)
 	{
+		body_ = body;
 		steps_ = e_.follow();
 		if (!steps_.ok) {
 			return Say(RuleSays::Changed);
@@ -401,12 +426,13 @@ namespace ls::travel
 		return AskButton();
 	}
 
-	// 0x16BC1C0 to 0x16BC1DB.
+	// 0x16BC159 and 0x16BC1C0 to 0x16BC1DB.
 	void Rules::Leave()
 	{
 		if (!course_) {
 			return;
 		}
+		e_.homeShip(false);
 		void* last = nullptr;
 		e_.refOfHandle(&last, e_.lastShip);
 		if (last) {
@@ -427,5 +453,26 @@ namespace ls::travel
 		}
 		reinterpret_cast<PayFn>(steps_.pay)(ship_, room_ + kCourse_Cost);
 		return true;
+	}
+
+	// 0x16BC5AB to 0x16BC679. The landing from the orbit (0x1689370) tells nobody.
+	void Rules::Report()
+	{
+		if (!course_) {
+			return;
+		}
+		void* const to = e_.formOfBody(body_);
+		if (const float lightYears = Course<float>(kCourse_LightYears); lightYears < 0.0f || lightYears > 0.0f) {
+			e_.gravJumpEvent(0, ship_, to);
+			e_.gravJumpEvent(2, ship_, to);
+			return;
+		}
+		void* const from = e_.formOfBody(Course<std::uint32_t>(kCourse_Body));
+		for (const std::uint32_t step : { 0u, 1u }) {
+			FarTravelEvent event{ ship_, from, to, step };
+			void* const    source = e_.farTravelSource();
+			EventCarrier   carrier{ e_.farTravelVtable, &event, source };
+			e_.sendEvent(source, &carrier);
+		}
 	}
 }

@@ -91,7 +91,8 @@ namespace
 	bool          g_allows = true, g_open = true, g_otherDocked = false;
 	std::uint32_t g_verdict = 0, g_explored = 3, g_paid = 0, g_paidElsewhere = 0, g_controlMask = 0xFFFFFFFF;
 	int           g_shipRefs = 0, g_courses = 0, g_texts = 0;
-	std::string   g_order;
+	std::string   g_order, g_told;  // the calls of a trip; the grav jump events behind it
+	float         g_lightYears = 0;
 	std::uint8_t  g_legs[2][0x28];  // of the first course and of the one through explored systems
 	constexpr std::uint32_t kElsewhere = 0x16CD570;  // code of the game that nothing calls here
 	void RuleModel()
@@ -142,6 +143,7 @@ namespace
 			g_order += second ? "cost2 " : "cost ";
 			const bool explored = second || Get<void*>(course, 0x30) == g_legs[1];
 			Put<std::uint32_t>(course, 0x74, explored ? 50 : 35);
+			Put<float>(course, 0x78, g_lightYears);
 			Put<std::uint32_t>(course, 0xE8, explored ? g_explored : g_verdict);
 		}));
 		over(0x2104D10, reinterpret_cast<const void*>(+[](std::uint8_t* to, const std::uint8_t* from) -> void* {
@@ -151,6 +153,9 @@ namespace
 			return to;
 		}));
 		over(0x2138E90, reinterpret_cast<const void*>(+[](void* ship) { g_order += "undock ", g_badShipCalls += ship != g_dockedShip, g_otherDocked = false; }));
+		over(0x17E06A0, reinterpret_cast<const void*>(+[](bool keepOwner) { g_order += "home ", g_badShipCalls += keepOwner; }));
+		over(0x215F4D0, reinterpret_cast<const void*>(+[](std::uint32_t step, void* ship, void* to) { g_told += "jump" + std::to_string(step) + " ", g_badShipCalls += ship != g_ship || to != g_otherForm; }));
+		over(0x911600, reinterpret_cast<const void*>(+[](std::uint32_t body) -> void* { return body == twosites::kBody ? g_otherForm : g_outside; }));
 		over(0x210ED60, reinterpret_cast<const void*>(+[](void* ship, const void* cost) {
 			g_order += "pay ";
 			g_badShipCalls += ship != g_ship || !Get<std::uint8_t>(g_player, 0xA9D);  // behind a landing that worked
@@ -175,6 +180,8 @@ namespace
 	void Trip()
 	{
 		g_order.clear();
+		g_told.clear();
+		g_farTravel.clear();
 		g_paid = g_paidElsewhere = 0;
 		SetTravel(false);
 		Type("ls travel 90BE2CF66E84EAC8");
@@ -212,7 +219,7 @@ namespace
 		const bool early = g_lands.empty();
 		Pass();
 		Check(early && going(1) && Logged("LS travel site=90BE2CF66E84EAC8 ok: going") && g_badDrains == 0, "maptrip: ls travel <number>: one landing at the site's place, behind the console drain, outside the frame job");
-		Check(g_order == "allowed make add cost undock cost pay end " && g_paid == 35 && Balanced() && Logged("trips to sites follow a changed place: pay the fuel at 0x210ED60") && Logged(" fuel=35 "),
+		Check(g_order == "allowed make add cost home undock cost pay end " && g_paid == 35 && Balanced() && Logged("trips to sites follow a changed place: pay the fuel at 0x210ED60") && Logged(" fuel=35 "),
 			"maptrip: the game's rules first, the docked ship leaves, the fuel is paid behind the landing; functions that begin with a jump are followed, and the log says so");
 		SetTravel(false);
 		Check(Is(Travel(kBody) * 60, 21.7614) && Logged("kind=system"), "maptrip: the trip costs its time, as one from the star map");
@@ -312,11 +319,20 @@ namespace
 		Check(fight && closed && fuel && range && farOff && power && g_lands.size() == 3 && g_paid == 0 && Balanced(),
 			"maptrip: combat, a closed place, too little fuel, out of range, far travel switched off, no power: refused with the game's words where it has some, nothing paid");
 
+		// The events behind a landing: far travel, or a grav jump when the course has light years.
+		Trip();
+		const auto seen = [](std::size_t i) { return g_farTravel.size() == 2 && g_farTravel[i].ship == g_ship && g_farTravel[i].from == g_outside && g_farTravel[i].to == g_otherForm && g_farTravel[i].step == i; };
+		const bool inside = going(4) && seen(0) && seen(1) && g_told.empty();
+		g_lightYears = 7.5f;
+		Trip();
+		g_lightYears = 0;
+		Check(inside && going(5) && g_told == "jump0 jump2 " && g_farTravel.empty() && g_badMessages == 0 && Balanced(), "maptrip: whoever listens to the star map's trips hears of ours: far travel begins and ends, or a grav jump");
+
 		// The course fails, the one through explored systems does not: the star map takes that one, and so do we.
 		g_verdict = 3;
 		g_explored = 0;
 		Trip();
-		Check(going(4) && g_order == "allowed make add cost make add2 cost2 copy end cost pay end " && g_paid == 50 && Balanced() && Logged(" fuel=50 "),
+		Check(going(6) && g_order == "allowed make add cost make add2 cost2 copy end home cost pay end " && g_paid == 50 && Balanced() && Logged(" fuel=50 "),
 			"maptrip: a route through an unexplored system: the star map's second course, through explored ones, is taken and paid");
 		g_verdict = 0;
 		g_explored = 3;

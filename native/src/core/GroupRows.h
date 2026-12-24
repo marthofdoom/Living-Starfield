@@ -188,7 +188,7 @@ namespace ls
 	// Kind::Followed, so VerifySet looks at the addresses only, and travel::FollowRules says what changed bytes mean.
 	enum RuleRow : std::uint32_t
 	{
-		// Functions, by their first 16 bytes.
+		// Functions, by their first bytes.
 		kRule_Allowed = 0,
 		kRule_DestinationOpen,
 		kRule_OrbitControl,
@@ -213,6 +213,11 @@ namespace ls
 		kRule_ShipJumps,
 		kRule_ShipDocked,
 		kRule_Land,
+		kRule_HomeShip,
+		kRule_FormOfBody,
+		kRule_GravJumpEvent,
+		kRule_FarTravelSource,
+		kRule_SendEvent,
 		kRuleEntryCount,
 		// The star map's calls of four of them, and its branch on the first one's answer.
 		kRule_SiteAllowed = kRuleEntryCount,
@@ -230,9 +235,10 @@ namespace ls
 		kRule_TextGravJump,
 		kRule_TextFarTravel,
 		kRule_TextPower,
+		kRule_FarTravelVtable,
 		kRuleRowCount
 	};
-	inline constexpr std::uint32_t kRuleRangeCount = 29;
+	inline constexpr std::uint32_t kRuleRangeCount = 31;
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;

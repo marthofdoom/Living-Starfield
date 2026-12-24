@@ -33,6 +33,11 @@ namespace ls::travel
 	using CourseCopyFn = void* (*)(void* to, const void* from);             // 0x2104D10: the legs, and counts again
 	using ShipFn = void (*)(void* ship);                                    // 0x2138E90
 	using PayFn = void (*)(void* ship, const void* cost);                   // 0x210ED60
+	using HomeShipFn = void (*)(bool keepOwner);                            // 0x17E06A0
+	using FormOfBodyFn = void* (*)(std::uint32_t body);                     // 0x911600
+	using GravJumpEventFn = void (*)(std::uint32_t step, void* ship, void* to);  // 0x215F4D0
+	using EventSourceFn = void* (*)();                                      // 0x2160430
+	using SendEventFn = void (*)(void* source, void* carrier);              // 0x22C9300
 	using PayingShipFn = void** (*)(void** out);                            // 0x17E0490: a counted reference
 	using RefOfHandleFn = void** (*)(void** out, const std::uint32_t* handle);  // 0x2BAD20: a counted reference
 	using ReleaseFn = void (*)(void* reference);                            // 0x384600; and 0x22C7560 for a string's text
@@ -74,6 +79,12 @@ namespace ls::travel
 		CourseAddFn          addBody = nullptr;
 		CourseCopyFn         copyCourse = nullptr;
 		ShipFn               undock = nullptr;
+		HomeShipFn           homeShip = nullptr;
+		FormOfBodyFn         formOfBody = nullptr;
+		GravJumpEventFn      gravJumpEvent = nullptr;
+		EventSourceFn        farTravelSource = nullptr;
+		SendEventFn          sendEvent = nullptr;
+		const void*          farTravelVtable = nullptr;
 		PayingShipFn         payingShip = nullptr;
 		RefOfHandleFn        refOfHandle = nullptr;
 		ReleaseFn            release = nullptr, freeText = nullptr;
@@ -116,7 +127,7 @@ namespace ls::travel
 	};
 	const char* Text(RuleSays says);  // ours, for what the game gives no words
 
-	// One trip, on the stack of seat T5: Ask, Leave, Land, Pay.
+	// One trip, on the stack of seat T5: Ask, Leave, Land, Pay, Report.
 	class Rules
 	{
 	public:
@@ -130,10 +141,12 @@ namespace ls::travel
 		RuleSays           Ask(std::uint32_t body);
 		const std::string& Why() const { return why_; }  // the game's words for the last answer, else ours
 
-		// Right before Land: a docked ship leaves its dock, as in the star map, and the fuel is worked out once more.
+		// Right before Land, as in the star map: the ship the player is aboard becomes the home ship when the game lets it, a docked
+		// ship leaves its dock, and the fuel is worked out once more.
 		void Leave();
 		// Right after a Land that worked, and only then.
 		bool          Pay();   // false: there is nothing to pay, or the star map does not make the call any more
+		void          Report();  // behind it: the events of a grav jump or of far travel, for whoever listens to the star map's
 		std::uint32_t Fuel() const;
 		bool          InOrbit() const { return !course_; }  // a landing from the orbit of that very body: no course, no fuel
 		std::uint32_t Changed() const { return steps_.changed; }
@@ -153,6 +166,7 @@ namespace ls::travel
 		const RuleEngine& e_;
 		Steps             steps_;
 		bool              course_ = false;
+		std::uint32_t     body_ = 0;        // where it goes
 		std::uint32_t     verdict_ = 0;     // of the course the star map would take
 		void*             ship_ = nullptr;  // the one that pays; counted
 		std::string       why_;

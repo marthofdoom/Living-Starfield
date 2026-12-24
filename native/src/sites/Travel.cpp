@@ -175,6 +175,7 @@ namespace ls::sites
 		if (!rules.Pay() && fuel) {
 			log::Line("LS travel site=%016llX nothing is paid: the star map does not pay either", static_cast<unsigned long long>(identity_));
 		}
+		rules.Report();
 		charge_(thread);  // a trip like the star map's (16.3): the watcher charges it when the player is at another body
 		End(TripSays::Going, nullptr);
 	}
