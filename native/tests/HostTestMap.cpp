@@ -7,6 +7,7 @@
 #include "Travel.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -901,6 +902,63 @@ static void TestTrips()
 		ok &= bits == 2 && Logged("nobody would tell the player any more") && fails(1) && bits == 1;
 		t.GiveUp();
 		Check(ok && bits == 1, "halfway: when the frame job gives up, our bit goes and a script's stays");
+
+		// A trip that waits then: the drain's seat is still there, and nobody would tell of a refusal halfway.
+		ok = true;
+		for (const bool posted : { false, true }) {
+			t.Start();
+			open();
+			route();
+			w.here = 0x1001;
+			bits = 0;
+			reset();
+			w.requests = false;  // it would be refused halfway
+			ok &= t.Ask(1, 1);
+			if (posted) frame();
+			ok &= t.Posted() == posted;
+			t.GiveUp();
+			ok &= !t.Posted() && t.Says() == TripSays::Off && t.Why() == "no trips to sites in this session" && Logged(" refused: no trips to sites in this session");
+			drain();
+			drain();
+			ok &= w.calls.empty() && w.trace.empty() && bits == 0 && !t.Ask(1, 1) && t.Says() == TripSays::Off;
+			w.requests = true;
+		}
+		Check(ok, "trip: when the frame job gives up, a trip that waits ends, asked or posted: the drain lands nowhere, no save block is set, and no other one is taken");
+		// It gives up inside the landing call itself: the trip ends as the game answers, and a refusal halfway blocks no save.
+		static Traveler* failing = nullptr;
+		failing = &t;
+		ok = true;
+		for (const bool works : { true, false }) {
+			t.Start();
+			open();
+			route();
+			bits = 0;
+			w.requests = works;
+			g_inLand = [] { failing->GiveUp(); };
+			ok &= go(1) && t.Says() == (works ? TripSays::Going : TripSays::Halfway) && w.calls.size() == 1 && bits == 0 && clean() && !t.Ask(1, 1);
+			ok &= works || Logged("the game still makes them");
+			g_inLand = nullptr;
+			w.requests = true;
+		}
+		Check(ok, "trip: the frame job gives up inside the landing call: the trip ends as the game answers, and no save is blocked that nobody would tell of");
+		// Wishes on another thread meanwhile: none is left waiting.
+		ok = true;
+		for (int round = 0; round < 2000; ++round) {
+			t.Start();
+			open();
+			std::atomic<bool> ready{ false };
+			std::thread       asks([&] {
+                ready = true;
+                t.Ask(1, 1);
+            });
+			while (!ready) {
+			}
+			t.GiveUp();
+			asks.join();
+			ok &= !t.Posted() && t.Says() != TripSays::Waits && !t.Ask(1, 1);
+			g_log.clear();
+		}
+		Check(ok, "trip: a wish on another thread while the frame job gives up is not taken or ends; none is left waiting (2,000 times)");
 		notice::Reset();
 		t.Start();
 		open();

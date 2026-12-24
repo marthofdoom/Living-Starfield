@@ -22,7 +22,7 @@ namespace ls::sites
 		case TripSays::Refused: return "the game refused the landing";
 		case TripSays::Halfway: return "the game refused the landing halfway";
 		case TripSays::Loaded: return "a load has begun";
-		case TripSays::Off: return "the landing call is not installed";
+		case TripSays::Off: return "no trips to sites in this session";
 		}
 		return "";
 	}
@@ -65,8 +65,20 @@ namespace ls::sites
 		identity_ = identity;
 		stamp_ = stamp;
 		says_.store(TripSays::Waits, std::memory_order_release);
-		step_.store(Step::Asked, std::memory_order_release);
+		step_.store(Step::Asked);
+		if (!works_.load()) {  // GiveUp came in between and may have seen no trip yet; one of the two sees the other's store
+			Drop();
+		}
 		return true;
+	}
+
+	void Traveler::Drop()
+	{
+		for (Step waits : { Step::Asked, Step::Posted }) {
+			if (step_.compare_exchange_strong(waits, Step::Running)) {
+				return End(TripSays::Off, nullptr);
+			}
+		}
 	}
 
 	void Traveler::End(TripSays says, const char* why)
@@ -168,7 +180,7 @@ namespace ls::sites
 			using Saves = travel::Halfway::Saves;
 			std::uint32_t at = 0;
 			rules_.currentBody(&at);
-			const Saves saves = halfway_.Begin(land_, after, at, notice::CanTell());
+			const Saves saves = halfway_.Begin(land_, after, at, notice::CanTell() && works_.load(std::memory_order_acquire));
 			// The switch is the game's own, and a script can turn it as well: no promise that there is no save until the load.
 			const char* const then = saves == Saves::Held ? "saves are off from now on, until a later trip arrives, another save is loaded or a script allows them" :
 				saves == Saves::HeldBefore                ? "a script holds the saves already; one made after it allows them again is a bad one" :
@@ -209,6 +221,8 @@ namespace ls::sites
 
 	void Traveler::GiveUp()
 	{
+		works_.store(false);
+		Drop();
 		if (halfway_.GiveUp(land_)) {
 			log::Line("LS !!!! the landing refused halfway is not put right, but nobody would tell the player any more: the game saves again, and a save made now is a bad one");
 		}

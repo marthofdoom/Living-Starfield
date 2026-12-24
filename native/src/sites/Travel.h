@@ -33,7 +33,7 @@ namespace ls::sites
 		Refused,   // the game refused the landing
 		Halfway,   // it refused after it had moved the planet: a fault, with a notice
 		Loaded,    // a load has begun meanwhile
-		Off,       // the landing call is not installed in this session
+		Off,       // no trips in this session: the landing call is not installed, or the frame job has failed
 	};
 	const char* Text(TripSays says);
 
@@ -61,7 +61,9 @@ namespace ls::sites
 		// The frame job, every frame, a trip under way or not: what a landing refused halfway has left behind (travel::Halfway).
 		void Watch(const travel::World& world, std::uint64_t nowMs);
 		void OtherWorld() { halfway_.OtherWorld(); }  // a game reset has ended
-		void GiveUp();                                // the frame job has failed and will not run again
+		// The frame job has failed and will not run again: no trip is taken any more, and one that waits ends. Seat T5 stays, and it
+		// would run a posted one with nobody to end it, or to tell of a landing refused halfway.
+		void GiveUp();
 
 		static constexpr std::uint64_t kPatienceMs = 30000;
 
@@ -75,6 +77,7 @@ namespace ls::sites
 			Running,  // the drain is at it
 		};
 		void End(TripSays says, const char* why);
+		void Drop();  // ends a trip that nobody will run
 		void Tell();  // the player: what the refusal has left
 		void Land(std::uint32_t body, const travel::LandState& before, travel::Rules& rules, std::uint32_t thread);
 
