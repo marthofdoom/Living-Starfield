@@ -3,6 +3,7 @@
 #include <Windows.h>
 #include <intrin.h>
 
+#include <cstdio>
 #include <cstring>
 
 namespace ls::patch
@@ -65,5 +66,28 @@ namespace ls::patch
 		}
 		constexpr DWORD kExecute = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
 		return info.State == MEM_COMMIT && (info.Protect & kExecute) != 0 && (info.Protect & PAGE_GUARD) == 0;
+	}
+
+	bool ModuleOf(const void* address, char* name, std::size_t size)
+	{
+		HMODULE module = nullptr;
+		wchar_t path[MAX_PATH] = {};
+		if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<const wchar_t*>(address), &module) || !module) {
+			return false;
+		}
+		// Of a longer path the start would be left, which names nothing.
+		const DWORD    length = GetModuleFileNameW(module, path, MAX_PATH);
+		const wchar_t* file = path;
+		for (const wchar_t* p = path; *p; ++p) {
+			file = *p == L'\\' || *p == L'/' ? p + 1 : file;
+		}
+		char        ascii[80] = "?";
+		std::size_t n = 0;
+		for (; length != 0 && length < MAX_PATH && file[n] && n + 1 < sizeof(ascii); ++n) {
+			ascii[n] = file[n] >= L' ' && file[n] < 127 ? static_cast<char>(file[n]) : '?';
+			ascii[n + 1] = 0;
+		}
+		std::snprintf(name, size, "%s+0x%llX", ascii, static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(address) - reinterpret_cast<std::uintptr_t>(module)));
+		return true;
 	}
 }

@@ -21,7 +21,10 @@ namespace ls::travel
 		void  LogLine(const char* line) { log::Line("LS %s", line); }
 		Steps Follow()
 		{
-			return FollowRules(g_image, [](std::uintptr_t address) { return patch::IsCode(reinterpret_cast<const void*>(address)); }, &LogLine);
+			CodeLook look;
+			look.isCode = [](std::uintptr_t address) { return patch::IsCode(reinterpret_cast<const void*>(address)); };
+			look.moduleOf = [](std::uintptr_t address, char* name, std::size_t size) { return patch::ModuleOf(reinterpret_cast<const void*>(address), name, size); };
+			return FollowRules(g_image, look, &LogLine);
 		}
 	}
 

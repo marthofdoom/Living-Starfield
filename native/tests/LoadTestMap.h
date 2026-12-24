@@ -340,7 +340,7 @@ namespace
 		g_autoArrive = false;
 		const bool started = StartMap();
 		g_queueLines = false;
-		Check(started && Logged("LS installed T5") && Logged("LS trips to sites follow a changed place: Land (travel to a planet surface) at 0x17DEC70: bytes [48 B8 ") && Logged("it jumps to other code") &&
+		Check(started && Logged("LS installed T5") && Logged("LS trips to sites follow a changed place: Land (travel to a planet surface) at 0x17DEC70: bytes [48 B8 ") && Logged("it jumps to other code, ") &&
 		          Logged("LS trips to sites follow a changed place: the star map pays the fuel at 0x16BC20C: bytes [90 90 90 90 90], expected [E8 4F 2B A5 00]: the call is gone") &&
 		          Logged("LS trips to sites follow the game's travel rules: 2 places changed by another mod"),
 			"modtrip: a mod's jump in Land and its NOPed fuel call at data load: both told, nothing refused");
@@ -350,7 +350,7 @@ namespace
 		const auto         b = [&](int i) { return static_cast<std::uint8_t>(d >> (8 * i)); };
 		Plant(0x16BC20C, { 0xE8, b(0), b(1), b(2), b(3) });
 		Trip();
-		Check(g_lands.size() == 2 && g_paid == 0 && g_paidElsewhere == 35 && Logged("it calls other code") && Balanced(), "modtrip: a fuel call that leads to other code: ours goes there too");
+		Check(g_lands.size() == 2 && g_paid == 0 && g_paidElsewhere == 35 && Logged("it calls other code, ") && Balanced(), "modtrip: a fuel call that leads to other code: ours goes there too");
 		Plant(0x16BC20C, { 0xE8, 0x00, 0x00, 0x00, 0x7F });
 		Trip();
 		const bool nowhere = g_lands.size() == 2 && Logged("LS !!!! no trips to sites: the star map pays the fuel at 0x16BC20C: bytes [E8 00 00 00 7F], expected [E8 4F 2B A5 00]: not understood") &&
@@ -360,13 +360,14 @@ namespace
 		Plant(0x16BC20C, { 0xE8, 0x4F, 0x2B, 0xA5, 0x00 });
 		Check(nowhere && told && Balanced(), "modtrip: a call to where no code is, planted while the game runs: refused before the engine is asked anything, one log line, one message");
 		// A mod's jump in front of the star map's whole trip: nothing says what it does with the fuel.
-		d = static_cast<std::int32_t>(kElsewhere) - 0x16BBDE0 - 5;
-		Plant(0x16BBDE0, { 0xE9, b(0), b(1), b(2), b(3) });
+		std::uint8_t vanilla[sizeof(jump)];
+		std::memcpy(vanilla, Image() + 0x16BBDE0, sizeof(vanilla));
+		Put<const void*>(jump, 2, reinterpret_cast<const void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
+		std::memcpy(Image() + 0x16BBDE0, jump, sizeof(jump));
 		Trip();
-		Frames(2);
-		Plant(0x16BBDE0, { 0x40, 0x55, 0x53, 0x56, 0x57 });
-		Check(g_lands.size() == 2 && g_order.empty() && g_paid == 0 && Logged("LS !!!! no trips to sites: the star map travels at 0x16BBDE0: bytes [E9 ") && Balanced(),
-			"modtrip: a jump in front of the star map's trip: refused before the engine is asked anything, with a log line (the message comes once per load)");
+		std::memcpy(Image() + 0x16BBDE0, vanilla, sizeof(vanilla));
+		Check(g_lands.size() == 2 && g_order.empty() && g_paid == 0 && Logged("LS !!!! no trips to sites: the star map travels at 0x16BBDE0: bytes [48 B8 ") && Logged("]: not understood: it jumps to other code, ntdll.dll+0x") && Balanced(),
+			"modtrip: a jump in front of the star map's trip: refused before the engine is asked anything, with a log line that names the module (the message comes once per load)");
 		Plant(0x16BA65D, { 0xEB });
 		g_allows = false;
 		Trip();

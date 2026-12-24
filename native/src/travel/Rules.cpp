@@ -48,9 +48,37 @@ namespace ls::travel
 			bool Vanilla() const { return std::memcmp(at, row.bytes, row.byteCount) == 0; }
 		};
 
+		// Where the jump at `at` (14 readable bytes) leads; 0: it is none.
+		std::uintptr_t JumpAt(const std::uint8_t* at)
+		{
+			if (at[0] == 0xE9) {
+				return reinterpret_cast<std::uintptr_t>(at) + kCall + static_cast<std::uintptr_t>(static_cast<std::intptr_t>(game::At<std::int32_t>(at, 1)));
+			}
+			if (at[0] == 0xFF && at[1] == 0x25 && game::At<std::uint32_t>(at, 2) == 0) {
+				return game::At<std::uintptr_t>(at, 6);
+			}
+			return at[0] == 0x48 && at[1] == 0xB8 && at[10] == 0xFF && at[11] == 0xE0 ? game::At<std::uintptr_t>(at, 2) : 0;
+		}
+
+		// Whose code runs there. A plugin's hook goes through a jump in memory of no module first: a few of those are looked through.
+		std::string Whose(const CodeLook& look, std::uintptr_t to)
+		{
+			char name[128] = {};
+			for (int hops = 0; look.moduleOf && hops < 5; ++hops) {
+				if (look.moduleOf(to, name, sizeof(name))) {
+					return std::string(", ") + name;
+				}
+				to = look.isCode(to) && look.isCode(to + 13) ? JumpAt(reinterpret_cast<const std::uint8_t*>(to)) : 0;
+				if (!to) {
+					break;
+				}
+			}
+			return ", in no module";
+		}
+
 		void Tell(LineSink out, bool followed, const char* name, std::uint32_t rva, const std::uint8_t* found, const std::uint8_t* vanilla, std::uint32_t size, const char* means)
 		{
-			char       a[64] = {}, b[64] = {}, line[400];
+			char       a[64] = {}, b[64] = {}, line[560];
 			const auto hex = [size](const std::uint8_t* p, char* to) {
 				for (std::uint32_t i = 0; i < size; ++i) {
 					std::snprintf(to + i * 3, 4, i + 1 < size ? "%02X " : "%02X", p[i]);
@@ -63,13 +91,15 @@ namespace ls::travel
 		}
 	}
 
-	Steps FollowRules(const ImageView& image, bool (*isCode)(std::uintptr_t), LineSink out)
+	Steps FollowRules(const ImageView& image, const CodeLook& look, LineSink out)
 	{
 		Steps      steps;
 		bool       ok = true;
+		const auto isCode = look.isCode;
 		const auto place = [&](std::uint32_t row) { return Place{ kRuleRows[row], image.base + kRuleRows[row].At() }; };
-		const auto tell = [&](const Place& p, const char* means) {
-			Tell(out, means != nullptr, p.row.name, p.row.At(), p.at, p.row.bytes, p.row.byteCount, means ? means : "not understood");
+		const auto tell = [&](const Place& p, const char* means, std::uintptr_t to = 0) {
+			const std::string text = std::string(means ? means : "not understood") + (to ? Whose(look, to) : "");
+			Tell(out, means != nullptr, p.row.name, p.row.At(), p.at, p.row.bytes, p.row.byteCount, text.c_str());
 			steps.changed += means != nullptr;
 			ok &= means != nullptr;
 		};
@@ -80,18 +110,12 @@ namespace ls::travel
 			if (p.Vanilla()) {
 				continue;
 			}
-			std::uintptr_t to = 0;
-			if (p.Is({ 0xE9 })) {
-				to = p.Relative();
-			} else if (p.Is({ 0xFF, 0x25, 0, 0, 0, 0 })) {
-				to = game::At<std::uintptr_t>(p.at, 6);
-			} else if (p.Is({ 0x48, 0xB8 }) && p.Is({ 0xFF, 0xE0 }, 10)) {
-				to = game::At<std::uintptr_t>(p.at, 2);
-			}
+			std::uintptr_t to = JumpAt(p.at);
+			to = to && isCode(to) ? to : 0;
 			const bool returns = p.Is({ 0xC3 }) || (p.Is({ 0xB0 }) && p.Is({ 0xC3 }, 2)) || (p.Is({ 0xB8 }) && p.Is({ 0xC3 }, 5)) || p.Is({ 0x31, 0xC0, 0xC3 }) || p.Is({ 0x33, 0xC0, 0xC3 });
 			// A course that is not made, or not freed, is nothing the star map could work with.
 			const bool must = i == kRule_CourseMake || i == kRule_CourseEnd || i == kRule_Land;
-			tell(p, to && isCode(to) ? "it jumps to other code" : (returns && !must ? "it returns at once" : nullptr));
+			tell(p, to ? "it jumps to other code" : (returns && !must ? "it returns at once" : nullptr), to);
 		}
 
 		// The star map's calls.
@@ -101,7 +125,7 @@ namespace ls::travel
 				return p.Relative();
 			}
 			if (p.Is({ 0xE8 }) && isCode(p.Relative())) {
-				tell(p, "it calls other code");
+				tell(p, "it calls other code", p.Relative());
 				return p.Relative();
 			}
 			const bool gone = p.Is({ 0x90, 0x90, 0x90, 0x90, 0x90 }) || p.Is({ 0x0F, 0x1F, 0x44, 0x00, 0x00 });
@@ -133,7 +157,9 @@ namespace ls::travel
 			for (std::uint32_t i = 0; i < r.size; ++i) {
 				if (at[i] != r.bytes[i]) {
 					const std::uint32_t from = i < kEntry ? 0 : i - kEntry / 2;
-					Tell(out, false, r.name, r.At() + from, at + from, r.bytes + from, r.size - from < kEntry ? r.size - from : kEntry, "not understood");
+					const std::uintptr_t to = from == 0 && r.size >= kEntry ? JumpAt(at) : 0;
+					Tell(out, false, r.name, r.At() + from, at + from, r.bytes + from, r.size - from < kEntry ? r.size - from : kEntry,
+						("not understood" + (to && isCode(to) ? ": it jumps to other code" + Whose(look, to) : std::string())).c_str());
 					ok = false;
 					break;
 				}

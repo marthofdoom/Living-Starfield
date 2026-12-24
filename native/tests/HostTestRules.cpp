@@ -34,8 +34,14 @@ namespace
 		return false;
 	}
 	std::uintptr_t g_code = 0;  // the one address outside the image that holds code
-	std::uintptr_t g_first = 0, g_last = 0;
-	bool           IsCode(std::uintptr_t a) { return a == g_code || (a >= g_first && a < g_last); }
+	std::uintptr_t g_first = 0, g_last = 0, g_stub = 0;
+	bool           IsCode(std::uintptr_t a) { return a == g_code || (a >= g_first && a < g_last) || (a >= g_stub && a < g_stub + 64); }
+	// The one address outside is a mod's; the stub is memory of no module.
+	bool ModuleOf(std::uintptr_t a, char* name, std::size_t size)
+	{
+		const bool mod = a == g_code;
+		return (mod || (a >= g_first && a < g_last)) && std::snprintf(name, size, "%s+0x%X", mod ? "Mod.dll" : "Starfield.exe", mod ? 0x10u : static_cast<unsigned>(a - g_first)) > 0;
+	}
 }
 
 static void TestRuleCalls()
@@ -85,7 +91,7 @@ static void TestFollow()
 	const auto at = [&](std::uint32_t rva) { return reinterpret_cast<std::uintptr_t>(base) + rva; };
 	const auto follow = [&] {
 		g_lines.clear();
-		return travel::FollowRules(view, &IsCode, &Take);
+		return travel::FollowRules(view, { &IsCode, &ModuleOf }, &Take);
 	};
 	const auto same = [&](const Steps& s) {
 		return s.ok && s.allowed == at(0x17E73D0) && s.add == at(0x2104FF0) && s.cost == at(0x21058F0) && s.pay == at(0x210ED60) && s.answer == Steps::Answer::Asked;
@@ -171,6 +177,27 @@ static void TestFollow()
 	plant(0x16BC20C, { 0xCC });
 	Check(g_lines.size() == 1 && g_lines[0] == "!!!! no trips to sites: the star map pays the fuel at 0x16BC20C: bytes [CC 4F 2B A5 00], expected [E8 4F 2B A5 00]: not understood",
 		"follow: the line names the place, its address, the bytes found and the bytes expected");
+
+	// Whose code it is: at once, behind the jumps a plugin's trampoline makes, and when nobody's.
+	alignas(8) static std::uint8_t stub[64];
+	const auto                     stubAt = reinterpret_cast<std::uintptr_t>(stub);
+	const auto                     put = [&](std::size_t at2, const std::vector<std::uint8_t>& b) { std::copy(b.begin(), b.end(), stub + at2); };
+	g_stub = stubAt;
+	const std::vector<std::uint8_t> toStub = far({ 0xFF, 0x25, 0, 0, 0, 0 }, stubAt, {});
+	const auto                      says = [&](std::uint32_t rva, const std::vector<std::uint8_t>& b, const char* text, bool ok) { return plant(rva, b).ok == ok && g_lines.size() == 1 && g_lines[0].ends_with(text); };
+	bool                            whose = says(0x21058F0, far({ 0x48, 0xB8 }, foreign, { 0xFF, 0xE0 }), "]: it jumps to other code, Mod.dll+0x10", true);
+	whose &= says(0x16BC20C, rel(0xE8, 0x16BC20C, kCave), "]: it calls other code, Starfield.exe+0x1FFF100", true);
+	put(0, far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign, {}));
+	whose &= says(0x21058F0, toStub, "]: it jumps to other code, Mod.dll+0x10", true);
+	put(0, { 0xE9, 27, 0, 0, 0 });  // to +32, and from there to the mod
+	put(32, far({ 0x48, 0xB8 }, foreign, { 0xFF, 0xE0 }));
+	whose &= says(0x21058F0, toStub, "]: it jumps to other code, Mod.dll+0x10", true) && says(0x16BBDE0, toStub, "]: not understood: it jumps to other code, Mod.dll+0x10", false);
+	put(0, { 0xEB, 0xFE });  // no jump this knows
+	whose &= says(0x21058F0, toStub, "]: it jumps to other code, in no module", true);
+	put(0, { 0xE9, 0xFB, 0xFF, 0xFF, 0xFF });  // to itself
+	whose &= says(0x21058F0, toStub, "]: it jumps to other code, in no module", true);
+	g_stub = 0;
+	Check(whose, "follow: the line names the module whose code it leads to, through the jumps of a trampoline too, and says when it is in none");
 
 	constexpr std::uint32_t kBranch = 0x16BA65B;
 	bool                    always = true, never = true, odd = true;

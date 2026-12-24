@@ -51,4 +51,6 @@ namespace ls::patch
 	bool IsWritableCode(const void* address, std::size_t size);
 	// True when the byte is committed and may be executed.
 	bool IsCode(const void* address);
+	// "name.dll+0x1234" of the module that holds the address. False: it is in no module.
+	bool ModuleOf(const void* address, char* name, std::size_t size);
 }

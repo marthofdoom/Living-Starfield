@@ -19,6 +19,10 @@
 //   a function that begins with a jump    it is called as it is: the star map's call goes the same way
 //   a function that returns at once       the same
 //   anything else                         no trips, with the address and both byte strings in the log
+//
+// What is followed is called with the game's own arguments, but not from the star map: a hook of a call site that takes the star
+// map from a register of the caller (r14 there), or finds it 0x1258 before the course, gets another value from us and may crash
+// where vanilla would not. Nothing in the changed bytes shows that, so the log names whose code it is before it runs.
 namespace ls::travel
 {
 	using AllowedFn = bool (*)(std::uint32_t body, bool notDocked, bool surface, void* text);  // 0x17E73D0: false leaves the reason in `text`
@@ -50,8 +54,13 @@ namespace ls::travel
 		std::uintptr_t allowed = 0, add = 0, cost = 0, pay = 0;
 		Answer         answer = Answer::Asked;
 	};
-	// `isCode`: may the game run there? One line for each place that is not vanilla.
-	Steps FollowRules(const ImageView& image, bool (*isCode)(std::uintptr_t address), LineSink out);
+	struct CodeLook
+	{
+		bool (*isCode)(std::uintptr_t address) = nullptr;  // may the game run there?
+		bool (*moduleOf)(std::uintptr_t address, char* name, std::size_t size) = nullptr;  // whose code it is; false: no module's
+	};
+	// One line for each place that is not vanilla; one that leads to other code names the module it ends in.
+	Steps FollowRules(const ImageView& image, const CodeLook& look, LineSink out);
 	// Data load, with the address library: every id leads where the rows say.
 	bool RulesInPlace(const AddressLibrary& library, const ImageView& image, LineSink out);
 
