@@ -1056,9 +1056,10 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | **a call of the star map** (0x16BA64D, 0x16BA68E, 0x16BA69D, 0x16BC20C): `E8` into other executable memory | our step calls that target |
 | ... five NOPs | the step is left out. No allowed test, no fuel count, no payment; without the add there is no course, so no trip: the star map's button is dead then too |
 | **the branch** 0x16BA65B `84 C0 75 1B`: always taken, or two NOPs | the answer of 0x17E73D0 is always yes, or always no |
-| anything else, or a changed byte in the 23 ranges around them (the button's own tests, the surface map's and the HUD's question, the second course, the layout of the course) | no trip: `LS !!!! no trips to sites: <what> at 0x...: bytes [..], expected [..]: not understood`, and at a trip one player message |
+| **the first 16 bytes** of what the player's own trip runs and ours does not call (0x16BA600, 0x16BB6C0, 0x16BBDE0, 0x1689370, 0x17E2810), or the code between the undocking and the payment (0x16BC1D4 to 0x16BC20B): changed in any way | no trip, as below. A jump there may switch fuel or a lock off, and what it does cannot be followed |
+| anything else, or a changed byte in the 23 other ranges around them (the button's own tests, the surface map's and the HUD's question, the second course, the layout of the course) | no trip: `LS !!!! no trips to sites: <what> at 0x...: bytes [..], expected [..]: not understood`, and at a trip one player message |
 
-Each followed place gives one line, `LS trips to sites follow a changed place: ...`, at data load and at each trip. After a NOPed 0x16BA69D the fuel is still counted: the add (0x2104FF0) counts too, and vanilla counts once more in 0x16BC1DB. INFERRED: a mod's code behind a jump keeps the function's arguments; that is what a hook does.
+Each followed place gives one line, `LS trips to sites follow a changed place: ...`, at data load and at each trip. After a NOPed 0x16BA69D the fuel is still counted: the add (0x2104FF0) counts too, and vanilla counts once more in 0x16BC1DB, which must be the game's own. INFERRED: a mod's code behind a jump keeps the function's arguments; that is what a hook does.
 
 Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes` (one locked 8-byte exchange per seat; READ: each rel32 field of the 20 seats lies inside one 64-byte line).
 

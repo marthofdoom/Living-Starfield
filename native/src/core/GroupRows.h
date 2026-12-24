@@ -232,7 +232,7 @@ namespace ls
 		kRule_TextPower,
 		kRuleRowCount
 	};
-	inline constexpr std::uint32_t kRuleRangeCount = 23;
+	inline constexpr std::uint32_t kRuleRangeCount = 29;
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;

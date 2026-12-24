@@ -359,6 +359,14 @@ namespace
 		const bool told = std::count_if(g_messages.begin(), g_messages.end(), [](const std::string& m) { return m.find("no trip to the site, another mod changed the game's travel code") != std::string::npos; }) == 1;
 		Plant(0x16BC20C, { 0xE8, 0x4F, 0x2B, 0xA5, 0x00 });
 		Check(nowhere && told && Balanced(), "modtrip: a call to where no code is, planted while the game runs: refused before the engine is asked anything, one log line, one message");
+		// A mod's jump in front of the star map's whole trip: nothing says what it does with the fuel.
+		d = static_cast<std::int32_t>(kElsewhere) - 0x16BBDE0 - 5;
+		Plant(0x16BBDE0, { 0xE9, b(0), b(1), b(2), b(3) });
+		Trip();
+		Frames(2);
+		Plant(0x16BBDE0, { 0x40, 0x55, 0x53, 0x56, 0x57 });
+		Check(g_lands.size() == 2 && g_order.empty() && g_paid == 0 && Logged("LS !!!! no trips to sites: the star map travels at 0x16BBDE0: bytes [E9 ") && Balanced(),
+			"modtrip: a jump in front of the star map's trip: refused before the engine is asked anything, with a log line (the message comes once per load)");
 		Plant(0x16BA65D, { 0xEB });
 		g_allows = false;
 		Trip();

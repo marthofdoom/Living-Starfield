@@ -196,7 +196,20 @@ static void TestFollow()
 	}
 	char line[200];
 	std::snprintf(line, sizeof(line), "follow: each of the %zu bytes of the star map's own tests and of the layouts, changed alone: no trips", n);
-	Check(ranges && n > 700, line);
+	Check(ranges && n > 1000, line);
+	// What none of the calls would show: a jump in front of what the player's own trip runs, and the two calls behind the undocking.
+	bool entries = true;
+	for (const std::uint32_t entry : { 0x16BA600u, 0x16BB6C0u, 0x16BBDE0u, 0x1689370u, 0x17E2810u }) {
+		for (const auto& b : { rel(0xE9, entry, kCave), far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign, {}), far({ 0x48, 0xB8 }, foreign, { 0xFF, 0xE0 }), std::vector<std::uint8_t>{ 0xC3 } }) {
+			entries &= !plant(entry, b).ok && g_lines.size() == 1 && Said("!!!! no trips to sites: ") && Said("not understood");
+		}
+	}
+	for (const std::uint32_t call : { 0x16BC1DBu, 0x16BC1EEu }) {
+		for (const auto& b : { rel(0xE8, call, kCave), std::vector<std::uint8_t>{ 0x90, 0x90, 0x90, 0x90, 0x90 } }) {
+			entries &= !plant(call, b).ok && g_lines.size() == 1 && Said("the star map counts the cost again");
+		}
+	}
+	Check(entries, "follow: a jump at the start of the star map's three functions, of the surface map's landing and of its test, and another target of the two calls before the payment: no trips, one line each");
 	Check(same(follow()) && copy == g_image, "follow: the copy is the exe again");
 
 	// The ids, at data load.
