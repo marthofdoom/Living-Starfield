@@ -42,12 +42,12 @@ namespace
 		std::uint32_t                                  explored = 3, exploredFuel = 20;  // the verdict and the fuel of a course through explored systems only
 		std::int32_t                                   power = 3;
 		std::uint8_t                                   cruise = 0;
-		bool                                           allowed = true, open = true, players = true, lastDocked = false, incursion = false, noShip = false, keepsPlace = false;
+		bool                                           allowed = true, open = true, lastDocked = false, incursion = false, noShip = false, keepsPlace = false;
 		std::string                                    words;    // of the engine's refusal
 		int                                            refs = 0, courses = 0, texts = 0, badCalls = 0;
 		std::string                                    trace;
 		travel::Steps                                  steps;
-		const char *                                   tClosed = "closed!", *tIncursion = "incursion!", *tJump = "no jumps!", *tFar = "no far travel!", *tPower = "no power!", *tDocked = "docked!";
+		const char *                                   tClosed = "closed!", *tIncursion = "incursion!", *tJump = "no jumps!", *tFar = "no far travel!", *tPower = "no power!";
 		std::uint32_t                                  setsBody = 0;  // 0: the one asked for
 		int                                            looked = 0, charged = 0;
 		struct Call
@@ -126,7 +126,7 @@ namespace
 		World& w = *g_w;
 		w.trace += "allowed ";
 		auto* const t = static_cast<std::uint8_t*>(text);
-		w.badCalls += body != 0x1002 || notDocked || surface || t[0] != 0 || t[0xC] != 1 || t[0xD] != 0;
+		w.badCalls += body != 0x1002 || notDocked || surface != (w.inShip && w.inSpace && w.here == body) || t[0] != 0 || t[0xC] != 1 || t[0xD] != 0;
 		if (!w.allowed) {
 			SetLe<std::uint16_t>(t + 0xC, static_cast<std::uint16_t>(w.words.size() + 1));
 			if (w.words.size() + 1 > 0xC) {
@@ -199,6 +199,7 @@ namespace
 		grav.b[game::kForm_Type] = 0x6D;
 		travel::RuleEngine e;
 		e.follow = [] { return g_w->steps; };
+		e.allowed = &EngineAllows;
 		e.open = [](std::uint32_t body, bool surface) { return g_w->trace += "open ", g_w->badCalls += body != 0x1002 || !surface, g_w->open; };
 		e.orbitControl = [](void* c, std::uint32_t mask) { return g_w->trace += "orbit ", g_w->badCalls += c != &g_w->controls || mask != 0x100, (g_w->mask & mask) != 0; };
 		e.travelControl = [](void* c, std::uint32_t mask) { return g_w->badCalls += c != &g_w->controls || (mask != 0x4000 && mask != 0x8000), (g_w->mask & mask) != 0; };
@@ -228,7 +229,6 @@ namespace
 		e.inSpace = [](void* ship, bool any) { return ship == &g_w->ship && !any && g_w->inSpace; };
 		e.jumps = [](void* ship) { return ship == &g_w->ship && g_w->jumps; };
 		e.docked = [](void* ship) { return ship == &g_w->ship ? g_w->docked : (ship == &g_w->lastShip && g_w->lastDocked); };
-		e.playersShip = [](void* ship) { return ship == &g_w->ship && g_w->players; };
 		e.player = &pPlayer;
 		e.controls = &pControls;
 		e.lastShip = &handle;
@@ -239,7 +239,6 @@ namespace
 		e.gravJump = &tJump;
 		e.farTravel = &tFar;
 		e.noPower = &tPower;
-		e.dockedText = &tDocked;
 		return e;
 	}
 
@@ -575,12 +574,24 @@ static void TestTrips()
 	const bool jump = no("the ship is in a grav jump") && w.trace.empty();
 	w.jumps = false;
 	w.here = 0x1002;
-	const bool dock = no("docked!");
-	w.players = false;  // a station: it is docked, and it is not the player's ship
-	const bool station = go(1) && made(0) && w.trace == "orbit open Land ";
-	w.players = true;
+	w.allowed = false;  // docked, space combat, hostiles near, a script's lock: the game tells, and nothing else is asked
+	bool locks = true;
+	for (const char* words : { "You cannot travel while ship is docked.", "locked" }) {
+		w.words = words;
+		locks &= no(words) && w.trace == "allowed ";
+	}
+	w.words.clear();
+	w.allowed = true;
+	const bool station = go(1) && made(0) && w.trace == "allowed orbit open Land ";  // the ship says docked, the game does not mind
 	w.docked = false;
-	const bool orbit = go(1) && made(0) && w.trace == "orbit open Land " && Logged("orbit fuel=0");
+	const bool orbit = go(1) && made(0) && w.trace == "allowed orbit open Land " && Logged("orbit fuel=0");
+	const travel::Steps own = w.steps;  // what a mod did to the star map's call and branch is not the surface map's
+	w.steps.allowed = 0;
+	w.steps.answer = travel::Steps::Answer::Always;
+	w.allowed = false;
+	const bool apart = no("the game does not allow fast travel now") && w.trace == "allowed ";
+	w.allowed = true;
+	w.steps = own;
 	w.mask = ~0x100u;
 	const bool off = no("travel is switched off now");
 	w.mask = ~0u;
@@ -589,8 +600,8 @@ static void TestTrips()
 	w.open = true;
 	w.inShip = w.inSpace = false;
 	w.here = 0x1001;
-	Check(ground && space && jump && dock && station && orbit && off && shut,
-		"rules: refused in a grav jump, and docked in the orbit of the body; from the ship or a station in that orbit: the orbit control, no course, no fuel");
+	Check(ground && space && jump && locks && station && orbit && apart && off && shut,
+		"rules: refused in a grav jump; in the orbit of the body the game is asked for a landing, as the surface map asks, then the orbit control: no course, no fuel");
 
 	// A mod's patch, as FollowRules reads it (HostTestRules.cpp).
 	const travel::Steps vanilla = w.steps;

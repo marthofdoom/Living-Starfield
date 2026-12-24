@@ -101,17 +101,17 @@ namespace
 		over(0xB58D50, reinterpret_cast<const void*>(+[](void* ref, bool any) -> bool { return g_badShipCalls += ref != g_ship || any, g_inSpace; }));
 		over(0x211A7B0, reinterpret_cast<const void*>(+[](void* ship) -> bool { return g_badShipCalls += ship != g_ship, g_jumps; }));
 		over(0x2139810, reinterpret_cast<const void*>(+[](void* ship) -> bool { return g_badShipCalls += ship != g_ship && ship != g_dockedShip, ship == g_ship ? g_docked : g_otherDocked; }));
-		over(0x2116770, reinterpret_cast<const void*>(+[](void* ship) -> bool { return ship == g_ship; }));
 		over(0x17E73D0, reinterpret_cast<const void*>(+[](std::uint32_t body, bool a, bool b, std::uint8_t* text) -> bool {
 			g_order += "allowed ";
-			g_badShipCalls += body != twosites::kBody || a || b || Get<std::uint64_t>(text, 0) != 0 || Get<std::uint32_t>(text, 0xC) != 1;
-			if (!g_allows) {
-				static char words[] = "You cannot fast travel during combat!";
-				Put<char*>(text, 0, words);
-				Put<std::uint16_t>(text, 0xC, sizeof(words));
+			g_badShipCalls += body != twosites::kBody || a || b != (g_aboard && g_inSpace && g_whereabouts == twosites::kBody) || Get<std::uint64_t>(text, 0) != 0 || Get<std::uint32_t>(text, 0xC) != 1;
+			const bool docked = b && g_docked;
+			if (!g_allows || docked) {
+				static char combat[] = "You cannot fast travel during combat!", dock[] = "You cannot travel while ship is docked.";
+				Put<char*>(text, 0, docked ? dock : combat);
+				Put<std::uint16_t>(text, 0xC, docked ? sizeof(dock) : sizeof(combat));
 				++g_texts;
 			}
-			return g_allows;
+			return g_allows && !docked;
 		}));
 		over(0x22C7560, reinterpret_cast<const void*>(+[](void*) { --g_texts; }));
 		over(0x17E72D0, reinterpret_cast<const void*>(+[](std::uint32_t body, bool surface) -> bool { return g_badShipCalls += body != twosites::kBody || !surface, g_open; }));
@@ -239,6 +239,12 @@ namespace
 		Pass();
 		const bool docked = going(2) && Logged("LS travel site=90BE2CF66E84EAC8 refused: the game's travel rules, You cannot travel while ship is docked.");
 		g_docked = false;
+		g_allows = false;
+		Type((std::string("ls travel ") + id).c_str());
+		Pass();
+		Pass();
+		const bool combat = going(2) && Logged("LS travel site=90BE2CF66E84EAC8 refused: the game's travel rules, You cannot fast travel during combat!") && Balanced();
+		g_allows = true;
 		g_jumps = true;
 		Type((std::string("ls travel ") + id).c_str());
 		Pass();
@@ -255,6 +261,7 @@ namespace
 		std::thread(&DrainPass).join();
 		const bool other = going(2);
 		DrainPass();
+		Check(combat, "maptrip: a landing from the orbit of the body itself: the game is asked, as the surface map asks it, and says no in combat");
 		Check(docked && jumps && saves && other && going(3) && g_badShipCalls == 0, "maptrip: refused docked in space and in a grav jump; held back by a save request and on another thread; from the ship in space it lands");
 		Check(g_paid == 0 && Balanced(), "maptrip: from the orbit of the body itself no fuel is paid");
 		SetTravel(false);
@@ -281,7 +288,7 @@ namespace
 		Trip();
 		Type("ls travel");
 		Pass();
-		const bool combat = Logged("refused: the game's travel rules, You cannot fast travel during combat!") && Logged("LS dev ls travel: the game's travel rules, You cannot fast travel during combat!");
+		const bool fight = Logged("refused: the game's travel rules, You cannot fast travel during combat!") && Logged("LS dev ls travel: the game's travel rules, You cannot fast travel during combat!");
 		g_allows = true;
 		g_open = false;
 		Trip();
@@ -302,7 +309,7 @@ namespace
 		Trip();
 		const bool power = Logged("travel rules, You need to exit cruise and allocate power to the grav drive before traveling.");
 		Put<std::uint8_t>(Image(), 0x5EAA5AE, 0);
-		Check(combat && closed && fuel && range && farOff && power && g_lands.size() == 3 && g_paid == 0 && Balanced(),
+		Check(fight && closed && fuel && range && farOff && power && g_lands.size() == 3 && g_paid == 0 && Balanced(),
 			"maptrip: combat, a closed place, too little fuel, out of range, far travel switched off, no power: refused with the game's words where it has some, nothing paid");
 
 		// The course fails, the one through explored systems does not: the star map takes that one, and so do we.

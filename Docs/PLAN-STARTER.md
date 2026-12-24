@@ -777,7 +777,7 @@ Setting flag bit 5 ourselves does not fire the discovery event again (INFERRED f
 | **pay, only after `Land` has asked for the travel** | 0x210ED60 (paying ship 0x17E0490, cost at course `+0x70`) | |
 | end | 0x1560110 ends the course, on every way out | |
 
-  From a ship in space **in the orbit of that very body** the star map takes the other route (0x17E2810): no course and no fuel, the control flag 0x22F72E0 with mask 0x100, the place open, the ship not docked. We do the same; the mask is not tested on the course route, because vanilla does not test it there either. "Docked" is asked only of the player's own ship (0x2116770), so standing in a station is not docked.
+  From a ship in space **in the orbit of that very body** the surface map and the HUD take the other route: 0x17E73D0 `(body, false, true, text)` (0x1689C9D, 0x16866F1, 0x1686E10, 0x1551C33: combat, hostiles near, a script's lock, the ship docked), then 0x17E2810: no course and no fuel, the control flag 0x22F72E0 with mask 0x100, the place open. We do the same, with the game's own words for a no; the mask is not tested on the course route, because vanilla does not test it there either. The game calls only the player's own ship docked (0x2116770 inside 0x17E73D0), so standing in a station is not docked. A patch of the star map's call 0x16BA64D or of the branch behind it does not reach this route, as in vanilla.
 - **Not copied from the star map**: 0x17E06A0(0) (makes the flown ship the home ship), the landing record test 0x2334880, and the walk inside a loaded block (0x1A28CD0).
 - **Data mods need nothing from us.** Settings, perks, actor values and the free travel switch (`[0x5ED3D77]`, god mode) are read by the engine's functions at that moment; the plugin holds no copy. **Code patches** follow 10.1, "log and follow".
 - **Halfway.** `Land` can refuse after it has set the planet (a null cell, a cell that does not resolve, on foot with a home ship and no marker). None of it can be known before the call: the marker is made inside `Land`, behind the planet setter (READ). So the planet state (body `+0x80`, place `+0xB0`) is compared around the call: refused and changed is a fault, `LS !!!! the landing was refused after the game had set body ...`, with a player message. Nothing is paid.
@@ -1046,7 +1046,7 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | S-land (stage W7) | T5 | no direct trips to known sites (6.6); one log line. No player message until the map screen ships: nothing a player can use is missing before. The dev build has no seats of its own then |
 | settings | none (no patch) | as today |
 
-**Log and follow** (W7; `Kind::Followed`, `travel::FollowRules`). For the travel rules of 6.6 the rule above would be wrong: a mod that switches fuel or a lock off by a patch changes vanilla travel, and our trips must change with it. It covers only the 25 entry points and 5 places of the star map that `core/RuleRows.cpp` lists; every seat we write, and every other function, keeps "a changed byte refuses the group". At load the ids are checked and must resolve to the known addresses; the bytes are read at data load (log only) and again before each trip:
+**Log and follow** (W7; `Kind::Followed`, `travel::FollowRules`). For the travel rules of 6.6 the rule above would be wrong: a mod that switches fuel or a lock off by a patch changes vanilla travel, and our trips must change with it. It covers only the 24 entry points and 5 places of the star map that `core/RuleRows.cpp` lists; every seat we write, and every other function, keeps "a changed byte refuses the group". At load the ids are checked and must resolve to the known addresses; the bytes are read at data load (log only) and again before each trip:
 
 | Found | Then |
 |---|---|
@@ -1056,7 +1056,7 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | **a call of the star map** (0x16BA64D, 0x16BA68E, 0x16BA69D, 0x16BC20C): `E8` into other executable memory | our step calls that target |
 | ... five NOPs | the step is left out. No allowed test, no fuel count, no payment; without the add there is no course, so no trip: the star map's button is dead then too |
 | **the branch** 0x16BA65B `84 C0 75 1B`: always taken, or two NOPs | the answer of 0x17E73D0 is always yes, or always no |
-| anything else, or a changed byte in the 19 ranges around them (the button's own tests, the second course, the layout of the course) | no trip: `LS !!!! no trips to sites: <what> at 0x...: bytes [..], expected [..]: not understood`, and at a trip one player message |
+| anything else, or a changed byte in the 23 ranges around them (the button's own tests, the surface map's and the HUD's question, the second course, the layout of the course) | no trip: `LS !!!! no trips to sites: <what> at 0x...: bytes [..], expected [..]: not understood`, and at a trip one player message |
 
 Each followed place gives one line, `LS trips to sites follow a changed place: ...`, at data load and at each trip. After a NOPed 0x16BA69D the fuel is still counted: the add (0x2104FF0) counts too, and vanilla counts once more in 0x16BC1DB. INFERRED: a mod's code behind a jump keeps the function's arguments; that is what a hook does.
 

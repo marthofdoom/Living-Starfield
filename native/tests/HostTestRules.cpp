@@ -46,18 +46,19 @@ static void TestRuleCalls()
 	};
 	// Two places of the engine for each function where the star map gives only one.
 	const Use uses[] = {
-		{ kRule_Allowed, 0x16BA64D, 5, 0 }, { kRule_DestinationOpen, 0x1688273, 5, 0 }, { kRule_DestinationOpen, 0x21050AF, 5, 0 }, { kRule_OrbitControl, 0x17E287C, 5, 0 },
+		{ kRule_Allowed, 0x16BA64D, 5, 0 }, { kRule_Allowed, 0x1689C9D, 5, 0 }, { kRule_Allowed, 0x16866F1, 5, 0 }, { kRule_Allowed, 0x1686E10, 5, 0 }, { kRule_Allowed, 0x1551C33, 5, 0 },
+		 { kRule_DestinationOpen, 0x1688273, 5, 0 }, { kRule_DestinationOpen, 0x21050AF, 5, 0 }, { kRule_OrbitControl, 0x17E287C, 5, 0 },
 		{ kRule_TravelControl, 0x16BB715, 5, 0 }, { kRule_TravelControl, 0x16BB72A, 5, 0 }, { kRule_CourseMake, 0x155FBE0, 5, 0 }, { kRule_CourseMake, 0x16B71DF, 5, 0 },
 		{ kRule_CourseEnd, 0x15600C3, 5, 0 }, { kRule_CourseEnd, 0x16B84D5, 5, 0 }, { kRule_CourseAdd, 0x155FBF8, 5, 0 }, { kRule_CourseAdd, 0x16BA68E, 5, 0 },
 		{ kRule_CourseCost, 0x16BA69D, 5, 0 }, { kRule_CourseCost, 0x16BC1DB, 5, 0 }, { kRule_CourseAdd, 0x16BAD7B, 5, 0 }, { kRule_CourseCost, 0x16BAD87, 5, 0 },
 		{ kRule_CourseCopy, 0x16BADA1, 5, 0 }, { kRule_CourseCopy, 0x16BC90D, 5, 0 }, { kRule_Undock, 0x16BC1CF, 5, 0 }, { kRule_Pay, 0x16BC20C, 5, 0 }, { kRule_Pay, 0x16D3C5E, 5, 0 },
-		{ kRule_FuelShip, 0x16BC1F8, 5, 0 }, { kRule_FuelShip, 0x17E7403, 5, 0 }, { kRule_CurrentBody, 0x2104F21, 5, 0 }, { kRule_PlayersShip, 0x17E74EA, 5, 0 }, { kRule_PlayersShip, 0x16BC222, 5, 0 },
+		{ kRule_FuelShip, 0x16BC1F8, 5, 0 }, { kRule_FuelShip, 0x17E7403, 5, 0 }, { kRule_CurrentBody, 0x2104F21, 5, 0 },
 		{ kRule_RefOfHandle, 0x1884A6C, 5, 0 }, { kRule_RefRelease, 0x16BB842, 5, 0 }, { kRule_RefRelease, 0x17E741B, 5, 0 }, { kRule_FreeText, 0x16BACF1, 5, 0 }, { kRule_Incursion, 0x16BB79D, 5, 0 },
 		{ kRule_ShipPart, 0x16BB82B, 5, 0 }, { kRule_ShipPart, 0x210EDCC, 5, 0 }, { kRule_PartPower, 0x16BB84F, 5, 0 }, { kRule_ShipOf, 0x17E2847, 5, 0 }, { kRule_ShipOf, 0x17DED85, 5, 0 },
 		{ kRule_InSpace, 0x17E2859, 5, 0 }, { kRule_ShipJumps, 0x17E2865, 5, 0 }, { kRule_ShipDocked, 0x16BC1C3, 5, 0 }, { kRule_ShipDocked, 0x17E7608, 5, 0 }, { kRule_Land, 0x16BC5A6, 5, 0 },
 		{ kRule_Land, 0x1689434, 5, 0 }, { kRule_Controls, 0x17E286E, 7, 0 }, { kRule_Controls, 0x16BB70E, 7, 0 }, { kRule_LastShip, 0x16BC197, 6, 0 }, { kRule_LastShip, 0x17E04CF, 6, 0 },
 		{ kRule_Cruise, 0x16BB7F3, 7, 1 }, { kRule_GravPart, 0x16BB80B, 7, 0 }, { kRule_GravPart, 0x210EDB5, 7, 0 }, { kRule_TextClosed, 0x1A29457, 7, 0 }, { kRule_TextIncursion, 0x16BB7B4, 7, 0 },
-		{ kRule_TextFarTravel, 0x16BB7D0, 7, 0 }, { kRule_TextGravJump, 0x16BB7D9, 8, 0 }, { kRule_TextPower, 0x16BB85B, 7, 0 }, { kRule_TextDocked, 0x17E7614, 7, 0 },
+		{ kRule_TextFarTravel, 0x16BB7D0, 7, 0 }, { kRule_TextGravJump, 0x16BB7D9, 8, 0 }, { kRule_TextPower, 0x16BB85B, 7, 0 },
 	};
 	bool seen[kRuleRowCount] = {}, ok = true;
 	for (const Use& u : uses) {
@@ -136,7 +137,7 @@ static void TestFollow()
 			bytes &= !plant(rva + n, { static_cast<std::uint8_t>(copy[rva + n] ^ 0x10) }).ok && g_lines.size() == 1;
 		}
 	}
-	Check(jumps, "follow: each of the 25 functions with a jump to other code at its start, of three kinds: called as it is, with one line");
+	Check(jumps, "follow: each of the 24 functions with a jump to other code at its start, of three kinds: called as it is, with one line");
 	Check(nowhere, "follow: a jump to where no code is: no trips");
 	Check(returns, "follow: a function that returns at once is called as it is; a course that is not made or freed, and Land, are not");
 	Check(bytes, "follow: each of their 16 bytes, changed alone: no trips, one line");

@@ -58,6 +58,7 @@ namespace ls::travel
 	struct RuleEngine
 	{
 		Steps (*follow)() = nullptr;
+		AllowedFn            allowed = nullptr;
 		OpenFn               open = nullptr;
 		ControlFn            orbitControl = nullptr, travelControl = nullptr;
 		CourseFn             makeCourse = nullptr, endCourse = nullptr, costCourse = nullptr;
@@ -73,7 +74,7 @@ namespace ls::travel
 		game::CurrentBodyFn  currentBody = nullptr;
 		game::ShipOfFn       shipOf = nullptr;
 		game::InSpaceFn      inSpace = nullptr;
-		game::OfShipFn       jumps = nullptr, docked = nullptr, playersShip = nullptr;
+		game::OfShipFn       jumps = nullptr, docked = nullptr;
 		void* const*         player = nullptr;
 		void* const*         controls = nullptr;
 		const std::uint32_t* lastShip = nullptr;
@@ -85,7 +86,6 @@ namespace ls::travel
 		const char* const*   gravJump = nullptr;
 		const char* const*   farTravel = nullptr;
 		const char* const*   noPower = nullptr;
-		const char* const*   dockedText = nullptr;
 	};
 	RuleEngine RuleEngineAt(std::uintptr_t base);  // from kRuleRows, without `follow`
 
@@ -94,8 +94,7 @@ namespace ls::travel
 		Go,
 		Changed,     // the code is not what this plugin knows
 		Jumps,       // the ship is in a grav jump
-		Docked,
-		NotAllowed,  // 0x17E73D0: in combat, encumbered, in the air, hostiles near, a script's lock, no ship: the text tells
+		NotAllowed,  // 0x17E73D0: docked, in combat, encumbered, in the air, hostiles near, a script's lock, no ship: the text tells
 		NoControl,   // a script or a menu has switched off what this trip needs
 		Closed,      // the body is closed to fast travel
 		There,       // in space at that body, without a ship to land with
@@ -132,7 +131,7 @@ namespace ls::travel
 
 	private:
 		RuleSays Say(RuleSays says, const char* const* text = nullptr);
-		RuleSays AskGame(std::uint32_t body);
+		RuleSays AskGame(AllowedFn asked, std::uint32_t body, bool surface, Steps::Answer answer);
 		void     TryExplored(std::uint32_t body);
 		RuleSays AskButton();
 		template <class T>

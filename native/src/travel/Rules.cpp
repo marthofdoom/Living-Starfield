@@ -167,6 +167,7 @@ namespace ls::travel
 	{
 		const auto set = [base](auto& to, RuleRow row) { to = reinterpret_cast<std::remove_reference_t<decltype(to)>>(base + kRuleRows[row].At()); };
 		RuleEngine e;
+		set(e.allowed, kRule_Allowed);
 		set(e.open, kRule_DestinationOpen);
 		set(e.orbitControl, kRule_OrbitControl);
 		set(e.travelControl, kRule_TravelControl);
@@ -188,7 +189,6 @@ namespace ls::travel
 		set(e.inSpace, kRule_InSpace);
 		set(e.jumps, kRule_ShipJumps);
 		set(e.docked, kRule_ShipDocked);
-		set(e.playersShip, kRule_PlayersShip);
 		set(e.controls, kRule_Controls);
 		set(e.lastShip, kRule_LastShip);
 		set(e.cruise, kRule_Cruise);
@@ -198,7 +198,6 @@ namespace ls::travel
 		set(e.gravJump, kRule_TextGravJump);
 		set(e.farTravel, kRule_TextFarTravel);
 		set(e.noPower, kRule_TextPower);
-		set(e.dockedText, kRule_TextDocked);
 		e.player = reinterpret_cast<void* const*>(base + kLandRows[kData_LandPlayer].At());
 		return e;
 	}
@@ -209,7 +208,6 @@ namespace ls::travel
 		case RuleSays::Go: return "go";
 		case RuleSays::Changed: return "another mod has changed the game's travel code";
 		case RuleSays::Jumps: return "the ship is in a grav jump";
-		case RuleSays::Docked: return "the ship is docked";
 		case RuleSays::NotAllowed: return "the game does not allow fast travel now";
 		case RuleSays::NoControl: return "travel is switched off now";
 		case RuleSays::Closed: return "the place is closed to fast travel";
@@ -242,13 +240,13 @@ namespace ls::travel
 	}
 
 	// 0x16BA641 to 0x16BA675. The string is the engine's own kind: 16 bytes, the text inline or behind a pointer.
-	RuleSays Rules::AskGame(std::uint32_t body)
+	RuleSays Rules::AskGame(AllowedFn asked, std::uint32_t body, bool surface, Steps::Answer answer)
 	{
 		bool allowed = true;
-		if (steps_.allowed) {
+		if (asked) {
 			alignas(8) char text[16] = {};
 			text[0xC] = 1;
-			allowed = reinterpret_cast<AllowedFn>(steps_.allowed)(body, false, false, text);
+			allowed = asked(body, false, surface, text);
 			char* const far = game::At<std::uint16_t>(text, 0xC) > 0xC ? game::At<char*>(text, 0) : nullptr;
 			const char* words = far ? far : text;
 			Say(RuleSays::NotAllowed, &words);
@@ -258,8 +256,8 @@ namespace ls::travel
 		} else {
 			Say(RuleSays::NotAllowed);
 		}
-		if (steps_.answer != Steps::Answer::Asked) {
-			allowed = steps_.answer == Steps::Answer::Always;
+		if (answer != Steps::Answer::Asked) {
+			allowed = answer == Steps::Answer::Always;
 		}
 		return allowed ? RuleSays::Go : RuleSays::NotAllowed;
 	}
@@ -324,9 +322,11 @@ namespace ls::travel
 		std::uint32_t here = 0;
 		e_.currentBody(&here);
 		if (inSpace && here == body) {
-			// The landing from the orbit (0x1689370, 0x17E2810). A station counts as docked too, and there is nothing to cast off.
-			if (e_.playersShip(ship) && e_.docked(ship)) {
-				return Say(RuleSays::Docked, e_.dockedText);
+			// The landing from the orbit (0x1689370, 0x17E2810). The surface map and the HUD ask the game first, with `surface` set
+			// (0x1689C9D, 0x16866F1, 0x1686E10, 0x1551C33); what a mod did to the star map's own call is not theirs. The game says no
+			// to the player's docked ship; a station it does not mind.
+			if (AskGame(e_.allowed, body, true, Steps::Answer::Asked) != RuleSays::Go) {
+				return RuleSays::NotAllowed;
 			}
 			if (!e_.orbitControl(*e_.controls, kControl_Orbit)) {
 				return Say(RuleSays::NoControl);
@@ -334,7 +334,7 @@ namespace ls::travel
 			return e_.open(body, true) ? RuleSays::Go : Say(RuleSays::Closed, e_.closed);
 		}
 
-		if (AskGame(body) != RuleSays::Go) {
+		if (AskGame(reinterpret_cast<AllowedFn>(steps_.allowed), body, false, steps_.answer) != RuleSays::Go) {
 			return RuleSays::NotAllowed;
 		}
 		if (!e_.open(body, true)) {  // of a place on a surface: the star map asks when it shows one (0x1688273)

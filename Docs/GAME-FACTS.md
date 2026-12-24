@@ -104,7 +104,7 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 
 What the star map's travel button does, in order. Ids and first bytes: `native/src/core/RuleRows.cpp`, checked against the exe by `HostTest`.
 
-- **Allowed now?** 0x17E73D0 (id 1016672) `bool (u32 body, bool, bool, text*)`. The text is a 16-byte buffer (`u16 +0xC` length with the end, more than 12: the pointer at +0 is an allocation, freed with 0x22C7560, id 123786). Called at 0x16BA64D; `test al,al; jne` at 0x16BA65B.
+- **Allowed now?** 0x17E73D0 (id 1016672) `bool (u32 body, bool, bool, text*)`. The text is a 16-byte buffer (`u16 +0xC` length with the end, more than 12: the pointer at +0 is an allocation, freed with 0x22C7560, id 123786). Called at 0x16BA64D; `test al,al; jne` at 0x16BA65B. The second flag is 1 for a landing from the orbit: the surface map (0x1689C9D a free place, 0x16866F1, 0x1686E10 a marker) and the HUD (0x1551C33). The first flag skips the function's own "docked" test (0x17E75E2).
 - **Is the place open?** 0x17E72D0 (id 1016671) `bool (u32 body, bool surface)`; the surface map passes true (0x1688273).
 - **Course**: made by 0x2104ED0 (id 119779), ended by 0x1560110 (id 89355; the pair is seen on one stack course in 0x155F930: 0x155FBE0, 0x15600C3). `+0x0` star, `+0x4` body, `+0x28` number of legs, `+0x30` legs of 0x28 bytes (star, body), `+0x70` cost (fuel at `+0x74`), `+0xE8` verdict.
 - **Add a body**: 0x2104FF0 (id 119781). 0 done; 1 on the course already; 2 the player is there; 3 a star; 4 unknown; 5 body 0; 6 locked. **No path is not an answer of its own**: it returns 0 with one direct leg, and the verdict is then 2.
@@ -115,7 +115,7 @@ What the star map's travel button does, in order. Ids and first bytes: `native/s
 - **Player controls**: `[0x61DF328]` (id 938036); 0x22F72E0 (id 124215) mask 0x100 (landing from the orbit, 0x17E2810); 0x22F7380 (id 124216) masks 0x4000 (grav jump) and 0x8000 (far travel). An incursion (0x17E3E90, id 1016669) has a text of its own.
 - **Cruise**: byte 0x5EAA5AE (id 1141301); then the grav drive (`[0x5EA0F28]`, id 893109, through 0x215A6E0, id 120484) must have power (0x21507A0, id 120411).
 - **Free travel**: byte 0x5ED3D77 (id 896992) is god mode, switched by the console's `tgm` (handler 0xC6B780, id 66864) and by `Debug.SetGodMode` (0x2003B60); fuel and range tests are skipped while it is set, unless `[0x5F468B0]` (id 923953) is 5. That this value is a difficulty is INFERRED.
-- Texts, each a setting's string: 0x5912818 (id 825711, `sNoFastTravelToScriptBlock`), 0x5912878 (1133206), 0x59129D8 (825755), 0x59129F8 (825759), 0x5912858 (1133202), 0x5912A38 (825767).
+- Texts, each a setting's string: 0x5912818 (id 825711, `sNoFastTravelToScriptBlock`), 0x5912878 (1133206), 0x59129D8 (825755), 0x59129F8 (825759), 0x5912858 (1133202), 0x5912A38 (825767, set by 0x17E73D0).
 
 ## Map markers set by a script (read in Starfield.exe 1.16.244 on 2026-12-23, not seen running)
 

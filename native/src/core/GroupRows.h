@@ -202,7 +202,6 @@ namespace ls
 		kRule_Pay,
 		kRule_FuelShip,
 		kRule_CurrentBody,
-		kRule_PlayersShip,
 		kRule_RefOfHandle,
 		kRule_RefRelease,
 		kRule_FreeText,
@@ -231,10 +230,9 @@ namespace ls
 		kRule_TextGravJump,
 		kRule_TextFarTravel,
 		kRule_TextPower,
-		kRule_TextDocked,
 		kRuleRowCount
 	};
-	inline constexpr std::uint32_t kRuleRangeCount = 19;
+	inline constexpr std::uint32_t kRuleRangeCount = 23;
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;
