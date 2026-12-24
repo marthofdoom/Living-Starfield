@@ -39,9 +39,10 @@ namespace
 		void*                                          pControls = &controls;
 		void*                                          pGrav = &grav;
 		std::uint32_t                                  handle = 0x4711, mask = 0xFFFFFFFF, add = 0, verdict = 0, here = 0, legs = 1, star = 7, legStar = 7, fuel = 12, paid = 0;
+		std::uint32_t                                  explored = 3, exploredFuel = 20;  // the verdict and the fuel of a course through explored systems only
 		std::int32_t                                   power = 3;
 		std::uint8_t                                   cruise = 0;
-		bool                                           allowed = true, open = true, players = true, lastDocked = false, incursion = false, keepsPlace = false;
+		bool                                           allowed = true, open = true, players = true, lastDocked = false, incursion = false, noShip = false, keepsPlace = false;
 		std::string                                    words;    // of the engine's refusal
 		int                                            refs = 0, courses = 0, texts = 0, badCalls = 0;
 		std::string                                    trace;
@@ -142,13 +143,15 @@ namespace
 	std::uint32_t EngineAdds(void* course, std::uint32_t body)
 	{
 		World& w = *g_w;
-		w.trace += "add ";
-		w.badCalls += body != 0x1002 || w.courses != 1;
+		auto* const c = static_cast<std::uint8_t*>(course);
+		const auto  mode = game::At<std::uint32_t>(c, 0x68);
+		w.trace += mode == 2 ? "add2 " : "add ";
+		w.badCalls += body != 0x1002 || w.courses != static_cast<int>(mode);
 		if (w.add == 0 && w.legs) {
-			auto* const c = static_cast<std::uint8_t*>(course);
 			auto* const legs = new std::uint8_t[0x28 * w.legs]();
 			SetLe(legs + 0x28 * (w.legs - 1), w.legStar);
 			SetLe(legs + 0x28 * (w.legs - 1) + 4, body);
+			for (std::uint32_t i = 0; i < w.legs; ++i) legs[0x28 * i + 8] = i + 1 < w.legs || (mode == 2 ? w.explored : w.verdict) == 0;
 			SetLe(c + 0x28, w.legs);
 			SetLe(c + 0x30, reinterpret_cast<std::uint64_t>(legs));
 		}
@@ -156,10 +159,28 @@ namespace
 	}
 	void* EngineCosts(void* course)
 	{
-		g_w->trace += "cost ";
-		SetLe(static_cast<std::uint8_t*>(course) + 0x74, g_w->fuel);
-		SetLe(static_cast<std::uint8_t*>(course) + 0xE8, g_w->verdict);
+		auto* const c = static_cast<std::uint8_t*>(course);
+		const bool  second = game::At<std::uint32_t>(c, 0x68) == 2;
+		g_w->trace += second ? "cost2 " : "cost ";
+		SetLe(c + 0x74, second ? g_w->exploredFuel : g_w->fuel);
+		SetLe(c + 0xE8, second ? g_w->explored : g_w->verdict);
 		return nullptr;
+	}
+	// The copy takes the legs and counts again: the first course then costs what the second one does.
+	void* EngineCopies(void* to, const void* from)
+	{
+		World& w = *g_w;
+		w.trace += "copy ";
+		w.badCalls += w.courses != 2 || game::At<std::uint32_t>(to, 0x68) != 1 || game::At<std::uint32_t>(from, 0x68) != 2 || game::At<std::uint32_t>(from, 0xE8) != 0;
+		delete[] game::At<std::uint8_t*>(to, 0x30);
+		const auto  legs = game::At<std::uint32_t>(from, 0x28);
+		auto* const copy = new std::uint8_t[0x28 * legs];
+		std::memcpy(copy, game::At<const std::uint8_t*>(from, 0x30), 0x28 * legs);
+		SetLe(static_cast<std::uint8_t*>(to) + 0x30, reinterpret_cast<std::uint64_t>(copy));
+		w.fuel = w.exploredFuel;
+		w.verdict = w.explored;
+		EngineCosts(to);
+		return to;
 	}
 	void EnginePays(void* ship, const void* cost)
 	{
@@ -187,12 +208,15 @@ namespace
 			g_w->badCalls += reinterpret_cast<std::uintptr_t>(course) % 16 != 0;
 			SetLe(c, g_w->star);
 			SetLe(c + 4, g_w->here);
+			SetLe<std::uint32_t>(c + 0x68, 1);
 			return ++g_w->courses, course;
 		};
 		e.endCourse = [](void* course) -> void* { return delete[] game::At<std::uint8_t*>(course, 0x30), --g_w->courses, nullptr; };
 		e.costCourse = &EngineCosts;
+		e.addBody = &EngineAdds;
+		e.copyCourse = &EngineCopies;
 		e.undock = [](void* ship) { g_w->trace += "undock ", g_w->badCalls += ship != &g_w->lastShip; };
-		e.payingShip = [](void** out) { return *out = &g_w->ship, ++g_w->refs, out; };
+		e.payingShip = [](void** out) { return *out = g_w->noShip ? nullptr : &g_w->ship, g_w->refs += !g_w->noShip, out; };
 		e.refOfHandle = [](void** out, const std::uint32_t* handle) { return g_w->badCalls += handle != &g_w->handle, *out = g_w->handle ? &g_w->lastShip : nullptr, g_w->refs += *out != nullptr, out; };
 		e.release = [](void* ref) { g_w->badCalls += ref != &g_w->ship && ref != &g_w->lastShip, --g_w->refs; };
 		e.freeText = [](void* text) { delete[] static_cast<char*>(text), --g_w->texts; };
@@ -473,14 +497,36 @@ static void TestTrips()
 	w.legs = 0;
 	course &= no("no course can be set to it");
 	w.legs = 1;
+	w.noShip = true;
+	course &= no("there is no ship for the trip") && w.trace == "allowed open add cost ";
+	w.noShip = false;
 	Check(course, "rules: each answer of the course that is no course");
 	bool verdict = true;
 	for (const auto& [v, why] : { std::pair{ 1u, "the ship holds too little fuel for the route" }, { 2u, "a jump of the route is out of the ship's range" }, { 3u, "the route leads through an unexplored system" }, { 4u, "no course can be set to it" } }) {
 		w.verdict = v;
-		verdict &= no(why) && w.trace == "allowed open add cost ";
+		verdict &= no(why) && w.trace == "allowed open add cost add2 cost2 ";
 	}
 	w.verdict = 0;
-	Check(verdict, "rules: too little fuel, out of range, an unexplored system on the way");
+	Check(verdict, "rules: too little fuel, out of range, an unexplored system on the way; the course through explored systems fails too, and the first one's reason stands");
+	// As 0x16BAD0E to 0x16BADA6 has it: that course is tried only when the first fails, and is taken when it does not.
+	bool explored = true;
+	for (const std::uint32_t v : { 1u, 2u, 3u }) {
+		w.verdict = v;
+		w.explored = 0;
+		w.fuel = 12;
+		explored &= go(1) && made(20) && w.trace == "allowed open add cost add2 cost2 copy cost cost Land pay " && Logged(" fuel=20 ");
+	}
+	w.verdict = 0;
+	w.fuel = 12;
+	explored &= go(1) && made(12) && w.trace == "allowed open add cost cost Land pay ";
+	w.legs = 3;
+	w.verdict = 3;
+	explored &= go(1) && made(20) && w.trace == "allowed open add cost add2 cost2 copy cost cost Land pay ";
+	w.legs = 1;
+	w.explored = 3;
+	w.verdict = 0;
+	w.fuel = 12;
+	Check(explored, "rules: a course that fails is tried through explored systems only, as the star map does, and that one's fuel is paid; a course that works is not");
 
 	// The travel button's own tests (0x16BB6C0).
 	const auto with = [&](std::uint32_t mask, std::uint32_t legStar) { w.mask = mask, w.legStar = legStar; };
@@ -556,7 +602,7 @@ static void TestTrips()
 	w.steps = vanilla;
 	w.steps.cost = 0;
 	w.verdict = 2;
-	const bool range = go(1) && made(12) && w.trace == "allowed open add cost Land pay ";  // the one behind the undocking is another call of the star map
+	const bool range = go(1) && made(12) && w.trace == "allowed open add add2 cost2 cost Land pay ";  // the one behind the undocking is another call of the star map
 	w.steps = vanilla;
 	w.verdict = 0;
 	w.steps.add = 0;

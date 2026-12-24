@@ -197,6 +197,7 @@ namespace ls
 		kRule_CourseEnd,
 		kRule_CourseAdd,
 		kRule_CourseCost,
+		kRule_CourseCopy,
 		kRule_Undock,
 		kRule_Pay,
 		kRule_FuelShip,
@@ -233,7 +234,7 @@ namespace ls
 		kRule_TextDocked,
 		kRuleRowCount
 	};
-	inline constexpr std::uint32_t kRuleRangeCount = 11;
+	inline constexpr std::uint32_t kRuleRangeCount = 19;
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;

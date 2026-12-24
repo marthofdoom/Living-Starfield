@@ -89,10 +89,10 @@ namespace
 	// The engine's travel rules (travel/Rules.h). The redirects lie at the start of the engine's functions: to the plugin they are
 	// another mod's jumps, which it follows. They are out while it looks at data load.
 	bool          g_allows = true, g_open = true, g_otherDocked = false;
-	std::uint32_t g_verdict = 0, g_paid = 0, g_paidElsewhere = 0, g_controlMask = 0xFFFFFFFF;
+	std::uint32_t g_verdict = 0, g_explored = 3, g_paid = 0, g_paidElsewhere = 0, g_controlMask = 0xFFFFFFFF;
 	int           g_shipRefs = 0, g_courses = 0, g_texts = 0;
 	std::string   g_order;
-	std::uint8_t  g_legs[0x28];
+	std::uint8_t  g_legs[2][0x28];  // of the first course and of the one through explored systems
 	constexpr std::uint32_t kElsewhere = 0x16CD570;  // code of the game that nothing calls here
 	void RuleModel()
 	{
@@ -122,21 +122,33 @@ namespace
 			g_order += "make ";
 			Put<std::uint32_t>(course, 0, 11);
 			Put<std::uint32_t>(course, 4, g_whereabouts);
+			Put<std::uint32_t>(course, 0x68, 1);
 			return ++g_courses, course;
 		}));
 		over(0x1560110, reinterpret_cast<const void*>(+[](void*) { g_order += "end ", --g_courses; }));
 		over(0x2104FF0, reinterpret_cast<const void*>(+[](std::uint8_t* course, std::uint32_t body) -> std::uint32_t {
-			g_order += "add ";
-			Put<std::uint32_t>(g_legs, 0, 11);
-			Put<std::uint32_t>(g_legs, 4, body);
+			const bool second = Get<std::uint32_t>(course, 0x68) == 2;
+			g_order += second ? "add2 " : "add ";
+			auto* const legs = g_legs[second];
+			Put<std::uint32_t>(legs, 0, 11);
+			Put<std::uint32_t>(legs, 4, body);
+			Put<std::uint8_t>(legs, 8, (second ? g_explored : g_verdict) == 0);
 			Put<std::uint32_t>(course, 0x28, 1);
-			Put<void*>(course, 0x30, g_legs);
+			Put<void*>(course, 0x30, legs);
 			return 0;
 		}));
 		over(0x21058F0, reinterpret_cast<const void*>(+[](std::uint8_t* course) {
-			g_order += "cost ";
-			Put<std::uint32_t>(course, 0x74, 35);
-			Put<std::uint32_t>(course, 0xE8, g_verdict);
+			const bool second = Get<std::uint32_t>(course, 0x68) == 2;
+			g_order += second ? "cost2 " : "cost ";
+			const bool explored = second || Get<void*>(course, 0x30) == g_legs[1];
+			Put<std::uint32_t>(course, 0x74, explored ? 50 : 35);
+			Put<std::uint32_t>(course, 0xE8, explored ? g_explored : g_verdict);
+		}));
+		over(0x2104D10, reinterpret_cast<const void*>(+[](std::uint8_t* to, const std::uint8_t* from) -> void* {
+			g_order += "copy ";
+			g_badShipCalls += Get<std::uint32_t>(from, 0xE8) != 0 || Get<std::uint32_t>(from, 0x68) != 2;
+			Put<void*>(to, 0x30, Get<void*>(from, 0x30));
+			return to;
 		}));
 		over(0x2138E90, reinterpret_cast<const void*>(+[](void* ship) { g_order += "undock ", g_badShipCalls += ship != g_dockedShip, g_otherDocked = false; }));
 		over(0x210ED60, reinterpret_cast<const void*>(+[](void* ship, const void* cost) {
@@ -292,6 +304,15 @@ namespace
 		Put<std::uint8_t>(Image(), 0x5EAA5AE, 0);
 		Check(combat && closed && fuel && range && farOff && power && g_lands.size() == 3 && g_paid == 0 && Balanced(),
 			"maptrip: combat, a closed place, too little fuel, out of range, far travel switched off, no power: refused with the game's words where it has some, nothing paid");
+
+		// The course fails, the one through explored systems does not: the star map takes that one, and so do we.
+		g_verdict = 3;
+		g_explored = 0;
+		Trip();
+		Check(going(4) && g_order == "allowed make add cost make add2 cost2 copy end cost pay end " && g_paid == 50 && Balanced() && Logged(" fuel=50 "),
+			"maptrip: a route through an unexplored system: the star map's second course, through explored ones, is taken and paid");
+		g_verdict = 0;
+		g_explored = 3;
 	}
 
 	// Patches of other mods in the star map's code, planted between trips.

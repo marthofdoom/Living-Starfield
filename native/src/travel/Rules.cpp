@@ -15,10 +15,15 @@ namespace ls::travel
 		constexpr std::size_t kCourse_Body = 0x4;
 		constexpr std::size_t kCourse_LegCount = 0x28;
 		constexpr std::size_t kCourse_Legs = 0x30;
+		constexpr std::size_t kCourse_Mode = 0x68;
 		constexpr std::size_t kCourse_Cost = 0x70;
 		constexpr std::size_t kCourse_Fuel = 0x74;
 		constexpr std::size_t kCourse_Verdict = 0xE8;
 		constexpr std::size_t kLegSize = 0x28;  // star +0, body +4
+		constexpr std::size_t kLeg_Reached = 0x8;  // u8
+		constexpr std::size_t kCourseRoom = 0x100;
+
+		constexpr std::uint32_t kMode_Explored = 2;  // 1, as 0x2104ED0 makes it: through unexplored systems too
 
 		constexpr std::uint32_t kControl_Orbit = 0x100;
 		constexpr std::uint32_t kControl_GravJump = 0x4000;
@@ -168,6 +173,8 @@ namespace ls::travel
 		set(e.makeCourse, kRule_CourseMake);
 		set(e.endCourse, kRule_CourseEnd);
 		set(e.costCourse, kRule_CourseCost);
+		set(e.addBody, kRule_CourseAdd);
+		set(e.copyCourse, kRule_CourseCopy);
 		set(e.undock, kRule_Undock);
 		set(e.payingShip, kRule_FuelShip);
 		set(e.refOfHandle, kRule_RefOfHandle);
@@ -207,6 +214,7 @@ namespace ls::travel
 		case RuleSays::NoControl: return "travel is switched off now";
 		case RuleSays::Closed: return "the place is closed to fast travel";
 		case RuleSays::There: return "you are at that body already";
+		case RuleSays::NoShip: return "there is no ship for the trip";
 		case RuleSays::NoCourse: return "no course can be set to it";
 		case RuleSays::Fuel: return "the ship holds too little fuel for the route";
 		case RuleSays::Range: return "a jump of the route is out of the ship's range";
@@ -256,10 +264,31 @@ namespace ls::travel
 		return allowed ? RuleSays::Go : RuleSays::NotAllowed;
 	}
 
+	const std::uint8_t* Rules::LastLeg() const
+	{
+		return Course<const std::uint8_t*>(kCourse_Legs) + (Course<std::uint32_t>(kCourse_LegCount) - 1) * kLegSize;
+	}
+
+	// 0x16BAD66 to 0x16BADA6: a course that fails, once more through explored systems only. The star map calls the functions here,
+	// not what a mod put in the place of its first two calls (ranges of kRuleSet).
+	void Rules::TryExplored(std::uint32_t body)
+	{
+		alignas(16) std::uint8_t second[kCourseRoom] = {};
+		e_.makeCourse(second);
+		std::memcpy(second + kCourse_Mode, &kMode_Explored, sizeof(kMode_Explored));
+		e_.addBody(second, body);
+		e_.costCourse(second);
+		if (game::At<std::uint32_t>(second, kCourse_Verdict) == 0) {
+			e_.copyCourse(room_, second);
+			verdict_ = 0;
+		}
+		e_.endCourse(second);
+	}
+
 	// 0x16BB6C0, the travel button: only for another body than the one the player is at.
 	RuleSays Rules::AskButton()
 	{
-		const auto* const last = Course<const std::uint8_t*>(kCourse_Legs) + (Course<std::uint32_t>(kCourse_LegCount) - 1) * kLegSize;
+		const auto* const last = LastLeg();
 		const auto        star = game::At<std::uint32_t>(last, 0), body = game::At<std::uint32_t>(last, 4);
 		const auto        here = Course<std::uint32_t>(kCourse_Body);
 		if (body == 0 || body == here) {
@@ -326,15 +355,22 @@ namespace ls::travel
 		if (steps_.cost) {
 			reinterpret_cast<CourseFn>(steps_.cost)(room_);
 		}
-		switch (Course<std::uint32_t>(kCourse_Verdict)) {
+		if (!ship_) {
+			return Say(RuleSays::NoShip);
+		}
+		if (Course<std::uint32_t>(kCourse_LegCount) == 0) {
+			return Say(RuleSays::NoCourse);
+		}
+		verdict_ = Course<std::uint32_t>(kCourse_Verdict);
+		if (game::At<std::uint8_t>(LastLeg(), kLeg_Reached) == 0) {
+			TryExplored(body);
+		}
+		switch (verdict_) {
 		case 0: break;
 		case 1: return Say(RuleSays::Fuel);
 		case 2: return Say(RuleSays::Range);
 		case 3: return Say(RuleSays::Unexplored);
 		default: return Say(RuleSays::NoCourse);
-		}
-		if (Course<std::uint32_t>(kCourse_LegCount) == 0) {
-			return Say(RuleSays::NoCourse);
 		}
 		return AskButton();
 	}

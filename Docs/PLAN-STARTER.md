@@ -768,7 +768,9 @@ Setting flag bit 5 ourselves does not fire the discovery event again (INFERRED f
 | player in a grav jump | 0x2116840, 0xB58D50, 0x211A7B0 | "the ship is in a grav jump" |
 | travel allowed now | 0x17E73D0 `(body, false, false, text)`: combat, encumbered, in the air, hostiles near, a script's lock, no ship, docked | the game's own text (a 16-byte string buffer it fills; a long one is freed with 0x22C7560) |
 | the place is open | 0x17E72D0 `(body, true)`, as the surface map asks (0x1688273) | the game's `sNoFastTravelToScriptBlock` |
+| a ship that can make it | 0x17E0490 (0x16BAD12) | "there is no ship for the trip" |
 | a course | 0x2104ED0 on a buffer of ours, 0x2104FF0 adds the body, 0x21058F0 counts fuel and range | verdict `+0xE8`: 1 too little fuel, 2 out of range, 3 an unexplored system; the add's own answers |
+| the same through explored systems, only when the last leg of that course is out of reach (`+0x8` of the leg 0: every verdict but 0) | a second course with `+0x68` = 2, the add, the count; verdict 0: 0x2104D10 puts it in the place of the first (0x16BAD66 to 0x16BADA6) | the first course's verdict stands |
 | the button's own locks | 0x22F7380 masks 0x4000 (grav jump) and 0x8000 (far travel); in cruise the power of the grav drive | the game's texts |
 | cast off | 0x2138E90 of the docked ship the player last flew | |
 | land | `Land` 0x17DEC70 | the game's refusal; nothing is paid |
@@ -1044,7 +1046,7 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | S-land (stage W7) | T5 | no direct trips to known sites (6.6); one log line. No player message until the map screen ships: nothing a player can use is missing before. The dev build has no seats of its own then |
 | settings | none (no patch) | as today |
 
-**Log and follow** (W7; `Kind::Followed`, `travel::FollowRules`). For the travel rules of 6.6 the rule above would be wrong: a mod that switches fuel or a lock off by a patch changes vanilla travel, and our trips must change with it. It covers only the 24 entry points and 5 places of the star map that `core/RuleRows.cpp` lists; every seat we write, and every other function, keeps "a changed byte refuses the group". At load the ids are checked and must resolve to the known addresses; the bytes are read at data load (log only) and again before each trip:
+**Log and follow** (W7; `Kind::Followed`, `travel::FollowRules`). For the travel rules of 6.6 the rule above would be wrong: a mod that switches fuel or a lock off by a patch changes vanilla travel, and our trips must change with it. It covers only the 25 entry points and 5 places of the star map that `core/RuleRows.cpp` lists; every seat we write, and every other function, keeps "a changed byte refuses the group". At load the ids are checked and must resolve to the known addresses; the bytes are read at data load (log only) and again before each trip:
 
 | Found | Then |
 |---|---|
@@ -1054,9 +1056,9 @@ For every seat and every function or global used: id -> RVA, then bytes, then ca
 | **a call of the star map** (0x16BA64D, 0x16BA68E, 0x16BA69D, 0x16BC20C): `E8` into other executable memory | our step calls that target |
 | ... five NOPs | the step is left out. No allowed test, no fuel count, no payment; without the add there is no course, so no trip: the star map's button is dead then too |
 | **the branch** 0x16BA65B `84 C0 75 1B`: always taken, or two NOPs | the answer of 0x17E73D0 is always yes, or always no |
-| anything else, or a changed byte in the 11 ranges around them (the button's own tests, the layout of the course) | no trip: `LS !!!! no trips to sites: <what> at 0x...: bytes [..], expected [..]: not understood`, and at a trip one player message |
+| anything else, or a changed byte in the 19 ranges around them (the button's own tests, the second course, the layout of the course) | no trip: `LS !!!! no trips to sites: <what> at 0x...: bytes [..], expected [..]: not understood`, and at a trip one player message |
 
-Each followed place gives one line, `LS trips to sites follow a changed place: ...`, at data load and at each trip. After a NOPed 0x16BA69D the fuel is still counted: vanilla counts again in 0x16BC1DB, which is not one of the followed places. INFERRED: a mod's code behind a jump keeps the function's arguments; that is what a hook does.
+Each followed place gives one line, `LS trips to sites follow a changed place: ...`, at data load and at each trip. After a NOPed 0x16BA69D the fuel is still counted: the add (0x2104FF0) counts too, and vanilla counts once more in 0x16BC1DB. INFERRED: a mod's code behind a jump keeps the function's arguments; that is what a hook does.
 
 Near jumps come from SFSE's branch pool; every write goes through `ReplaceBytes` (one locked 8-byte exchange per seat; READ: each rel32 field of the 20 seats lies inside one 64-byte line).
 

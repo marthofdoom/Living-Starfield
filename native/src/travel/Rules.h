@@ -26,6 +26,7 @@ namespace ls::travel
 	using ControlFn = bool (*)(void* controls, std::uint32_t mask);         // 0x22F72E0, 0x22F7380
 	using CourseFn = void* (*)(void* course);                               // 0x2104ED0; 0x1560110 and 0x21058F0, whose result is not used
 	using CourseAddFn = std::uint32_t (*)(void* course, std::uint32_t body);  // 0x2104FF0
+	using CourseCopyFn = void* (*)(void* to, const void* from);             // 0x2104D10: the legs, and counts again
 	using ShipFn = void (*)(void* ship);                                    // 0x2138E90
 	using PayFn = void (*)(void* ship, const void* cost);                   // 0x210ED60
 	using PayingShipFn = void** (*)(void** out);                            // 0x17E0490: a counted reference
@@ -60,6 +61,8 @@ namespace ls::travel
 		OpenFn               open = nullptr;
 		ControlFn            orbitControl = nullptr, travelControl = nullptr;
 		CourseFn             makeCourse = nullptr, endCourse = nullptr, costCourse = nullptr;
+		CourseAddFn          addBody = nullptr;
+		CourseCopyFn         copyCourse = nullptr;
 		ShipFn               undock = nullptr;
 		PayingShipFn         payingShip = nullptr;
 		RefOfHandleFn        refOfHandle = nullptr;
@@ -96,6 +99,7 @@ namespace ls::travel
 		NoControl,   // a script or a menu has switched off what this trip needs
 		Closed,      // the body is closed to fast travel
 		There,       // in space at that body, without a ship to land with
+		NoShip,      // none that could make the course
 		NoCourse,    // the star map could not set one either
 		Fuel,        // the route needs more than the ship holds
 		Range,       // a jump of the route is longer than the ship can make
@@ -129,16 +133,19 @@ namespace ls::travel
 	private:
 		RuleSays Say(RuleSays says, const char* const* text = nullptr);
 		RuleSays AskGame(std::uint32_t body);
+		void     TryExplored(std::uint32_t body);
 		RuleSays AskButton();
 		template <class T>
 		T Course(std::size_t offset) const
 		{
 			return game::At<T>(room_, offset);
 		}
+		const std::uint8_t* LastLeg() const;  // of a course that has one
 
 		const RuleEngine& e_;
 		Steps             steps_;
 		bool              course_ = false;
+		std::uint32_t     verdict_ = 0;     // of the course the star map would take
 		void*             ship_ = nullptr;  // the one that pays; counted
 		std::string       why_;
 		alignas(16) std::uint8_t room_[0x100] = {};  // the engine's course: 0xF0 bytes
