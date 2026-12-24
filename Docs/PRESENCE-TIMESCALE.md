@@ -56,7 +56,7 @@ Each body record holds a spin in turns per standard day (`PNDT`, float at offset
 | Pluto | 153 | 51 | 153 | 109% |
 | **Venus** | **5,832 (243 days)** | **800 (33 days)** | **2,400 (100 days)** | **17 times** |
 
-- Of 1,726 body records, 1,004 have no spin value (nearly all moons) and count as 24 hours. Of the rest, 394 turn faster than Earth and nearly all others have days of 24 to 72 hours.
+- Of the 1,765 body records (`PNDT`) in Starfield.esm, 1,043 have no spin value (925 moons, 72 stations, 46 planets) and count as 24 hours. Of the rest, 394 turn faster than Earth and nearly all others have days of 24 to 72 hours.
 - **Only Venus, Pluto and Alchiba V (77 hours) have days longer than 72 hours.** Shattered Space and the other add-ons have no day longer than 24 hours.
 
 ### 2.3 The running clock and travel

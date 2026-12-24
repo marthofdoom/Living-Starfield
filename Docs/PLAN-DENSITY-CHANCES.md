@@ -118,7 +118,7 @@ tools/
   density_report.py            reads the test log, prints the table of section 6.4
 ```
 
-Rules: `Limits.h`, `Apply` arithmetic, `PairWrite.h`, `FrameGate.h`, `LoadWatch.h` have no OS calls and run in `HostTest` on Linux. No file over about 400 lines. The release DLL linked no patch code in this plan's stages; since `PLAN-STARTER.md` W2 it writes the 13 seats of that plan, and `build.sh` checks that only `core/PatchMemory.cpp` names `VirtualProtect` and only `core/Seats.cpp` calls `ReplaceBytes`.
+Rules: `Limits.h`, `Apply` arithmetic, `PairWrite.h`, `FrameGate.h`, `LoadWatch.h` have no OS calls and run in `HostTest` on Linux. No file over about 400 lines. The release DLL linked no patch code in this plan's stages; since `PLAN-STARTER.md` W2 it writes the seats of that plan (20 in the release DLL, 22 in the dev DLL), and `build.sh` checks that only `core/PatchMemory.cpp` names `VirtualProtect` and only `core/Seats.cpp` calls `ReplaceBytes`.
 
 ---
 
