@@ -45,6 +45,20 @@ Scripts of this pass: `_local/research-tools/procgen/g1rev/` (`c1_census.py`, `c
 
 **Deferred task: a functional extractor (marth, 2026-12-23).** G1.1's automatic extractor finds joins and contents well but fails every room-boundary measure (round 4, `procgen-g1` 7fdb402). G1.2 therefore measures from hand-traced sites. A fully working extractor stays on the list, deferred: marth expects the full mod to need it. Restart from round 4's README and the viewer's overlays.
 
+## The generator works as the professions do (marth, 2026-12-23)
+
+The generator is an architect, a structural and building-services engineer and an interior designer who have been asked to design structures similar to the vanilla ones. It works the way those professions do, in their order, and each step uses that profession's real definitions and standards (cited, in one definitions file the extractor shares; a TUNING number only where design has no answer):
+
+1. **Brief and program (architect).** What the facility is for, who holds it, how many people, which spaces it needs and their sizes and adjacencies, from the site type and faction.
+2. **Site analysis.** Terrain, access, the entrances the exterior allows, orientation.
+3. **Massing and zoning.** Footprint, storeys, public/private/service zones, where the secure core sits.
+4. **Circulation.** Corridors, stairs, lifts, egress and the loops, with real widths and clearances.
+5. **Structure and services (engineer).** Spans, floor-to-floor heights, shafts, ducts, power, life support, airlocks; what a building of that size needs to function.
+6. **Interior design.** Each room's layout by its use: furniture, work surfaces, storage, lighting, finishes, the hand-placed look, dressed by the holder's faction.
+7. **Review.** Code-style checks (reachability, egress, clearances), then the game's own rules (keys, secrets, combat spaces, story).
+
+Game needs (keys, combat rooms, secrets, story beats) are part of the brief, met inside the design, never by breaking its logic.
+
 ## R1. What reading the data settled today
 
 1. **Kit pieces pivot at the centre of their 4 m cell, and a doorway sits 2 m from its plug's origin (DATA, `x2_pivot.py`).** Over the 67 sample sites, 422 of 431 wall doors that lie about 2 m from a `*RmSmWallMid_PlugA/B` piece sit at exactly (-2, 0, 0) m in that piece's own frame, at the same height. The floor piece `IndIntRmSmMidBot01` is centred on its origin (mesh bounds -1.7 to +1.7 m; the mesh file's scale is 4.0). So a region's lattice is read straight from piece origins and headings, a wall piece names the cell face it closes, and a plug names the face it opens. This is what makes a cell-and-face reading of a vanilla site possible, and it sharpens finding 1 of section 0 (the offsets seen there are the origins of different regions).
