@@ -696,24 +696,202 @@ static void TestTrips()
 	};
 	w.requests = false;
 	w.setsBody = 0;
-	// The game's own switch then: bit 0 of the player's +0xF64, and no other. Nothing before has touched it.
-	bool switches = w.player.b[0xF64] == 0;
-	w.player.b[0xF64] = 0x6;
 	const bool body = half();
-	switches &= w.player.b[0xF64] == 0x7 && !Logged("still makes them");
-	w.player.b[0xF64] = 0;
-	w.holds = false;
-	t.Open(w.Forms(), w.Land(), w.Rules(), [](std::uint32_t thread) { world->charged += thread == 11; });
-	switches &= half() && w.player.b[0xF64] == 0;
-	w.holds = true;
-	t.Open(w.Forms(), w.Land(), w.Rules(), [](std::uint32_t thread) { world->charged += thread == 11; });
-	Check(switches, "trip: saves are stopped with the game's own switch only when a landing fails halfway, and not at all when it is not there");
+	const bool untold = w.player.b[0xF64] == 0;  // no route for a message: a block nobody hears of is none
 	w.setsBody = 0x1001;
 	w.keepsPlace = false;
 	const bool place = half();
 	w.setsBody = 0;
 	w.requests = true;
 	Check(body && place, "trip: a refusal that leaves the planet changed is a fault: the log tells what was before, and the player gets a message");
+	{
+		// The game's own switch then: bit 0 of the player's +0xF64. It lasts as long as its cause, and the player hears of it all the while.
+		static std::vector<std::string> said;
+		static void*                    someone = &w;
+		const auto                      route = [&] {
+			notice::Reset();
+			notice::Route r;
+			r.makeString = [](void** slot, const char* text, bool) -> void* { return *slot = const_cast<char*>(text), slot; };
+			r.source = []() -> void* { return nullptr; };
+			r.send = [](void*, notice::Carrier* c) { said.emplace_back(static_cast<const char*>(c->event->text)); };
+			r.release = [](void**) {};
+			r.player = &someone;
+			notice::SetRoute(r);
+			said.clear();
+		};
+		std::uint8_t&  bits = w.player.b[0xF64];
+		travel::World  at{ 1, 1 };
+		std::uint64_t  now = 1000;
+		const auto     step = [&](std::uint64_t later = 16) {
+			t.Watch(at, now += later);
+			notice::Frame(at.loads);
+		};
+		const auto open = [&] { t.Open(w.Forms(), w.Land(), w.Rules(), [](std::uint32_t thread) { world->charged += thread == 11; }); };
+		// Fails from the player's place 0x1001, with `was` in the byte before.
+		const auto fails = [&](std::uint8_t was, std::uint32_t here = 0x1001) {
+			t.Start();
+			open();
+			route();
+			w.here = here;
+			bits = was;
+			step();
+			w.requests = false;
+			const bool ok = go(1) && t.Says() == TripSays::Halfway;
+			w.requests = true;
+			step();
+			return ok;
+		};
+		// A trip that starts from where things are now, and the arrival.
+		const auto again = [&](std::uint64_t identity) {
+			w.calls.clear();
+			w.trace.clear();
+			w.paid = 0;
+			const bool ok = t.Ask(identity, 1);
+			frame();
+			drain();
+			return ok && t.Says() == TripSays::Going && clean() && w.player.b[game::kPlayer_TravelPending] == 1;
+		};
+		const auto arrive = [&](std::uint32_t body) {
+			w.here = body;
+			w.player.b[game::kPlayer_TravelPending] = 0;
+		};
+		const std::string held = notice::Text(notice::kFault_TripHoldsSaves), bad = notice::Text(notice::kFault_TripHalfway);
+		const auto        told = [&](const std::string& what, std::size_t times) { return static_cast<std::size_t>(std::count(said.begin(), said.end(), what)) == times && said.size() == times; };
+
+		bool ok = untold && fails(0x6) && bits == 0x7 && told(held, 1);
+		w.holds = false;
+		ok &= fails(0) && bits == 0 && told(bad, 1) && Logged("the game still makes them");
+		w.holds = true;
+		Check(ok, "halfway: saves are stopped with the game's own switch, not when it is not there or when nobody can be told; the message says which");
+
+		ok = fails(0x4) && bits == 0x5;
+		for (int i = 0; i < 50; ++i) step();
+		ok &= bits == 0x5 && told(held, 1) && again(1);
+		step();
+		ok &= bits == 0x5;  // under way
+		arrive(0x1002);
+		step();
+		ok &= bits == 0x4 && Logged("is put right by a later trip: the game saves again");
+		step(10 * travel::Halfway::kAgainMs);
+		Check(ok && told(held, 1), "halfway: a later trip of ours that arrives gives the game its saves back, in the frame of the arrival, and the messages end");
+
+		ok = fails(0) && bits == 1;
+		SetLe<std::uint32_t>(w.planetState.b + game::kPlanetState_Body, 0x1003);  // the star map lands somewhere else
+		SetLe(w.planetState.b + game::kPlanetState_Place, 2.0);
+		w.player.b[game::kPlayer_TravelPending] = 1;
+		step();
+		ok &= bits == 1;
+		arrive(0x1003);
+		step();
+		ok &= bits == 0;
+		ok &= fails(0) && bits == 1;
+		w.here = 0x1005;  // away through space, without a landing: the planet state still names the other body
+		step();
+		w.player.b[game::kPlayer_TravelPending] = 1;
+		step();
+		w.player.b[game::kPlayer_TravelPending] = 0;
+		step();
+		Check(ok && bits == 1, "halfway: so does one of the star map's; not one that leaves the planet state as it is");
+
+		// Refused at another place of the body the player is at: the bodies say nothing then.
+		ok = fails(0, 0x1002) && bits == 1;
+		step();
+		step();
+		ok &= bits == 1;
+		w.player.b[game::kPlayer_TravelPending] = 1;  // through a door
+		step();
+		w.player.b[game::kPlayer_TravelPending] = 0;
+		step();
+		ok &= bits == 1;
+		w.player.b[game::kPlayer_TravelPending] = 1;
+		SetLe(w.planetState.b + game::kPlanetState_Place, 3.0);
+		step();
+		ok &= bits == 1;
+		w.player.b[game::kPlayer_TravelPending] = 0;
+		step();
+		ok &= bits == 0;
+		ok &= fails(0, 0x1002) && bits == 1 && again(1);  // the same place, and this time it works
+		arrive(0x1002);
+		step();
+		Check(ok && bits == 0, "halfway: refused on the player's own body: a trip that sets the place again ends it, a travel request that does not leaves it");
+
+		// Whose bit it is.
+		ok = fails(0x1) && bits == 1 && told(bad, 1) && again(1);
+		arrive(0x1002);
+		step();
+		ok &= bits == 1 && Logged("is put right by a later trip") && !Logged("the game saves again");
+		ok &= fails(0) && bits == 1;
+		bits = 0x3;  // SetInChargen(true, true, false)
+		step();
+		ok &= Logged("a script holds the saves now as well") && again(1);
+		arrive(0x1002);
+		step();
+		Check(ok && bits == 0x3, "halfway: a script's own bit stays, whether it was there before ours or came later");
+		ok = fails(0) && bits == 1;
+		bits = 0;  // SetInChargen(false, false, false)
+		step();
+		ok &= bits == 0 && Logged("a script has allowed saves again: one made now is a bad one") && said.size() == 2 && said.back() == bad;
+		bits = 1;  // and later its own true
+		step(travel::Halfway::kAgainMs);
+		ok &= said.size() == 3 && said.back() == bad && again(1);
+		arrive(0x1002);
+		step();
+		Check(ok && bits == 1, "halfway: a script that allows saves has its way, and the player hears that one made now is a bad one; what it sets later is its own");
+
+		// Every few minutes, until it is over.
+		ok = fails(0);
+		for (std::uint64_t i = 0; i < 60; ++i) step(travel::Halfway::kAgainMs / 4);
+		ok &= travel::Halfway::kAgainMs <= 300000 && told(held, 16) && bits == 1;
+		w.player.b[game::kPlayer_TravelPending] = 1;  // a request that never ends does not silence it
+		for (std::uint64_t i = 0; i < 4; ++i) step(travel::Halfway::kAgainMs / 4);
+		w.player.b[game::kPlayer_TravelPending] = 0;
+		Check(ok && told(held, 17), "halfway: the message comes again every three minutes while the saves are held");
+
+		// Another world: the byte is the save's then, also when a script had set it there.
+		ok = true;
+		for (const std::uint8_t saved : { 0x0, 0x1 }) {
+			ok &= fails(0) && bits == 1;
+			++at.loads;
+			SetLe<std::uint32_t>(w.planetState.b + game::kPlanetState_Body, 0x1001);
+			SetLe(w.planetState.b + game::kPlanetState_Place, 9.0);
+			bits = saved;
+			step();
+			ok &= bits == saved && Logged("is over: another world is there");
+			step(10 * travel::Halfway::kAgainMs);
+			ok &= bits == saved && told(held, 1);
+		}
+		ok &= fails(0) && bits == 1;
+		t.OtherWorld();  // a reset, then the new game's script
+		SetLe<std::uint64_t>(w.player.b + game::kRef_Cell, 0);
+		bits = 0;
+		step();
+		bits = 1;
+		SetLe(w.player.b + game::kRef_Cell, reinterpret_cast<std::uint64_t>(&w.cell));
+		SetLe<std::uint32_t>(w.planetState.b + game::kPlanetState_Body, 0x1001);
+		step();
+		step();
+		ok &= bits == 1 && Logged("is over: another world is there");
+		Check(ok, "halfway: a load or a new game ends it, and the bit that is there then is not ours to clear");
+		ok = fails(0) && bits == 1;
+		++at.loads;  // the load failed: the old world is still there
+		step();
+		step(travel::Halfway::kAgainMs);
+		ok &= bits == 1 && told(held, 2) && again(1);
+		arrive(0x1002);
+		step();
+		Check(ok && bits == 0, "halfway: a load that failed leaves it as it was: the messages go on, and a later trip ends it");
+
+		ok = fails(0x2) && bits == 3;
+		t.GiveUp();
+		ok &= bits == 2 && Logged("nobody would tell the player any more") && fails(1) && bits == 1;
+		t.GiveUp();
+		Check(ok && bits == 1, "halfway: when the frame job gives up, our bit goes and a script's stays");
+		notice::Reset();
+		t.Start();
+		open();
+		bits = 0;
+		w.here = 0x1001;
+	}
 
 	// The engine runs the frame job, or another drain, inside Land: the trip is under way and stays so.
 	static Traveler*     trip = nullptr;

@@ -22,8 +22,10 @@ namespace ls::notice
 			"Living Starfield: more sites are kept than its limit, none may go. See LivingStarfield.log",
 			"Living Starfield: no trip to the site, another mod changed the game's travel code. See LivingStarfield.log",
 			"Living Starfield: the trip failed halfway, load a save from before the trip. See LivingStarfield.log",
+			"Living Starfield: no saving since a trip failed halfway. Load an older save or land elsewhere. See LivingStarfield.log",
 		};
 		constexpr std::uint32_t kLasting = (1u << kLastingFaults) - 1;
+		constexpr std::uint32_t kEachTime = 1u << kFault_TripHalfway | 1u << kFault_TripHoldsSaves;
 
 		std::atomic<std::uint32_t> g_raised{ 0 };
 		// The frame job only.
@@ -57,6 +59,7 @@ namespace ls::notice
 	}
 
 	void SetRoute(const Route& route) { g_route = route; }
+	bool CanTell() { return g_route.send != nullptr; }
 
 	void Frame(std::uint32_t loadStamp)
 	{
@@ -69,7 +72,7 @@ namespace ls::notice
 			return;
 		}
 		const std::uint32_t raised = g_raised.fetch_and(kLasting, std::memory_order_acq_rel) & ~g_sent;
-		g_sent |= raised;
+		g_sent |= raised & ~kEachTime;
 		for (std::uint32_t i = 0; i < kFaultCount; ++i) {
 			if (raised & (1u << i)) {
 				log::Line("LS message%s: %s", g_route.send ? "" : " not sent, no route", kText[i]);

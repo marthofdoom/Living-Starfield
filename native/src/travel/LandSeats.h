@@ -25,4 +25,9 @@ namespace ls::travel
 	std::string     LastTripWhy();  // for the player: the game's own words where it gives some
 
 	void OnDrain(std::uint32_t thread);  // seat T5, after the original
+
+	// The frame job: what a landing refused halfway has left behind.
+	void WatchTrips(const World& world, std::uint64_t ms);  // every frame
+	void OtherWorld();                                      // a game reset has ended
+	void GiveUp();                                          // the frame job has failed and will not run again
 }

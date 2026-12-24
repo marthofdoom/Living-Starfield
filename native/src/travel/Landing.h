@@ -66,7 +66,76 @@ namespace ls::travel
 	{
 		return before.body != after.body || before.place[0] != after.place[0] || before.place[1] != after.place[1];
 	}
-	// Then: no save of any kind, an autosave neither, until one is loaded or a new game begins. It is the game's own switch, the one
-	// Game.SetInChargen sets for a script: a save written now would name two places. False: the switch is not there, saves go on.
-	bool HoldSaves(const LandEngine& engine);
+	struct World  // changes with every load begun and every campaign or state made: no trip leads from one to another
+	{
+		std::uint32_t loads = 0, states = 0;
+		bool          operator==(const World&) const = default;
+	};
+
+	// From such a refusal until it is put right. A save written then would name two places, so the game's own switch holds every
+	// save back, an autosave too: bit 0 of the player's byte +0xF64, which Game.SetInChargen sets for scripts. A block that nobody
+	// hears of costs the player hours, so it never stays longer than its cause, and the caller tells of it again and again.
+	//
+	// Put right: a later trip has ended, and the planet state names the body the player is at. A load and a new game put it right as
+	// well: no save holds our bit (0x1A491F0 reads the byte from the save), and a reset clears it (0x1A4C151).
+	//
+	// The bit is taken back only when it is ours: it was clear when we set it, and it has not changed since. A script that calls
+	// SetInChargen stores all three switches of the byte. Bit 0 gone: it wants saves. Another switch changed and bit 0 still there: it
+	// wants none either, and the bit is its own from then on. What cannot be seen: a script that asks for just what is there already.
+	//
+	// The engine main thread only: Begin and Landed behind a landing, the rest in the frame job.
+	class Halfway
+	{
+	public:
+		enum class Saves : std::uint8_t
+		{
+			GoOn,        // the switch is not there, or nobody would be told
+			Held,        // by us
+			HeldBefore,  // by a script: its bit, not ours
+		};
+		enum class News : std::uint8_t
+		{
+			None,
+			Again,    // kAgainMs have gone by: tell the player again
+			Lifted,   // the bit is gone, and it was not us: a script, or a reset
+			Taken,    // a script holds the saves now as well
+			Righted,  // it is over, and the bit is gone if it was ours
+			Loaded,   // it is over: another world
+		};
+		static constexpr std::uint64_t kAgainMs = 180000;  // TUNING: little play is lost when the first message was missed
+
+		void  Reset() { *this = Halfway{}; }
+		// `after`: the state behind the refusal; `at`: the body the player is at. `tells`: there is a way to tell the player.
+		Saves Begin(const LandEngine& engine, const LandState& after, std::uint32_t at, bool tells);
+		void  Landed() { landed_ = true; }  // a later landing of ours has asked for the travel
+		// Every frame. `world`: another one was loaded or made; `now`: any clock.
+		News  Step(const LandEngine& engine, game::CurrentBodyFn body, const World& world, std::uint64_t nowMs);
+		void  OtherWorld() { look_ = open_; }  // a reset has ended
+		// Nobody will step any more: our bit is taken back at once. False: there was none.
+		bool  GiveUp(const LandEngine& engine);
+
+		bool Open() const { return open_; }
+		bool Ours() const { return ours_; }
+
+	private:
+		struct Spot
+		{
+			std::uint32_t body = 0;
+			double        place[2] = {};
+			bool          Is(const LandState& s) const { return s.body == body && s.place[0] == place[0] && s.place[1] == place[1]; }
+		};
+
+		bool          open_ = false, ours_ = false;
+		std::uint8_t  others_ = 0;      // the two other switches when we set ours
+		Spot          bad_;             // what the refusal left in the planet state
+		bool          apart_ = false;   // the player was at another body then
+		bool          landed_ = false;  // since: a landing of ours
+		bool          trip_ = false;    // since: any request for a travel
+		bool          look_ = false;    // the world may be another one
+		World         world_;           // of the last step, and what the planet state and the player said then
+		Spot          last_;
+		std::uint32_t lastAt_ = 0;
+		bool          timed_ = false;
+		std::uint64_t toldMs_ = 0;
+	};
 }

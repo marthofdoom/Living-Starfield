@@ -20,7 +20,8 @@ namespace ls::notice
 		kFault_NewerFile,
 		kFault_LedgerGrown,
 		kFault_TripRules,
-		kFault_TripHalfway,
+		kFault_TripHalfway,     // told whenever it is raised, not once for each load
+		kFault_TripHoldsSaves,  // the same, while we hold the game's saves back
 		kFaultCount
 	};
 	const char* Text(Fault fault);  // ASCII, at most 120 characters
@@ -58,8 +59,9 @@ namespace ls::notice
 	void Reset();
 	// Data load, before the first Frame. Never called when the group's check failed: then there is no message.
 	void SetRoute(const Route& route);
+	bool CanTell();  // there is a route
 	// The frame job, no load open: sends what is raised once the player object is there, each fault at most once per load
-	// stamp.
+	// stamp, but for the two of a trip that failed halfway: who raises those says how often.
 	void Frame(std::uint32_t loadStamp);
 
 #ifdef LS_DEV_DENSITYTEST

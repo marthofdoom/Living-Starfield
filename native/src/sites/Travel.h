@@ -58,6 +58,11 @@ namespace ls::sites
 		bool Posted() const { return step_.load(std::memory_order_acquire) == Step::Posted; }
 		void OnDrain(std::uint32_t stamp, std::uint32_t thread);
 
+		// The frame job, every frame, a trip under way or not: what a landing refused halfway has left behind (travel::Halfway).
+		void Watch(const travel::World& world, std::uint64_t nowMs);
+		void OtherWorld() { halfway_.OtherWorld(); }  // a game reset has ended
+		void GiveUp();                                // the frame job has failed and will not run again
+
 		static constexpr std::uint64_t kPatienceMs = 30000;
 
 	private:
@@ -70,6 +75,7 @@ namespace ls::sites
 			Running,  // the drain is at it
 		};
 		void End(TripSays says, const char* why);
+		void Tell();  // the player: what the refusal has left
 		void Land(std::uint32_t body, const travel::LandState& before, travel::Rules& rules, std::uint32_t thread);
 
 		save::FormEngine       forms_;
@@ -88,5 +94,6 @@ namespace ls::sites
 		double        longitude_ = 0, latitude_ = 0;
 		std::uint64_t postedMs_ = 0;
 		std::uint32_t tries_ = 0;
+		travel::Halfway halfway_;
 	};
 }

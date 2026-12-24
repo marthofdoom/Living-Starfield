@@ -43,6 +43,7 @@ namespace ls::sites
 		works_.store(false, std::memory_order_release);
 		step_.store(Step::Idle, std::memory_order_release);
 		says_.store(TripSays::Off, std::memory_order_release);
+		halfway_.Reset();
 	}
 
 	void Traveler::Open(const save::FormEngine& forms, const travel::LandEngine& land, const travel::RuleEngine& rules, ChargeFn charge)
@@ -164,10 +165,13 @@ namespace ls::sites
 			if (!travel::LandLeftHalfway(before, after)) {
 				return End(TripSays::Refused, why);
 			}
-			const bool held = travel::HoldSaves(land_);
+			using Saves = travel::Halfway::Saves;
+			std::uint32_t at = 0;
+			rules_.currentBody(&at);
+			const Saves saves = halfway_.Begin(land_, after, at, notice::CanTell());
 			log::Line("LS !!!! the landing was refused after the game had set body %u, place %.6f %.6f (before: %u, %.6f %.6f): the player is still where they were, load a save from before the trip; %s", after.body,
-				after.place[0], after.place[1], before.body, before.place[0], before.place[1], held ? "the game writes no save until then" : "a save made now is a bad one, and the game still makes them");
-			notice::Raise(notice::kFault_TripHalfway);
+				after.place[0], after.place[1], before.body, before.place[0], before.place[1], saves != Saves::GoOn ? "the game writes no save until then" : "a save made now is a bad one, and the game still makes them");
+			Tell();
 			return End(TripSays::Halfway, why);
 		}
 		// The star map pays first and then lands. We pay for a trip that is made: the game's own function takes the fuel, or takes
@@ -176,7 +180,33 @@ namespace ls::sites
 			log::Line("LS travel site=%016llX nothing is paid: the star map does not pay either", static_cast<unsigned long long>(identity_));
 		}
 		rules.Report();
+		halfway_.Landed();
 		charge_(thread);  // a trip like the star map's (16.3): the watcher charges it when the player is at another body
 		End(TripSays::Going, nullptr);
+	}
+
+	void Traveler::Tell() { notice::Raise(halfway_.Ours() ? notice::kFault_TripHoldsSaves : notice::kFault_TripHalfway); }
+
+	void Traveler::Watch(const travel::World& world, std::uint64_t nowMs)
+	{
+		using News = travel::Halfway::News;
+		switch (halfway_.Step(land_, rules_.currentBody, world, nowMs)) {
+		case News::None: break;
+		case News::Again: Tell(); break;
+		case News::Lifted:
+			log::Line("LS !!!! the landing refused halfway is not put right, but a script has allowed saves again: one made now is a bad one");
+			notice::Raise(notice::kFault_TripHalfway);
+			break;
+		case News::Taken: log::Line("LS the landing refused halfway is not put right, and a script holds the saves now as well: they stay off until it allows them"); break;
+		case News::Righted: log::Line("LS the landing refused halfway is put right by a later trip%s", halfway_.Ours() ? ": the game saves again" : ""); break;
+		case News::Loaded: log::Line("LS the landing refused halfway is over: another world is there"); break;
+		}
+	}
+
+	void Traveler::GiveUp()
+	{
+		if (halfway_.GiveUp(land_)) {
+			log::Line("LS !!!! the landing refused halfway is not put right, but nobody would tell the player any more: the game saves again, and a save made now is a bad one");
+		}
 	}
 }

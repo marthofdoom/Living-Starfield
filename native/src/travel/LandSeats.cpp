@@ -98,4 +98,8 @@ namespace ls::travel
 		}
 		g_trips.OnDrain(save::LoadsStarted(), thread);
 	}
+
+	void WatchTrips(const World& world, std::uint64_t ms) { g_trips.Watch(world, ms); }
+	void OtherWorld() { g_trips.OtherWorld(); }
+	void GiveUp() { g_trips.GiveUp(); }
 }

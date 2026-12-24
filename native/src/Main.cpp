@@ -254,6 +254,7 @@ namespace
 			} catch (...) {
 				g_stopped = true;
 				save::GiveUp();  // the guards would go on with a list of kept sites that no longer grows
+				travel::GiveUp();  // nobody would tell the player any more that the game's saves are held back
 				log::Line("LS !!!! the frame job failed (C++ exception): no more settings are applied until the game restarts, and every site is kept; mode=amnesty backfill=1");
 			}
 		}

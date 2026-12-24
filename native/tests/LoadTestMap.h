@@ -396,7 +396,8 @@ namespace
 		Plant(0x16BA68E, { 0xE8, 0x5D, 0xA9, 0xA4, 0x00 });
 		Check(g_lands.size() == 3 && Logged("travel rules, no course can be set to it") && Balanced(), "modtrip: a star map that sets no course any more: no trip either");
 
-		// Land refuses after it has set the planet: no save from then on, a fault, with a message; the next trip works.
+		// Land refuses after it has set the planet: no save from then on, a fault, with a message that comes again; the next trip that
+		// arrives gives the game its saves back.
 		const bool saves = Get<std::uint8_t>(g_player, 0xF64) == 0 && !Logged("saves go on");
 		g_messages.clear();
 		SetTravel(false);
@@ -406,10 +407,26 @@ namespace
 		Frames(2);
 		g_noTravel = false;
 		const bool half = Logged("LS !!!! the landing was refused after the game had set body") && Logged("refused: the game refused the landing halfway, no travel request") && g_paid == 0 && g_messages.size() == 1 &&
-		                  g_messages[0].find("the trip failed halfway, load a save from before the trip") != std::string::npos && Logged("the game writes no save until then") && Get<std::uint8_t>(g_player, 0xF64) == 1;
+		                  g_messages[0].find("no saving since a trip failed halfway") != std::string::npos && Logged("the game writes no save until then") && Get<std::uint8_t>(g_player, 0xF64) == 1;
+		const auto wait = [](std::uint64_t ms) {
+			for (const std::uint64_t end = g_clock + ms; g_clock < end; g_clock += 484) {
+				Frames(1);
+			}
+		};
+		wait(175000);
+		const bool once = g_messages.size() == 1;
+		wait(10000);
+		const bool again = once && g_messages.size() == 2 && g_messages[1] == g_messages[0] && Get<std::uint8_t>(g_player, 0xF64) == 1;
 		Trip();
-		Put<std::uint8_t>(g_player, 0xF64, 0);
+		Frames(2);
+		const bool under = Get<std::uint8_t>(g_player, 0xF64) == 1;
+		g_whereabouts = kBody;
+		SetTravel(false);
+		Frames(1);
+		const bool back = Get<std::uint8_t>(g_player, 0xF64) == 0 && Logged("is put right by a later trip: the game saves again");
+		wait(400000);
 		Check(half && saves && g_lands.size() == 5 && g_paid == 35 && Balanced(), "modtrip: refused after the planet was set: no fuel, no more saves, a fault in the log and one message; the next trip works");
+		Check(again && under && back && g_messages.size() == 2, "modtrip: the message comes again after three minutes; the next trip that arrives gives the game its saves back, and there are no more");
 	}
 #endif
 }

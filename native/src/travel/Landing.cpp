@@ -65,15 +65,105 @@ namespace ls::travel
 		return after.body != body ? "body not set" : nullptr;
 	}
 
-	bool HoldSaves(const LandEngine& engine)
+	namespace
 	{
-		constexpr std::size_t  kPlayer_Switches = 0xF64;  // u8: bit 0 no saves (0x1846F6E, 0x20149D2)
-		constexpr std::uint8_t kNoSaves = 0x1;
-		void* const            player = engine.canHoldSaves ? Read<void*>(engine.player, 0) : nullptr;
+		constexpr std::size_t  kPlayer_Switches = 0xF64;  // u8, one bit for each argument of SetInChargen (0x20149C0)
+		constexpr std::uint8_t kNoSaves = 0x1;            // read by 0x1846F6E
+		constexpr std::uint8_t kOtherSwitches = 0x6;
+
+		std::atomic_ref<std::uint8_t> Switches(void* player) { return std::atomic_ref<std::uint8_t>(static_cast<std::uint8_t*>(player)[kPlayer_Switches]); }
+	}
+
+	Halfway::Saves Halfway::Begin(const LandEngine& engine, const LandState& after, std::uint32_t at, bool tells)
+	{
+		ours_ &= open_;
+		open_ = true;
+		bad_ = last_ = { after.body, { after.place[0], after.place[1] } };
+		apart_ = at != 0 && at != after.body;
+		lastAt_ = at;
+		landed_ = trip_ = look_ = timed_ = false;
+		void* const player = engine.canHoldSaves && tells ? Read<void*>(engine.player, 0) : nullptr;
 		if (!player) {
-			return false;
+			return ours_ ? Saves::Held : Saves::GoOn;
 		}
-		std::atomic_ref<std::uint8_t>(*(static_cast<std::uint8_t*>(player) + kPlayer_Switches)).fetch_or(kNoSaves);
-		return true;
+		const std::uint8_t before = Switches(player).fetch_or(kNoSaves);
+		if ((before & kNoSaves) == 0) {
+			ours_ = true;
+			others_ = before & kOtherSwitches;
+		}
+		return ours_ ? Saves::Held : Saves::HeldBefore;
+	}
+
+	Halfway::News Halfway::Step(const LandEngine& engine, game::CurrentBodyFn body, const World& world, std::uint64_t nowMs)
+	{
+		if (world != world_) {
+			world_ = world;
+			look_ = true;
+		}
+		if (!open_) {
+			look_ = false;
+			return News::None;
+		}
+		if (!timed_) {
+			timed_ = true;
+			toldMs_ = nowMs;
+		}
+		const LandState s = ReadLandState(engine);
+		if (!s.have || !s.inWorld) {
+			return News::None;  // no world to say anything of; the main menu
+		}
+		std::uint32_t at = 0;
+		body(&at);
+		// A load that failed leaves the old world, and with it all of this. In any other the byte is the save's or a new game's.
+		if (look_) {
+			look_ = false;
+			if (!last_.Is(s) || at != lastAt_) {
+				open_ = ours_ = false;
+				return News::Loaded;
+			}
+		}
+		last_ = { s.body, { s.place[0], s.place[1] } };
+		lastAt_ = at;
+		const auto switches = Switches(Read<void*>(engine.player, 0));
+		if (ours_) {
+			const std::uint8_t now = switches.load();
+			if ((now & kNoSaves) == 0) {
+				ours_ = false;
+				return News::Lifted;
+			}
+			if ((now & kOtherSwitches) != others_) {
+				ours_ = false;
+				return News::Taken;
+			}
+		}
+		if (s.travelPending) {
+			trip_ = true;
+		} else if (at != 0 && at == s.body) {
+			// Two bodies at first: one of the two has moved since. On one body only the place was wrong: a landing of ours has set it
+			// again, or a trip of the game's has.
+			if (apart_ || landed_ || (trip_ && !bad_.Is(s))) {
+				if (ours_) {
+					switches.fetch_and(static_cast<std::uint8_t>(~kNoSaves));
+				}
+				open_ = false;
+				return News::Righted;  // Ours() still tells whose bit it was
+			}
+		}
+		if (nowMs - toldMs_ >= kAgainMs) {
+			toldMs_ = nowMs;
+			return News::Again;
+		}
+		return News::None;
+	}
+
+	bool Halfway::GiveUp(const LandEngine& engine)
+	{
+		void* const player = open_ && ours_ ? Read<void*>(engine.player, 0) : nullptr;
+		const bool  held = player && (Switches(player).load() & (kNoSaves | kOtherSwitches)) == (kNoSaves | others_);
+		if (held) {
+			Switches(player).fetch_and(static_cast<std::uint8_t>(~kNoSaves));
+		}
+		open_ = ours_ = false;
+		return held;
 	}
 }

@@ -351,6 +351,17 @@ void TestSeatGroups()
 		notice::Frame(1);
 		Check(waits && once && notAgain && lasting && g_messages.size() == 4 && g_shapeOk,
 			"message: waits for the player object, once per fault and load; a group's fault is said again after a load; the call shapes of Debug.Notification");
+		bool each = true;
+		for (const notice::Fault f : { notice::kFault_TripHalfway, notice::kFault_TripHoldsSaves }) {
+			for (std::size_t n = 1; n <= 3; ++n) {
+				notice::Raise(f);
+				notice::Frame(1);
+				notice::Frame(1);
+				each &= std::count(g_messages.begin(), g_messages.end(), std::string(notice::Text(f))) == static_cast<std::ptrdiff_t>(n);
+			}
+		}
+		Check(each && notice::CanTell(), "message: those of a trip that failed halfway come each time they are raised, within one load too");
+		g_messages.resize(4);
 		notice::Reset();
 		g_log.clear();
 		notice::Raise(notice::kFault_GroupSave);
