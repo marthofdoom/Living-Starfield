@@ -310,12 +310,15 @@ static void TestFollow()
 		std::memcpy(ids.data() + 96 + id * 4, &wrongRva, 4);
 		AddressLibrary lib;
 		g_lines.clear();
-		all &= !lib.Load(ids.data(), ids.size(), kGameVersion) && !travel::RulesInPlace(lib, view, &Take) && !g_lines.empty();
+		const auto        has = [id](const auto& r) { return r.id == id; };
+		const std::size_t uses = static_cast<std::size_t>(std::count_if(std::begin(kRuleRows), std::end(kRuleRows), [&](const Seat& r) { return has(r) || r.targetId == id; }) + std::count_if(std::begin(kRuleRanges), std::end(kRuleRanges), has) + std::count_if(std::begin(kRuleWholes), std::end(kRuleWholes), has));
+		all &= !lib.Load(ids.data(), ids.size(), kGameVersion) && !travel::RulesInPlace(lib, view, &Take) && g_lines.size() == uses;
 		std::memcpy(ids.data() + 96 + id * 4, &rva, 4);
 	};
 	for (const Seat& r : kRuleRows) moved(r.id);
 	for (const Range& r : kRuleRanges) moved(r.id);
-	Check(all, "rules: each id that has moved is refused at data load");
+	for (const WholeCode& f : kRuleWholes) moved(f.id);
+	Check(all, "rules: each id that has moved is refused at data load, by every row, range and whole function that rests on it");
 }
 
 void TestRules()
