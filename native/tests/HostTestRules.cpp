@@ -36,11 +36,11 @@ namespace
 		return false;
 	}
 	std::uintptr_t g_code = 0;  // the one address outside the image that holds code
-	std::uintptr_t g_first = 0, g_last = 0, g_stub = 0;
+	std::uintptr_t g_first = 0, g_last = 0, g_stub = 0, g_stubSize = 64;
 	int            g_ownPlace = 0;  // stands for this plugin's code
 	const auto     g_own = reinterpret_cast<std::uintptr_t>(&g_ownPlace);
 	bool           IsOurs(std::uintptr_t a) { return a == g_own; }
-	bool           IsCode(std::uintptr_t a) { return a == g_code || (a >= g_first && a < g_last) || (a >= g_stub && a < g_stub + 64); }
+	bool           IsCode(std::uintptr_t a) { return a == g_code || (a >= g_first && a < g_last) || (a >= g_stub && a < g_stub + g_stubSize); }
 	// The one address outside is a mod's; the stub is memory of no module.
 	bool ModuleOf(std::uintptr_t a, char* name, std::size_t size)
 	{
@@ -87,10 +87,11 @@ static void TestRuleCalls()
 		seen[u.row] = true;
 	}
 	for (std::uint32_t i = 0; i < kRuleRowCount; ++i) {
-		ok &= seen[i] || (i >= kRule_SiteAllowed && i <= kRule_SitePay);
+		ok &= seen[i] || (i >= kRule_SiteAllowed && i <= kRule_OrbitHud);
 	}
 	ok &= kRuleRows[kRule_SiteAllowed].At() == 0x16BA64D && kRuleRows[kRule_SiteBranch].At() == 0x16BA65B && kRuleRows[kRule_SiteAdd].At() == 0x16BA68E && kRuleRows[kRule_SiteCost].At() == 0x16BA69D &&
-	      kRuleRows[kRule_SitePay].At() == 0x16BC20C;
+	      kRuleRows[kRule_SitePay].At() == 0x16BC20C && kRuleRows[kRule_OrbitFree].At() == 0x1689C9D && kRuleRows[kRule_OrbitPlace].At() == 0x16866F1 && kRuleRows[kRule_OrbitMarker].At() == 0x1686E10 &&
+	      kRuleRows[kRule_OrbitHud].At() == 0x1551C33;
 	Check(ok, "rules: every function, global and text of the rows is what the engine's own code calls and reads at the places named in GAME-FACTS");
 	// god mode: the two reads of [0x5ED3D77] this build never copies; Debug.SetGodMode writes it (0x2003B60).
 	Check(Target(0x210ED87, 7, 1) == 0x5ED3D77 && Target(0x210ED9E, 7, 1) == 0x5F468B0, "rules: the fuel is free under the byte 0x5ED3D77, unless [0x5F468B0] is 5: the engine's own test, not ours");
@@ -109,10 +110,10 @@ static void TestFollow()
 		return travel::FollowRules(view, { &IsCode, &ModuleOf, &IsOurs }, &Take);
 	};
 	const auto same = [&](const Steps& s) {
-		return s.ok && s.allowed == at(0x17E73D0) && s.add == at(0x2104FF0) && s.cost == at(0x21058F0) && s.pay == at(0x210ED60) && s.answer == Steps::Answer::Asked;
+		return s.ok && s.allowed == at(0x17E73D0) && s.orbit == at(0x17E73D0) && s.add == at(0x2104FF0) && s.cost == at(0x21058F0) && s.pay == at(0x210ED60) && s.answer == Steps::Answer::Asked;
 	};
 	Steps s = follow();
-	Check(same(s) && s.changed == 0 && g_lines.empty(), "follow: the exe as it is: four calls to the game's functions, nothing to tell");
+	Check(same(s) && s.changed == 0 && g_lines.empty(), "follow: the exe as it is: the star map's four calls and the one for a landing from the orbit to the game's functions, nothing to tell");
 
 	// Plants bytes, looks, and puts the old ones back.
 	const auto plant = [&](std::uint32_t rva, const std::vector<std::uint8_t>& bytes) {
@@ -231,14 +232,20 @@ static void TestFollow()
 
 	bool        ranges = true;
 	std::size_t n = 0;
+	const auto  orbitCall = [](std::uint32_t at2) { return std::any_of(kRuleRows + kRule_OrbitFree, kRuleRows + kRule_OrbitHud + 1, [&](const Seat& c) { return at2 >= c.At() && at2 < c.At() + 5; }); };
+	std::size_t calls = 0;
 	for (const Range& r : kRuleRanges) {
 		for (std::uint32_t i = 0; i < r.size; ++i, ++n) {
+			if (orbitCall(r.At() + i)) {  // TestOrbitCalls
+				++calls;
+				continue;
+			}
 			ranges &= !plant(r.At() + i, { static_cast<std::uint8_t>(copy[r.At() + i] ^ 0x10) }).ok && g_lines.size() == 1 && Said(r.name);
 		}
 	}
 	char line[200];
-	std::snprintf(line, sizeof(line), "follow: each of the %zu bytes of the star map's own tests and of the layouts, changed alone: no trips", n);
-	Check(ranges && n > 1000, line);
+	std::snprintf(line, sizeof(line), "follow: each of the %zu bytes of the star map's own tests and of the layouts, changed alone: no trips", n - calls);
+	Check(ranges && n > 1000 && calls == 20, line);
 	// What none of the calls would show: a jump in front of what the player's own trip runs, and the two calls behind the undocking.
 	bool entries = true;
 	for (const std::uint32_t entry : { 0x16BA600u, 0x16BB6C0u, 0x16BBDE0u, 0x1689370u, 0x17E2810u }) {
@@ -321,8 +328,113 @@ static void TestFollow()
 	Check(all, "rules: each id that has moved is refused at data load, by every row, range and whole function that rests on it");
 }
 
+// The question before a landing from the orbit. Starfield Engine Fixes with bDisableFastTravelRestrictions, as its DLL does it: it finds
+// the calls of 0x17E73D0 in the order of their addresses, wants nine, and redirects each through a jump of its own (FF 25, 14 bytes, in
+// SFSE's branch pool) to one function that says yes. A failure stops it with the first ones done; we take every subset.
+static void TestOrbitCalls()
+{
+	constexpr std::uint32_t   kCalls[] = { 0x154F5DC, 0x1551C33, 0x16866F1, 0x1686E10, 0x1689C9D, 0x168C56A, 0x16BA64D, 0x16EACD7, 0x210E28E };
+	constexpr std::uint32_t   kOrbit = 0b11110, kStarMap = 1 << 6, kAll = 0x1FF, kStub = 14, kPool = 0x400;
+	std::vector<std::uint8_t> copy = g_image;
+	const auto                size = static_cast<std::uint32_t>(copy.size());
+	copy.resize(size + kPool);  // the pool: near, and outside the exe
+	const ImageView view{ copy.data(), size };
+	const auto      at = [&](std::uint32_t rva) { return reinterpret_cast<std::uintptr_t>(copy.data()) + rva; };
+	const auto      foreign = reinterpret_cast<std::uintptr_t>(&TestOrbitCalls);
+	g_first = at(0x1000);
+	g_last = at(0x3000000);
+	g_code = foreign;
+	g_stub = at(size);
+	g_stubSize = kPool;
+	const auto jump = [&](std::uint32_t from, std::uintptr_t to) {  // as at 0x30D6E of its DLL
+		const std::uint8_t head[6] = { 0xFF, 0x25 };
+		std::memcpy(copy.data() + from, head, 6);
+		std::memcpy(copy.data() + from + 6, &to, 8);
+	};
+	const auto call = [&](std::uint32_t from, std::uint32_t to) {
+		const std::int32_t d = static_cast<std::int32_t>(to) - static_cast<std::int32_t>(from) - 5;
+		copy[from] = 0xE8;
+		std::memcpy(copy.data() + from + 1, &d, 4);
+	};
+	const auto restore = [&] {
+		for (const std::uint32_t c : kCalls) std::copy_n(g_image.begin() + c, 5, copy.begin() + c);
+	};
+	const auto follow = [&] {
+		g_lines.clear();
+		return travel::FollowRules(view, { &IsCode, &ModuleOf, &IsOurs }, &Take);
+	};
+	const auto lines = [](const char* start, const char* end) { return std::count_if(g_lines.begin(), g_lines.end(), [&](const std::string& l) { return l.starts_with(start) && l.ends_with(end); }); };
+	constexpr const char* kYes = "trips to sites follow a changed place: ";
+	constexpr const char* kNo = "!!!! no trips to sites: ";
+	bool                  nine = false, subsets = true, all = true;
+	int                   followed = 0;
+	for (std::uint32_t i = 0; i < std::size(kCalls); ++i) all &= Target(kCalls[i], 5) == 0x17E73D0;
+	for (std::uint32_t set = 0; set <= kAll; ++set) {
+		for (std::uint32_t i = 0; i < std::size(kCalls); ++i) {
+			if (set & (1u << i)) {
+				jump(size + i * kStub, foreign);
+				call(kCalls[i], size + i * kStub);
+			}
+		}
+		const Steps         s = follow();
+		const std::uint32_t orbit = set & kOrbit, star = (set & kStarMap) != 0;
+		const auto          planted = static_cast<std::uint32_t>(__builtin_popcount(orbit));
+		const bool          one = orbit == 0 || orbit == kOrbit;
+		bool                good = s.ok == one && s.allowed == (star ? at(size + 6 * kStub) : at(0x17E73D0)) && s.changed == star + (one ? planted : 0) && s.add == at(0x2104FF0) && s.pay == at(0x210ED60) &&
+		            s.answer == Steps::Answer::Asked && g_lines.size() == star + planted && lines(kYes, "]: it calls other code, Mod.dll+0x10") == static_cast<long>(s.changed) &&
+		            lines(kNo, "]: it calls other code, Mod.dll+0x10, and the four calls for a landing from the orbit do not lead to the same") == (one ? 0 : static_cast<long>(planted));
+		good &= !one || (orbit ? s.orbit >= at(size + kStub) && s.orbit < at(size + 5 * kStub) : s.orbit == at(0x17E73D0));
+		subsets &= good;
+		followed += s.ok;
+		nine |= set == kAll && good && s.ok && s.changed == 5;
+		restore();
+	}
+	Check(all && nine, "orbit: Starfield Engine Fixes without the travel limits, all nine calls of 0x17E73D0 planted, each through a jump of its own: followed, by the star map's course and by a landing from the orbit, five lines");
+	Check(subsets && followed == 64, "orbit: each of the 512 subsets of those nine: followed while the four calls for a landing from the orbit agree, else no trips and a line for each changed one");
+
+	bool lead = true, odd = true, bytes = true;
+	for (std::uint32_t i = 1; i <= 4; ++i) call(kCalls[i], 0x2000100);  // at once, all to one place
+	lead &= follow().orbit == at(0x2000100);
+	jump(size, foreign);
+	jump(size + kStub, at(size));
+	jump(size + 2 * kStub, at(size + kStub));
+	for (std::uint32_t i = 1; i <= 4; ++i) call(kCalls[i], size + (i % 3) * kStub);  // one, two and three jumps to the same function
+	lead &= follow().ok && g_lines.size() == 4;
+	jump(size, at(0x17E73D0));  // a mod that only passes on: the game's own answer
+	restore();
+	call(kCalls[1], size);
+	const Steps on = follow();
+	lead &= on.ok && on.changed == 1 && on.orbit == at(0x17E73D0);
+	Check(lead, "orbit: the four calls agree when they end in the same code, over whatever jumps");
+	jump(size, foreign);
+	jump(size + kStub, at(0x2000100));
+	jump(size + 2 * kStub, at(0x5000000));  // to where no code is
+	jump(size + 3 * kStub, at(0x5000000));
+	for (std::uint32_t i = 1; i <= 4; ++i) call(kCalls[i], size + (i == 3 ? kStub : 0));
+	odd &= !follow().ok && g_lines.size() == 4 && Said(", Starfield.exe+0x1FFF100, and the four calls");
+	for (std::uint32_t i = 1; i <= 4; ++i) call(kCalls[i], size + (2 + i % 2) * kStub);
+	odd &= !follow().ok;
+	for (std::uint32_t i = 1; i <= 4; ++i) call(kCalls[i], 0x5000000);
+	odd &= !follow().ok && lines(kNo, "]: not understood") == 4;
+	for (std::uint32_t i = 1; i <= 4; ++i) std::fill_n(copy.begin() + kCalls[i], 5, std::uint8_t{ 0x90 });  // what is in al then is nobody's answer
+	odd &= !follow().ok && lines(kNo, "]: not understood") == 4;
+	restore();
+	for (std::uint32_t i = 1; i <= 4; ++i) {
+		for (std::uint32_t b = 0; b < 5; ++b) {
+			copy[kCalls[i] + b] ^= 0x10;
+			bytes &= !follow().ok && g_lines.size() == 1 && g_lines[0].starts_with(kNo);
+			copy[kCalls[i] + b] ^= 0x10;
+		}
+	}
+	Check(odd && bytes, "orbit: four calls that end in different code, in none, or are gone, and each of their 20 bytes changed alone: no trips");
+	Check(follow().ok && g_lines.empty(), "orbit: the copy is the exe again");
+	g_stub = 0;
+	g_stubSize = 64;
+}
+
 void TestRules()
 {
 	TestRuleCalls();
 	TestFollow();
+	TestOrbitCalls();
 }

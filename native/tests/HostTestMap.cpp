@@ -204,13 +204,13 @@ namespace
 		g_w = this;
 		steps.ok = true;
 		steps.allowed = reinterpret_cast<std::uintptr_t>(&EngineAllows);
+		steps.orbit = steps.allowed;
 		steps.add = reinterpret_cast<std::uintptr_t>(&EngineAdds);
 		steps.cost = reinterpret_cast<std::uintptr_t>(&EngineCosts);
 		steps.pay = reinterpret_cast<std::uintptr_t>(&EnginePays);
 		grav.b[game::kForm_Type] = 0x6D;
 		travel::RuleEngine e;
 		e.follow = [] { return g_w->steps; };
-		e.allowed = &EngineAllows;
 		e.open = [](std::uint32_t body, bool surface) { return g_w->trace += "open ", g_w->badCalls += body != 0x1002 || !surface, g_w->open; };
 		e.orbitControl = [](void* c, std::uint32_t mask) { return g_w->trace += "orbit ", g_w->badCalls += c != &g_w->controls || mask != 0x100, (g_w->mask & mask) != 0; };
 		e.travelControl = [](void* c, std::uint32_t mask) { return g_w->badCalls += c != &g_w->controls || (mask != 0x4000 && mask != 0x8000), (g_w->mask & mask) != 0; };
@@ -618,6 +618,19 @@ static void TestTrips()
 	w.steps.answer = travel::Steps::Answer::Always;
 	w.allowed = false;
 	const bool apart = no("the game does not allow fast travel now") && w.trace == "allowed ";
+	// A mod that takes the game's limits away for both: Starfield Engine Fixes' function says yes, asks nobody and touches nothing.
+	const auto yes = reinterpret_cast<std::uintptr_t>(+[](std::uint32_t, bool, bool, void*) { return g_w->trace += "yes ", true; });
+	w.steps = own;
+	w.steps.allowed = w.steps.orbit = yes;
+	w.docked = true;
+	const bool lifted = go(1) && made(0) && w.trace == "yes orbit open Land ";
+	w.docked = false;
+	w.here = 0x1001;
+	const bool liftedCourse = go(1) && made(12) && w.trace == "yes open add cost home cost Land pay ";
+	w.here = 0x1002;
+	w.steps.orbit = own.orbit;  // for the star map only
+	const bool half1 = no("the game does not allow fast travel now") && w.trace == "allowed ";
+	Check(lifted && liftedCourse && half1, "rules: a mod that lifts the limits lifts them for our trips, over a course and from the orbit; one that lifts them for the star map only does so for the course only");
 	w.allowed = true;
 	w.steps = own;
 	w.mask = ~0x100u;

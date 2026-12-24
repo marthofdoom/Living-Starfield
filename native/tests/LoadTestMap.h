@@ -451,6 +451,45 @@ namespace
 		wait(400000);
 		Check(half && saves && g_lands.size() == 5 && g_paid == 35 && Balanced(), "modtrip: refused after the planet was set: no fuel, no more saves, a fault in the log and one message; the next trip works");
 		Check(again && under && back && g_messages.size() == 2, "modtrip: the message comes again after three minutes; the next trip that arrives gives the game its saves back, and there are no more");
+
+		// Starfield Engine Fixes without the travel limits: its nine calls, each through a jump of its own in the branch pool to one
+		// function that says yes. In combat and docked, our trips go as the player's own do.
+		constexpr std::uint32_t kCalls[] = { 0x154F5DC, 0x1551C33, 0x16866F1, 0x1686E10, 0x1689C9D, 0x168C56A, 0x16BA64D, 0x16EACD7, 0x210E28E };
+		static int              asked = 0;
+		const auto              yes = +[](std::uint32_t body, bool, bool, void*) -> bool { return asked += body == twosites::kBody, true; };
+		std::uint8_t*           stub = g_pool + kPoolSize - std::size(kCalls) * 14;
+		std::uint8_t            before[std::size(kCalls)][5];
+		const auto              plant = [&](std::size_t i) {
+			std::memcpy(before[i], Image() + kCalls[i], 5);
+			std::uint8_t to[14] = { 0xFF, 0x25 };
+			Put<const void*>(to, 6, reinterpret_cast<const void*>(yes));
+			std::memcpy(stub + i * 14, to, sizeof(to));
+			const std::int32_t rel = static_cast<std::int32_t>(stub + i * 14 - (Image() + kCalls[i]) - 5);
+			Plant(kCalls[i], { 0xE8, static_cast<std::uint8_t>(rel), static_cast<std::uint8_t>(rel >> 8), static_cast<std::uint8_t>(rel >> 16), static_cast<std::uint8_t>(rel >> 24) });
+		};
+		const std::size_t was = g_lands.size();
+		g_noTravel = false;
+		g_allows = false;
+		g_messages.clear();
+		for (std::size_t i = 0; i < 2; ++i) plant(i);  // it stopped halfway: the HUD's call alone
+		g_whereabouts = kEarthForm;
+		Trip();
+		const bool part = g_lands.size() == was && asked == 0 && g_order.empty() && Logged("LS !!!! no trips to sites: the HUD asks for a landing from the orbit at 0x1551C33: bytes [E8 ") &&
+		                  Logged(", and the four calls for a landing from the orbit do not lead to the same") && Logged("refused: the game's travel rules, another mod has changed the game's travel code");
+		for (std::size_t i = 2; i < std::size(kCalls); ++i) plant(i);
+		Trip();
+		const bool course = g_lands.size() == was + 1 && asked == 1 && g_order.starts_with("make add cost ") && g_paid == 35 && Balanced() && Logged(" ok: going") &&
+		                    Logged("LS trips to sites follow a changed place: the surface map asks for a landing from the orbit at a marker at 0x1686E10: bytes [E8 ") && Count("]: it calls other code, in no module") >= 5;  // this program itself is none while it stands for the game
+		g_whereabouts = kBody;
+		g_aboard = g_inSpace = g_docked = true;
+		Trip();
+		const bool orbit = g_lands.size() == was + 2 && asked == 2 && g_order.empty() && g_paid == 0 && Balanced() && Logged(" ok: going");
+		g_aboard = g_inSpace = g_docked = false;
+		g_allows = true;
+		for (std::size_t i = 0; i < std::size(kCalls); ++i) std::copy_n(before[i], 5, Image() + kCalls[i]);
+		FlushInstructionCache(GetCurrentProcess(), Image(), 0x3000000);
+		Check(part, "modtrip: Starfield Engine Fixes' patch of the travel limits, stopped after two of its nine calls: no trip, and the line names the call");
+		Check(course && orbit, "modtrip: all nine: in combat a trip over a course goes, and docked in the orbit of the body a landing, as the player's own do");
 	}
 #endif
 }

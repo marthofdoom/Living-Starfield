@@ -80,6 +80,27 @@ namespace ls::travel
 			return at[0] == 0x48 && at[1] == 0xB8 && at[10] == 0xFF && at[11] == 0xE0 ? game::At<std::uintptr_t>(at, 2) : 0;
 		}
 
+		// Where the jump at `to` leads; 0: no jump is there, or it leads to where no code is.
+		std::uintptr_t Next(const CodeLook& look, std::uintptr_t to)
+		{
+			const std::uintptr_t next = look.isCode(to) && look.isCode(to + 13) ? JumpAt(reinterpret_cast<const std::uint8_t*>(to)) : 0;
+			return next && look.isCode(next) ? next : 0;
+		}
+
+		// The code a call ends in, behind the jumps of a trampoline. A plugin may make one for each call it redirects (Starfield Engine
+		// Fixes does), so two calls with different targets can lead to the same function.
+		std::uintptr_t EndOf(const CodeLook& look, std::uintptr_t to)
+		{
+			for (int hops = 0; hops < 5; ++hops) {
+				const std::uintptr_t next = Next(look, to);
+				if (!next) {
+					break;
+				}
+				to = next;
+			}
+			return to;
+		}
+
 		// Whose code runs there. A plugin's hook goes through a jump in memory of no module first: a few of those are looked through.
 		std::string Whose(const CodeLook& look, std::uintptr_t to)
 		{
@@ -108,11 +129,11 @@ namespace ls::travel
 			return false;
 		}
 
-		// The places in the five functions that are looked at by themselves.
+		// The places in the five functions and the ranges that are looked at by themselves.
 		bool ByItself(std::uint32_t at)
 		{
 			const auto in = [at](const Seat& s) { return at >= s.At() && at < s.At() + s.byteCount; };
-			return std::any_of(kRuleRows + kRule_SiteAllowed, kRuleRows + kRule_SitePay + 1, in) || in(seats::kSeats[seats::kTT5]);
+			return std::any_of(kRuleRows + kRule_SiteAllowed, kRuleRows + kRule_OrbitHud + 1, in) || in(seats::kSeats[seats::kTT5]);
 		}
 
 		std::uint64_t HashOf(const ImageView& image, const WholeCode& code)
@@ -202,6 +223,30 @@ namespace ls::travel
 		steps.cost = call(kRule_SiteCost);
 		steps.pay = call(kRule_SitePay);
 
+		// The surface map's calls and the HUD's, for a landing from the orbit: one answer, or none that is the game's.
+		constexpr std::uint32_t kOrbitCalls = kRule_OrbitHud - kRule_OrbitFree + 1;
+		std::uintptr_t          leads[kOrbitCalls] = {};  // 0: nowhere
+		bool                    agree = true;
+		for (std::uint32_t i = 0; i < kOrbitCalls; ++i) {
+			const Place p = place(kRule_OrbitFree + i);
+			leads[i] = p.Is({ 0xE8 }) && isCode(p.Relative()) ? p.Relative() : 0;
+			agree &= leads[i] != 0 && EndOf(look, leads[i]) == EndOf(look, leads[0]);
+		}
+		for (std::uint32_t i = 0; i < kOrbitCalls; ++i) {
+			const Place p = place(kRule_OrbitFree + i);
+			if (p.Vanilla()) {
+				continue;
+			}
+			if (agree) {
+				tell(p, "it calls other code", leads[i]);
+			} else {
+				Tell(out, false, p.row.name, p.row.At(), p.at, p.row.bytes, p.row.byteCount,
+					(leads[i] ? "it calls other code" + Whose(look, leads[i]) + ", and the four calls for a landing from the orbit do not lead to the same" : std::string("not understood")).c_str());
+			}
+		}
+		steps.orbit = agree ? leads[0] : 0;
+		ok &= agree;
+
 		// test al, al; jne +0x1B: over the message and the way out.
 		if (const Place p = place(kRule_SiteBranch); !p.Vanilla()) {
 			const bool test = p.Is({ 0x84, 0xC0 }) || p.Is({ 0x90, 0x90 });
@@ -235,7 +280,7 @@ namespace ls::travel
 		for (const Range& r : kRuleRanges) {
 			const std::uint8_t* const at = image.base + r.At();
 			for (std::uint32_t i = 0; i < r.size; ++i) {
-				if (at[i] != r.bytes[i]) {
+				if (at[i] != r.bytes[i] && !ByItself(r.At() + i)) {
 					const std::uint32_t from = i < kEntry ? 0 : i - kEntry / 2;
 					const std::uintptr_t to = from == 0 && r.size >= kEntry ? JumpAt(at) : 0;
 					const std::uint32_t  whole = wholeOf(r.At());
@@ -295,7 +340,6 @@ namespace ls::travel
 	{
 		const auto set = [base](auto& to, RuleRow row) { to = reinterpret_cast<std::remove_reference_t<decltype(to)>>(base + kRuleRows[row].At()); };
 		RuleEngine e;
-		set(e.allowed, kRule_Allowed);
 		set(e.open, kRule_DestinationOpen);
 		set(e.orbitControl, kRule_OrbitControl);
 		set(e.travelControl, kRule_TravelControl);
@@ -458,9 +502,9 @@ namespace ls::travel
 		e_.currentBody(&here);
 		if (inSpace && here == body) {
 			// The landing from the orbit (0x1689370, 0x17E2810). The surface map and the HUD ask the game first, with `surface` set
-			// (0x1689C9D, 0x16866F1, 0x1686E10, 0x1551C33); what a mod did to the star map's own call is not theirs. The game says no
-			// to the player's docked ship; a station it does not mind.
-			if (AskGame(e_.allowed, body, true, Steps::Answer::Asked) != RuleSays::Go) {
+			// (0x1689C9D, 0x16866F1, 0x1686E10, 0x1551C33); what a mod did to the star map's own call is not theirs, what it did to
+			// these four is ours. The game says no to the player's docked ship; a station it does not mind.
+			if (AskGame(reinterpret_cast<AllowedFn>(steps_.orbit), body, true, Steps::Answer::Asked) != RuleSays::Go) {
 				return RuleSays::NotAllowed;
 			}
 			if (!e_.orbitControl(*e_.controls, kControl_Orbit)) {

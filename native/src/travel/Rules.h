@@ -20,6 +20,9 @@
 //   a function that returns at once       the same
 //   anything else                         no trips, with the address and both byte strings in the log
 //
+// A landing from the orbit is asked for at four places (three of the surface map, one of the HUD). All four must lead to the same
+// code in the end: that is what our landing asks then. When they differ, no one answer is the game's, and there are no trips.
+//
 // The same for the functions that run inside them and carry a rule of the trip (the count of the fuel, the range, the locks).
 //
 // The five functions of the star map and the surface map that run the player's own trip are looked at whole. We call none of them, so
@@ -64,6 +67,7 @@ namespace ls::travel
 		bool           ok = false;  // else no trips
 		std::uint32_t  changed = 0;  // places that are not vanilla and that are followed
 		std::uintptr_t allowed = 0, add = 0, cost = 0, pay = 0;
+		std::uintptr_t orbit = 0;  // what the surface map and the HUD ask for a landing from the orbit; never 0 when `ok`
 		Answer         answer = Answer::Asked;
 	};
 	struct CodeLook
@@ -80,7 +84,6 @@ namespace ls::travel
 	struct RuleEngine
 	{
 		Steps (*follow)() = nullptr;
-		AllowedFn            allowed = nullptr;
 		OpenFn               open = nullptr;
 		ControlFn            orbitControl = nullptr, travelControl = nullptr;
 		CourseFn             makeCourse = nullptr, endCourse = nullptr, costCourse = nullptr;

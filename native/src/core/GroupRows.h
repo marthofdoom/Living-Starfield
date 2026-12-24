@@ -244,6 +244,11 @@ namespace ls
 		kRule_SiteAdd,
 		kRule_SiteCost,
 		kRule_SitePay,
+		// The game's calls of the first one for a landing from the orbit: three of the surface map, one of the HUD.
+		kRule_OrbitFree,
+		kRule_OrbitPlace,
+		kRule_OrbitMarker,
+		kRule_OrbitHud,
 		// Data.
 		kRule_Controls,
 		kRule_LastShip,
@@ -257,7 +262,7 @@ namespace ls
 		kRule_FarTravelVtable,
 		kRuleRowCount
 	};
-	inline constexpr std::uint32_t kRuleRangeCount = 31;
+	inline constexpr std::uint32_t kRuleRangeCount = 31;  // the four rows from kRule_OrbitFree on lie in four of them
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;
