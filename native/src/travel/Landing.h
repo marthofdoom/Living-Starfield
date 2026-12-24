@@ -34,6 +34,7 @@ namespace ls::travel
 		void* const*         planetState = nullptr;
 		void* const*         player = nullptr;
 		const std::uint32_t* nullCell = nullptr;
+		bool                 canHoldSaves = false;  // kSaveHoldSet is as this plugin knows it
 	};
 
 	struct LandState  // plain reads of the player and the planet state
@@ -65,4 +66,7 @@ namespace ls::travel
 	{
 		return before.body != after.body || before.place[0] != after.place[0] || before.place[1] != after.place[1];
 	}
+	// Then: no save of any kind, an autosave neither, until one is loaded or a new game begins. It is the game's own switch, the one
+	// Game.SetInChargen sets for a script: a save written now would name two places. False: the switch is not there, saves go on.
+	bool HoldSaves(const LandEngine& engine);
 }

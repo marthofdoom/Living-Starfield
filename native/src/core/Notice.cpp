@@ -21,7 +21,7 @@ namespace ls::notice
 			"Living Starfield: this save needs a newer version of the mod. See LivingStarfield.log",
 			"Living Starfield: more sites are kept than its limit, none may go. See LivingStarfield.log",
 			"Living Starfield: no trip to the site, another mod changed the game's travel code. See LivingStarfield.log",
-			"Living Starfield: the trip failed halfway, load your last save. See LivingStarfield.log",
+			"Living Starfield: the trip failed halfway, load a save from before the trip. See LivingStarfield.log",
 		};
 		constexpr std::uint32_t kLasting = (1u << kLastingFaults) - 1;
 

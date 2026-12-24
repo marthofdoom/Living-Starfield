@@ -1,5 +1,7 @@
 #include "Landing.h"
 
+#include <atomic>
+
 namespace ls::travel
 {
 	namespace
@@ -61,5 +63,17 @@ namespace ls::travel
 			return "no travel request";  // the cell did not resolve, or a home ship and no marker
 		}
 		return after.body != body ? "body not set" : nullptr;
+	}
+
+	bool HoldSaves(const LandEngine& engine)
+	{
+		constexpr std::size_t  kPlayer_Switches = 0xF64;  // u8: bit 0 no saves (0x1846F6E, 0x20149D2)
+		constexpr std::uint8_t kNoSaves = 0x1;
+		void* const            player = engine.canHoldSaves ? Read<void*>(engine.player, 0) : nullptr;
+		if (!player) {
+			return false;
+		}
+		std::atomic_ref<std::uint8_t>(*(static_cast<std::uint8_t*>(player) + kPlayer_Switches)).fetch_or(kNoSaves);
+		return true;
 	}
 }

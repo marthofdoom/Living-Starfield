@@ -380,7 +380,8 @@ namespace
 		Plant(0x16BA68E, { 0xE8, 0x5D, 0xA9, 0xA4, 0x00 });
 		Check(g_lands.size() == 3 && Logged("travel rules, no course can be set to it") && Balanced(), "modtrip: a star map that sets no course any more: no trip either");
 
-		// Land refuses after it has set the planet: a fault, with a message; the next trip works.
+		// Land refuses after it has set the planet: no save from then on, a fault, with a message; the next trip works.
+		const bool saves = Get<std::uint8_t>(g_player, 0xF64) == 0 && !Logged("saves go on");
 		g_messages.clear();
 		SetTravel(false);
 		Put<std::uint32_t>(g_planet, 0x80, kEarthForm);
@@ -389,9 +390,10 @@ namespace
 		Frames(2);
 		g_noTravel = false;
 		const bool half = Logged("LS !!!! the landing was refused after the game had set body") && Logged("refused: the game refused the landing halfway, no travel request") && g_paid == 0 && g_messages.size() == 1 &&
-		                  g_messages[0].find("the trip failed halfway, load your last save") != std::string::npos;
+		                  g_messages[0].find("the trip failed halfway, load a save from before the trip") != std::string::npos && Logged("the game writes no save until then") && Get<std::uint8_t>(g_player, 0xF64) == 1;
 		Trip();
-		Check(half && g_lands.size() == 5 && g_paid == 35 && Balanced(), "modtrip: refused after the planet was set: no fuel, a fault in the log and one message; the next trip works");
+		Put<std::uint8_t>(g_player, 0xF64, 0);
+		Check(half && saves && g_lands.size() == 5 && g_paid == 35 && Balanced(), "modtrip: refused after the planet was set: no fuel, no more saves, a fault in the log and one message; the next trip works");
 	}
 #endif
 }

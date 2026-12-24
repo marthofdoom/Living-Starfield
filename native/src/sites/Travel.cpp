@@ -164,8 +164,9 @@ namespace ls::sites
 			if (!travel::LandLeftHalfway(before, after)) {
 				return End(TripSays::Refused, why);
 			}
-			log::Line("LS !!!! the landing was refused after the game had set body %u, place %.6f %.6f (before: %u, %.6f %.6f): the player is still where they were, load a save", after.body, after.place[0],
-				after.place[1], before.body, before.place[0], before.place[1]);
+			const bool held = travel::HoldSaves(land_);
+			log::Line("LS !!!! the landing was refused after the game had set body %u, place %.6f %.6f (before: %u, %.6f %.6f): the player is still where they were, load a save from before the trip; %s", after.body,
+				after.place[0], after.place[1], before.body, before.place[0], before.place[1], held ? "the game writes no save until then" : "a save made now is a bad one, and the game still makes them");
 			notice::Raise(notice::kFault_TripHalfway);
 			return End(TripSays::Halfway, why);
 		}

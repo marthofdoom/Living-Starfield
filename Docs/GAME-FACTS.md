@@ -98,6 +98,7 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - On foot with a home ship and no marker, `Land` looks for a landing place and the ship comes along. It makes no travel request when the cell does not resolve.
 - 0x2116840 answers with the ship whose interior the player is in, by the cell's type byte (1 or 5). A station's interior can count too (INFERRED), so 0x17E73D0 asks 0x2116770 (is it the player's ship) first.
 - `Land` sets the planet (0x17DEE5B -> 0x78B030, id 51740) before it knows that it will travel: with a null cell, a cell that does not resolve, or on foot with a home ship and no marker found, it returns without a travel request and the current planet is changed (READ).
+- Saves: every one runs 0x183C590 (id 98622), which asks 0x1846EF0 (id 98657) at 0x183C613 and ends on a no. One of its tests is bit 0 of the player's byte `+0xF64`, set by `Game.SetInChargen` (0x20149C0, id 117497; bits 1 and 2 are its other two arguments). The byte goes into the save (0x1A46D45), comes back from it (0x1A491F0) and is cleared by a reset (0x1A4C151) (READ).
 - Typed console lines wait in a queue (0x591DC08: blocks of 32 slots of 0x130 bytes, the text at +0x50) and run in the main pass, in the drain 0x1EA3130.
 
 ## Fast-travel rules (READ in Starfield.exe 1.16.244 on 2026-12-23; none of it RUN by us outside the menu)

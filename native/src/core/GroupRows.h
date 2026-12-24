@@ -236,4 +236,9 @@ namespace ls
 	extern const Seat              kRuleRows[kRuleRowCount];
 	extern const Range             kRuleRanges[kRuleRangeCount];
 	extern const RowSet            kRuleSet;
+
+	// The game's own switch that stops saves (RuleRows.cpp): set when a landing was refused halfway. Optional: without it that alone.
+	inline constexpr std::uint32_t kSaveHoldRangeCount = 8;
+	extern const Range             kSaveHoldRanges[kSaveHoldRangeCount];
+	extern const RowSet            kSaveHoldSet;
 }

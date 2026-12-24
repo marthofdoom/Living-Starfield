@@ -6,6 +6,7 @@
 #include "Patch.h"
 #include "Rules.h"
 #include "SaveSeats.h"
+#include "Seats.h"
 #include "TravelSeats.h"
 
 namespace ls::travel
@@ -70,7 +71,13 @@ namespace ls::travel
 		forms.dataHandler = dataHandler;
 		RuleEngine rules = RuleEngineAt(base);
 		rules.follow = &Follow;
-		g_trips.Open(forms, LandEngineAt(base), rules, &OnMapTrip);
+		LandEngine land = LandEngineAt(base);
+		land.canHoldSaves = VerifySet(kSaveHoldSet, library, image, [](bool ok, const char* line) {
+			if (!ok) {
+				log::Line("LS saves go on after a landing that fails halfway: %s", seats::WithoutRefused(line));
+			}
+		});
+		g_trips.Open(forms, land, rules, &OnMapTrip);
 	}
 
 	bool            TravelToSite(std::uint64_t identity) { return g_trips.Ask(identity, save::LoadsStarted()); }

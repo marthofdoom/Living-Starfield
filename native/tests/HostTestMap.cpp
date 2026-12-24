@@ -23,7 +23,7 @@ namespace
 {
 	struct Form
 	{
-		alignas(8) std::uint8_t b[0xB00] = {};
+		alignas(8) std::uint8_t b[0x1000] = {};
 	};
 	// Starfield.esm with bodies 0x1000 + n and layouts 0x9000 + n; the player, the planet state and a ship.
 	struct World
@@ -42,7 +42,7 @@ namespace
 		std::uint32_t                                  explored = 3, exploredFuel = 20;  // the verdict and the fuel of a course through explored systems only
 		std::int32_t                                   power = 3;
 		std::uint8_t                                   cruise = 0;
-		bool                                           allowed = true, open = true, lastDocked = false, incursion = false, noShip = false, keepsPlace = false;
+		bool                                           allowed = true, open = true, lastDocked = false, incursion = false, noShip = false, keepsPlace = false, holds = true;
 		std::string                                    words;    // of the engine's refusal
 		int                                            refs = 0, courses = 0, texts = 0, badCalls = 0;
 		std::string                                    trace;
@@ -106,6 +106,7 @@ namespace
 		e.player = &pPlayer;
 		e.planetState = &pPlanetState;
 		e.nullCell = &nullCell;
+		e.canHoldSaves = holds;
 		e.land = [](travel::LandOut* out, std::uint32_t body, const double* coords, std::uint32_t marker, bool ship, std::int32_t mode) {
 			World& w = *g_w;
 			w.calls.push_back({ body, marker, coords[0], coords[1], ship, mode, w.charged });
@@ -668,7 +669,18 @@ static void TestTrips()
 	};
 	w.requests = false;
 	w.setsBody = 0;
+	// The game's own switch then: bit 0 of the player's +0xF64, and no other. Nothing before has touched it.
+	bool switches = w.player.b[0xF64] == 0;
+	w.player.b[0xF64] = 0x6;
 	const bool body = half();
+	switches &= w.player.b[0xF64] == 0x7 && !Logged("still makes them");
+	w.player.b[0xF64] = 0;
+	w.holds = false;
+	t.Open(w.Forms(), w.Land(), w.Rules(), [](std::uint32_t thread) { world->charged += thread == 11; });
+	switches &= half() && w.player.b[0xF64] == 0;
+	w.holds = true;
+	t.Open(w.Forms(), w.Land(), w.Rules(), [](std::uint32_t thread) { world->charged += thread == 11; });
+	Check(switches, "trip: saves are stopped with the game's own switch only when a landing fails halfway, and not at all when it is not there");
 	w.setsBody = 0x1001;
 	w.keepsPlace = false;
 	const bool place = half();

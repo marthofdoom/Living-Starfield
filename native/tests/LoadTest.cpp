@@ -739,7 +739,7 @@ namespace
 namespace
 {
 	// The model of the game. Every stand-in runs on the main thread, as the real functions do.
-	alignas(16) std::uint8_t g_player[0xC00], g_inside[0x200], g_outside[0x200], g_planet[0x200], g_content[0x400], g_pndt[0x80], g_otherForm[0x80];
+	alignas(16) std::uint8_t g_player[0x1000], g_inside[0x200], g_outside[0x200], g_planet[0x200], g_content[0x400], g_pndt[0x80], g_otherForm[0x80];
 	alignas(16) std::uint8_t g_worldspace[0x40];
 	constexpr std::uint32_t  kBodyId = 4711, kNullHandle = 0x00100000, kCellHandle = 0x00A0B0C0;
 
