@@ -129,11 +129,11 @@ namespace ls::travel
 			return false;
 		}
 
-		// The places in the five functions and the ranges that are looked at by themselves.
+		// The places in the whole functions and the ranges that are looked at by themselves.
 		bool ByItself(std::uint32_t at)
 		{
 			const auto in = [at](const Seat& s) { return at >= s.At() && at < s.At() + s.byteCount; };
-			return std::any_of(kRuleRows + kRule_SiteAllowed, kRuleRows + kRule_OrbitHud + 1, in) || in(seats::kSeats[seats::kTT5]);
+			return std::any_of(kRuleRows + kRule_SiteAllowed, kRuleRows + kRule_OrbitHud + 1, in) || in(kRuleRows[kRule_CountJumps]) || in(seats::kSeats[seats::kTT5]);
 		}
 
 		std::uint64_t HashOf(const ImageView& image, const WholeCode& code)
@@ -305,6 +305,13 @@ namespace ls::travel
 				ok = false;
 			}
 		}
+		if (const std::uint64_t hash = HashOf(image, kRuleInside); hash != kRuleInside.hash) {
+			char line[400];
+			std::snprintf(line, sizeof(line), "trips to sites follow a changed place: %s, 0x%X to 0x%X: its code is not the game's (%016llX, expected %016llX): it runs for our trips as for the star map's%s", kRuleInside.name,
+				kRuleInside.rva, kRuleInside.rva + kRuleInside.size - 1, static_cast<unsigned long long>(hash), static_cast<unsigned long long>(kRuleInside.hash), WayOut(image, look, kRuleInside).c_str());
+			out(line);
+			++steps.changed;
+		}
 		steps.ok = ok;
 		return steps;
 	}
@@ -326,13 +333,15 @@ namespace ls::travel
 				good = false;
 			}
 		}
-		for (const WholeCode& w : kRuleWholes) {
+		const auto whole = [&](const WholeCode& w) {
 			if (library.Rva(w.id) != w.rva || w.rva + w.size + kEntry > image.size) {
 				std::snprintf(line, sizeof(line), "%s: id %u resolves to 0x%X, expected 0x%X", w.name, w.id, library.Rva(w.id), w.rva);
 				out(line);
 				good = false;
 			}
-		}
+		};
+		std::for_each(std::begin(kRuleWholes), std::end(kRuleWholes), whole);
+		whole(kRuleInside);
 		return good;
 	}
 

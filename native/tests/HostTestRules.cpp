@@ -292,6 +292,25 @@ static void TestFollow()
 		}
 	}
 	Check(middle, "follow: a jump at each of the 11 places of review 3 in the middle of those functions: no trips, one line that names the place and the module");
+	// The count of the fuel and the range, which runs for our trips too: any byte behind the first 16 is told, and nothing else.
+	bool inside = true;
+	for (std::uint32_t at2 = kRuleInside.rva + 16; at2 < kRuleInside.rva + kRuleInside.size; ++at2) {
+		s = plant(at2, { static_cast<std::uint8_t>(copy[at2] ^ 0x10) });
+		inside &= same(s) && s.changed == 1 && g_lines.size() == 1 && g_lines[0].starts_with("trips to sites follow a changed place: what the count of a course runs: the fuel and the range of each jump, 0x2110180 to 0x21105B9: its code is not the game's (");
+	}
+	// Where Starfield Engine Fixes' bNoGravJumpLimit writes: out of range, unexplored, too little fuel, each a verdict it makes 0.
+	for (const auto& [rva, b] : { std::pair{ 0x21103EFu, std::vector<std::uint8_t>{ 0xB8, 0, 0, 0, 0 } }, { 0x211045Au, { 0x41, 0xBE, 0, 0, 0, 0 } }, { 0x211058Eu, { 0x41, 0xBE, 0, 0, 0, 0 } } }) {
+		s = plant(rva, b);
+		inside &= same(s) && s.changed == 1 && g_lines.size() == 1 && g_lines[0].ends_with("): it runs for our trips as for the star map's");
+	}
+	copy[0x21103F0] = copy[0x211045C] = copy[0x2110590] = 0;  // the three at once, as it does them
+	s = follow();
+	inside &= same(s) && s.changed == 1 && g_lines.size() == 1;
+	copy[0x21103F0] = g_image[0x21103F0], copy[0x211045C] = g_image[0x211045C], copy[0x2110590] = g_image[0x2110590];
+	s = plant(0x21103EF, far({ 0xFF, 0x25, 0, 0, 0, 0 }, foreign, {}));
+	inside &= same(s) && s.changed == 1 && g_lines[0].ends_with(": at 0x21103EF it leads to other code, Mod.dll+0x10");
+	inside &= copy[kRuleInside.rva + kRuleInside.size] == 0xCC;
+	Check(inside, "follow: a change anywhere in the count of the fuel and the range: the trips go on, and one line says so, with the module when the change leads to one");
 	// Our own seat in one of them, and another mod's call in its place.
 	const Seat& own = seats::kSeats[seats::kTT5];
 	const auto seat = [&](std::uintptr_t to) {  // through a jump, as from SFSE's branch pool
@@ -318,7 +337,7 @@ static void TestFollow()
 		AddressLibrary lib;
 		g_lines.clear();
 		const auto        has = [id](const auto& r) { return r.id == id; };
-		const std::size_t uses = static_cast<std::size_t>(std::count_if(std::begin(kRuleRows), std::end(kRuleRows), [&](const Seat& r) { return has(r) || r.targetId == id; }) + std::count_if(std::begin(kRuleRanges), std::end(kRuleRanges), has) + std::count_if(std::begin(kRuleWholes), std::end(kRuleWholes), has));
+		const std::size_t uses = static_cast<std::size_t>(std::count_if(std::begin(kRuleRows), std::end(kRuleRows), [&](const Seat& r) { return has(r) || r.targetId == id; }) + std::count_if(std::begin(kRuleRanges), std::end(kRuleRanges), has) + std::count_if(std::begin(kRuleWholes), std::end(kRuleWholes), has) + has(kRuleInside));
 		all &= !lib.Load(ids.data(), ids.size(), kGameVersion) && !travel::RulesInPlace(lib, view, &Take) && g_lines.size() == uses;
 		std::memcpy(ids.data() + 96 + id * 4, &rva, 4);
 	};

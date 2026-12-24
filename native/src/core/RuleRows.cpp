@@ -213,6 +213,7 @@ namespace ls
 		{ "the surface map lands", 94004, 0x1689370, 0x78F, 0x262160B93532B754 },
 		{ "the ship may land from the orbit", 97915, 0x17E2810, 0x90, 0x413EEF9E8D40FA26 },
 	};
+	const WholeCode kRuleInside{ "what the count of a course runs: the fuel and the range of each jump", 119851, 0x2110180, 0x43A, 0x365CF6887E6C77FB };
 
 	const RowSet kRuleSet{ kRuleRows, kRuleRowCount, kRuleRanges, kRuleRangeCount };
 

@@ -20,10 +20,12 @@
 //   a function that returns at once       the same
 //   anything else                         no trips, with the address and both byte strings in the log
 //
+// The same for the functions that run inside them and carry a rule of the trip (the count of the fuel, the range, the locks). A change in
+// the middle of such a function reaches our trips by itself, unseen; the one that counts the fuel and the range of each jump is looked
+// at whole, for a line in the log only.
+//
 // A landing from the orbit is asked for at four places (three of the surface map, one of the HUD). All four must lead to the same
 // code in the end: that is what our landing asks then. When they differ, no one answer is the game's, and there are no trips.
-//
-// The same for the functions that run inside them and carry a rule of the trip (the count of the fuel, the range, the locks).
 //
 // The five functions of the star map and the surface map that run the player's own trip are looked at whole. We call none of them, so
 // a change in the middle of one (a jump over the fuel, a limit that is another) cannot reach our trips, and nothing in the bytes says

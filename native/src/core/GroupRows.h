@@ -280,6 +280,9 @@ namespace ls
 	};
 	inline constexpr std::uint32_t kRuleWholeCount = 5;
 	extern const WholeCode         kRuleWholes[kRuleWholeCount];
+	// The count of the fuel and the range runs inside the ones we call: what a mod changes in the middle of it holds for our trips by
+	// itself. So this one is for the log only. Zeros in its first bytes, which the row kRule_CountJumps looks at.
+	extern const WholeCode kRuleInside;
 
 	// The game's own switch that stops saves (RuleRows.cpp): set when a landing was refused halfway. Optional: without it that alone.
 	inline constexpr std::uint32_t kSaveHoldRangeCount = 8;
