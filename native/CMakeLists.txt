@@ -22,6 +22,7 @@ add_library(LivingStarfield SHARED
 	src/core/Notice.cpp
 	src/core/PatchBytes.cpp
 	src/core/PatchMemory.cpp
+	src/core/PresenceRows.cpp
 	src/core/ResetRows.cpp
 	src/core/RuleRows.cpp
 	src/core/Seats.cpp
@@ -30,6 +31,7 @@ add_library(LivingStarfield SHARED
 	src/core/Thunks.cpp
 	src/core/TravelRows.cpp
 	src/presence/Gate.cpp
+	src/presence/PresenceSeats.cpp
 	src/presence/State.cpp
 	src/save/CampaignId.cpp
 	src/save/CoSaveRead.cpp
@@ -93,6 +95,7 @@ endif()
 # Loads the finished DLL into a stand-in for the game. Linked away from the game's preferred address.
 add_executable(LoadTest tests/LoadTest.cpp)
 target_include_directories(LoadTest SYSTEM PRIVATE third_party/sfse)
+target_include_directories(LoadTest PRIVATE src/presence)
 target_compile_definitions(LoadTest PRIVATE UNICODE _UNICODE NOMINMAX)
 target_compile_options(LoadTest PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/EHsc>")
 target_link_options(LoadTest PRIVATE /BASE:0x7F0000000 /DYNAMICBASE:NO)

@@ -92,7 +92,7 @@ static int PointersTo(std::uint32_t target)
 
 static bool BytesAt(std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); }
 
-// The 22 release seats (Docs/PLAN-STARTER.md 4.1, 4.3, 5.2, 6.3, 6.6, 16.3).
+// The 23 release seats (Docs/PLAN-STARTER.md 4.1, 4.3, 5.2, 6.3, 6.6, 16.3; Docs/PLAN-ALPHA.md 2.1).
 static void TestSeats(const AddressLibrary& library, const std::vector<std::uint8_t>& lib)
 {
 	using namespace seats;
@@ -104,22 +104,23 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	// The table is the plan's, and the groups cover it once, in order.
 	{
 		const std::uint32_t at[kSeatCount] = { 0x1897535, 0x1897B19, 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
-			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5, 0x16D4C7A, 0x16D4F5F, 0x16BC5A6, 0x1A28E49, 0x1886327 };
+			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5, 0x16D4C7A, 0x16D4F5F, 0x16BC5A6, 0x1A28E49, 0x1886327, 0x76E18A };
 		const char* const   tag[kSeatCount] = { "R1 ", "R2 ", "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 ",
-			"TT3 ", "TT4 ", "TT5 ", "TT6 ", "T5 " };
-		bool                ok = kSeatCount == 22;
+			"TT3 ", "TT4 ", "TT5 ", "TT6 ", "T5 ", "T1 " };
+		bool                ok = kSeatCount == 23;
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			ok &= kSeats[i].At() == at[i] && std::strncmp(kSeats[i].name, tag[i], std::strlen(tag[i])) == 0 && kSeats[i].kind == Kind::CallSite &&
 			      kSeats[i].byteCount == 5 && kSeats[i].bytes[0] == 0xE8 && kSeats[i].targetId != 0;
 		}
 		std::uint32_t next = 0;
 		for (std::uint32_t g = 0; g < kGroupCount; ++g) {
-			ok &= kGroups[g].first == next && kGroups[g].count > 0 && kGroups[g].needs <= g && kGroups[kGroups[g].needs].needs == kGroups[g].needs;
+			ok &= kGroups[g].first == next && kGroups[g].count > 0 && kGroups[g].needs <= g;  // Install goes through them in this order
 			next += kGroups[g].count;
 		}
 		ok &= next == kSeatCount && kGroups[kGroup_Reset].count == 2 && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Save].needs == kGroup_Reset && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
-		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 6 && kGroups[kGroup_Land].count == 1;
-		Check(ok, "release seats: the 22 call sites of the plan, in groups S-reset 2, S-save 3 (needs S-reset), S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6, S-land 1");
+		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 6 && kGroups[kGroup_Land].count == 1 &&
+		      kGroups[kGroup_Presence].count == 1 && kGroups[kGroup_Presence].needs == kGroup_Save;
+		Check(ok, "release seats: the 23 call sites of the plans, in groups S-reset 2, S-save 3 (needs S-reset), S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6, S-land 1, S-presence 1 (needs S-save)");
 	}
 	// Each callee is reached only through the seats (and the calls named here): direct callers counted, no pointer to any.
 	{
@@ -137,6 +138,7 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			{ "CanRemove", 83309, 0x1328C90, { 0x77DA3A, 0x77DA65, 0x18B40F5 } },                          // P5 P6, inside RemoveOne
 			{ "QueueDelete", 62400, 0xAD80D0, { 0x77DB14, 0x18B4123 } },
 			{ "CreateSite", 99802, 0x18AB8D0, { 0x18AD67F, 0x18AEDAA, 0x18BA947 } },  // T2 T3 T4
+			{ "block creation", 99803, 0x18ABD60, { 0x76E18A } },                     // T1
 			{ "SaveGame", 98623, 0x183C830, { 0x183C65D } },
 			{ "SaveGame part 1", 98647, 0x18425D0, { 0x183C987 } },  // SV1
 			{ "the serializer", 0, 0x1814050, { 0x183C9A0 } },
@@ -323,7 +325,6 @@ static void TestExe(const char* exePath, const char* libPath)
 	// The dev seats: calls whose callers are exactly these.
 	const auto callers = [&](std::uint32_t t) { return CallersOf(t); };
 	Check(callers(0x18AD7A0) == std::vector<std::uint32_t>{ 0x18ACC1A }, "the request count 0x18AD7A0 has one caller, 0x18ACC1A in block creation (T4b)");
-	Check(callers(0x18ABD60) == std::vector<std::uint32_t>{ 0x76E18A }, "block creation 0x18ABD60 has one caller, 0x76E18A (T1)");
 	Check(callers(0x18AB8D0) == (std::vector<std::uint32_t>{ 0x18AD67F, 0x18AEDAA, 0x18BA947 }), "CreateSite 0x18AB8D0 has three callers: T2, T3, T4");
 	// T5 and the landing call (Docs/PLAN-LANDING.md). T5 sees every drain: one rel32 reference, and no 8-byte
 	// pointer to the drain anywhere in the image.
@@ -1056,6 +1057,7 @@ int main(int argc, char** argv)
 	TestSites();
 	TestSpine();
 	TestPresence(argv[6]);
+	TestPresenceSeats();
 	TestRules();
 	TestMap();
 	TestTravel(argv[5]);

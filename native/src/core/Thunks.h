@@ -7,7 +7,7 @@
 // (save/SaveSeats.h). P1 to P6 answer "no" for a site the ledger keeps, without calling the original, and P7 watches
 // (sites/SiteSeats.h); T2 to T4 report the new site; TT1 to TT6
 // tell travel time of a flight, a jump and a trip from the star map (travel/TravelSeats.h), in observe mode too: they only
-// watch. T5 runs the landing of a trip to a site behind the console queue drain (travel/LandSeats.h), on the engine main thread and
+// watch. T1 sets the quotas of the branches for the body and lets the engine make its landing area (presence/PresenceSeats.h). T5 runs the landing of a trip to a site behind the console queue drain (travel/LandSeats.h), on the engine main thread and
 // with no lock held: it may log. Those of the sites run on any thread, most of them under the site manager's lock: no lock, no allocation, no log line, no call into the engine beside the original.
 namespace ls::seats
 {
@@ -28,6 +28,7 @@ namespace ls::seats
 		std::uint32_t planet = 0;  // body id
 		std::uint32_t src = 0;     // form id of the source worldspace (the layout), 0 = none
 		std::uint32_t result = 0;  // form id of the instance, for resultKind 2
+		std::uintptr_t node = 0;   // the content node (leaf) it was made for: a number, nobody reads through it
 		std::uint64_t qpc0 = 0, qpc1 = 0;
 		std::uint8_t  raw[16] = {};  // longitude, latitude (radians, doubles)
 	};
@@ -52,6 +53,11 @@ namespace ls::seats
 #ifdef LS_DEV_DENSITYTEST
 	// T5, every run of the drain, observe mode or not: before the original and behind it. Null = nobody.
 	void SubscribeDrain(void (*before)(), void (*after)());
+	// T1, every call, observe mode or not: around everything this plugin does there, on the calling thread. `after` gets what `before`
+	// gave. Both or neither.
+	using BlockBeforeFn = void* (*)();
+	using BlockAfterFn = void (*)(void* kept);
+	void SubscribeBlock(BlockBeforeFn before, BlockAfterFn after);
 	// Watch mode: P1 to P7 work as in the release and leave the same events as in observe mode, with the guards' answer as the
 	// result. The reader gets every event of both modes in LogObserved, before its line.
 	void SetWatch(bool on);

@@ -30,7 +30,7 @@ namespace ls::presence
 		base_ = base;
 		std::fill(std::begin(quotas_), std::end(quotas_), Quota{});  // new components, with the plugin files' values
 		loaded.openedLeft = std::exchange(opened_, 0);
-		loaded.load = ++loads_;
+		loaded.load = loads_.fetch_add(1, std::memory_order_relaxed) + 1;
 		epoch_.store(epoch, std::memory_order_seq_cst);
 		return loaded;
 	}
@@ -168,14 +168,17 @@ namespace ls::presence
 	}
 
 	// ------------------------------------------------------------------ the body tests
-	void State::SetBodyTests(const Forms& forms, Comparison comparison) const
+	std::uint32_t State::SetBodyTests(const Forms& forms, Comparison comparison) const
 	{
+		std::uint32_t written = 0;
 		for (std::size_t i = 0; i < kBodyTestCount; ++i) {
 			Fault fault = Fault::None;
 			if (std::uint8_t* const item = FindBodyTest(forms.bodyTests[i], kBodyTests[i].node, base_, forms.noHumans, fault)) {
 				kStores.byte(item + kItem_Compare, WithComparison(ReadItem(item).compare, comparison));
+				++written;
 			}
 		}
+		return written;
 	}
 
 	bool State::OpenBody(const Forms& forms)
@@ -189,12 +192,11 @@ namespace ls::presence
 		return true;
 	}
 
-	void State::CloseBody(const Forms& forms)
+	std::uint32_t State::CloseBody(const Forms& forms)
 	{
 		const std::lock_guard lock(mutex_);
-		if (Now(forms.epoch) && opened_ != 0 && --opened_ == 0) {  // else the forms are gone, and Load has set the count back
-			SetBodyTests(forms, kIs_Equal);
-		}
+		// Else the forms are gone, and Load has set the count back.
+		return Now(forms.epoch) && opened_ != 0 && --opened_ == 0 ? SetBodyTests(forms, kIs_Equal) : 0;
 	}
 
 	// A test that stayed open while no call runs that opened it. Under the mutex.

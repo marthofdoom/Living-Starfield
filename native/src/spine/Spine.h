@@ -1,4 +1,5 @@
 #pragma once
+#include "State.h"
 #include "Store.h"
 #include "Tick.h"
 
@@ -40,11 +41,19 @@ namespace ls::spine
 		void OnReset()  // a game reset has ended: the tables are asked for again
 		{
 			due_ = true;
-			BandUnknown();
+			ForgetBand();
 		}
+		// Who sets the site quotas by what is known here (Docs/PLAN-ALPHA.md 2.4). Data load; null: nobody.
+		void SetPresence(presence::State* presence) { presence_ = presence; }
 		// No level is known until the next frame: a load begins (the load worker, after the count of loads begun has gone up),
 		// or the frame job will not run again.
-		void ForgetBand() { BandUnknown(); }
+		void ForgetBand()
+		{
+			if (presence_) {
+				presence_->Forget();
+			}
+			BandUnknown();
+		}
 		// DataEpoch::DropFn: the global is about to be released. The next frame that knows a level finds the new one; that starts at 0.
 		void DropBand() { bandCell_.store(nullptr, std::memory_order_seq_cst); }
 		void Frame(Book& book);
@@ -59,6 +68,7 @@ namespace ls::spine
 		void Visit(std::uint32_t hour);
 		void CountSites();
 		void StoreBand(std::uint8_t level, const Book& book);
+		std::vector<presence::Row> Rows() const;  // every body, under the state lock
 		bool BandUnknown();  // any thread; whether it changed the global
 
 		Engine      engine_;
@@ -67,6 +77,8 @@ namespace ls::spine
 		Tables      tables_;
 		Store       store_;
 		bool        due_ = true;          // the tables are to be made
+
+		presence::State* presence_ = nullptr;
 
 		std::atomic<void*> bandCell_{ nullptr };  // the value of the global, as the last frame that stored it found it (DataEpoch::Keep)
 

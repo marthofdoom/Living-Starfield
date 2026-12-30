@@ -3,12 +3,13 @@
 // of the world, hour by hour (stage W5), and travel time (stage W8).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
-// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 22 call sites in groups, each group
+// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 23 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
 // permanent SFSE task. The seats of group S-save write a file at every save and count the loads (save/SaveSeats.h); those
 // of S-sites keep the engine from deleting a site the player has touched; those of S-create and two event sinks tell the
 // ledger what there is and what was touched (sites/); those of S-travel see the engine's own flights and jumps, and the one of S-land
-// carries the landing call of a trip to a known site (travel/).
+// carries the landing call of a trip to a known site (travel/). That of S-presence sets how many sites of each kind a landing area
+// gets, and at each data load the conditions that keep people out of whole systems are changed (presence/, Docs/PLAN-ALPHA.md).
 //
 // The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
 // engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset (JobGate). It
@@ -31,6 +32,7 @@
 #include "Log.h"
 #include "Notice.h"
 #include "Options.h"
+#include "PresenceSeats.h"
 #include "SaveSeats.h"
 #include "Seats.h"
 #include "SiteSeats.h"
@@ -197,6 +199,7 @@ namespace
 		case JobGate::Step::Wait: return;
 		case JobGate::Step::GiveUp:
 			StopJob();
+			presence::Log();
 			log::Line("LS !!!! %s is not active after the game loaded its data again: nothing more is applied until the game restarts", kEsmName);
 			return;
 		case JobGate::Step::RunAfterReset:
@@ -207,6 +210,9 @@ namespace
 			}
 			spine::OnReset();
 			travel::OnReset();
+			if (!g_jobGate.Reloaded()) {
+				presence::AfterReset();
+			}
 			log::Line("LS a game reset has ended");
 #ifdef LS_DEV_DENSITYTEST
 			dev::LogForm();
@@ -222,6 +228,7 @@ namespace
 		const std::uint32_t mainThread = *Global<std::uint32_t>(kData_EngineMainThread);
 		seats::LogObserved(mainThread);
 		save::LogEvents(mainThread);
+		presence::Log();
 #ifdef LS_DEV_DENSITYTEST
 		if (g_runs == 1) {
 			dev::LogForm();
@@ -382,9 +389,19 @@ namespace
 		}
 		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Save, &save::DropForms, &save::RenewForms);
 		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Spine, &spine::DropForms, nullptr);
+		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Presence, &presence::Drop, &presence::Load);
+		if (const char* const other = presence::SlotsAt(Base())) {
+			seats::Refuse(seats::kGroup_Presence, other);
+		}
 		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
 		if (seats::Installed(seats::kGroup_Save)) {
 			save::Open();
+		}
+		if (seats::Installed(seats::kGroup_Presence)) {
+			presence::Open(
+				Base(), options::g_engine.lookupForm, index, world, [] { return std::uint64_t{ GetTickCount64() }; },
+				[] { return GetCurrentThreadId() == *Global<std::uint32_t>(kData_EngineMainThread); });
+			spine->SetPresence(&presence::World());
 		}
 		sites::Open(seats::Installed(seats::kGroup_Sites), seats::Installed(seats::kGroup_Save));
 		if (trips && !(world && seats::Installed(seats::kGroup_Save))) {

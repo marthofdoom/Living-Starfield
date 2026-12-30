@@ -7,7 +7,6 @@ namespace ls::dev
 	// call at 0x18ACC1A inside block creation 0x18ABD60 (HostTest proves it by scanning .text), so a call site seat
 	// there sees every run and needs no gateway.
 	const Seat kRows[kRowCount] = {
-		{ "T1 block creation call", Kind::CallSite, 51387, 0x76DF30, 0x25A, { 0xE8, 0xD1, 0xDB, 0x13, 0x01 }, 5, 99803, 0x18ABD60 },
 		{ "T4b request count call", Kind::CallSite, 99803, 0x18ABD60, 0xEBA, { 0xE8, 0x81, 0x0B, 0x00, 0x00 }, 5, 99805, 0x18AD7A0 },
 		// The console line executor and its queue, as marth Loot Fix's dev self-test drove it (its Docs/PLAN-SELFTEST.md 3.2).
 		{ "ExecuteConsoleLine", Kind::CheckCode, 113576, 0x1EA1E10, 0x0, { 0x48, 0x89, 0x54, 0x24, 0x10, 0x4C, 0x89, 0x44 }, 8, 0, 0x0 },
@@ -117,6 +116,11 @@ namespace ls::dev
 	// 0x18ABA73: xor r9d, r9d; mov r8, r14 (CreateSite's r9); mov rdx, r13 (the layout); mov ecx, ebx; call 0xAD0650.
 	constexpr std::uint8_t kSiteMakesInstance[] = { 0x45, 0x33, 0xC9, 0x4D, 0x8B, 0xC6, 0x49, 0x8B, 0xD5, 0x8B, 0xCB, 0xE8, 0xCD, 0x4B, 0x22,
 		0xFF };
+	// 0x18ABA27: mov r12, [rbp + 0x77]: its seventh argument; 0x18ABB6D: mov [rax + 0x18], r12: into the new site record.
+	constexpr std::uint8_t kSiteNode[] = { 0x4C, 0x8B, 0x65, 0x77 };
+	constexpr std::uint8_t kSiteNodeKept[] = { 0x4C, 0x89, 0x60, 0x18 };
+	// 0x18ACC1F: cmp eax, 1; jne: the result of the request count is only whether the loop over the blocks goes on.
+	constexpr std::uint8_t kCountGoesOn[] = { 0x83, 0xF8, 0x01, 0x75, 0x09 };
 	// 0xAD0692: mov rdx, r14 (its r8); lea rcx, name; call 0xAD55B0.
 	constexpr std::uint8_t kInstanceNamed[] = { 0x49, 0x8B, 0xD6, 0x48, 0x8D, 0x8C, 0x24, 0x90, 0x02, 0x00, 0x00, 0xE8, 0x0E, 0x4F, 0x00,
 		0x00 };
@@ -184,6 +188,9 @@ namespace ls::dev
 		{ "the console load names its file in the save folder", 67179, 0xC8A5D0, 0x94, sizeof(kLoadUsesSaveFolder), kLoadUsesSaveFolder },
 		{ "a site is named by its latitude +8 and longitude +0", 62370, 0xAD55B0, 0x12, sizeof(kSiteName), kSiteName },
 		{ "CreateSite passes its 16 bytes to the instance maker", 99802, 0x18AB8D0, 0x1A3, sizeof(kSiteMakesInstance), kSiteMakesInstance },
+		{ "CreateSite takes the content node as its seventh argument", 99802, 0x18AB8D0, 0x157, sizeof(kSiteNode), kSiteNode },
+		{ "and keeps it at +0x18 of the site record", 99802, 0x18AB8D0, 0x29D, sizeof(kSiteNodeKept), kSiteNodeKept },
+		{ "the request count answers whether the loop goes on", 99803, 0x18ABD60, 0xEBF, sizeof(kCountGoesOn), kCountGoesOn },
 		{ "the instance maker names the instance by them", 62317, 0xAD0650, 0x42, sizeof(kInstanceNamed), kInstanceNamed },
 		{ "the game places a longitude and latitude (state, &out, &coords)", 85045, 0x141CCD0, 0x16E, sizeof(kPlaceArguments), kPlaceArguments },
 		{ "the height is the loaded terrain's, else 0", 51762, 0x78D370, 0xD7, sizeof(kPlaceHeight), kPlaceHeight },

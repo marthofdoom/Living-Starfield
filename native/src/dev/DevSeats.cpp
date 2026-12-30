@@ -1,7 +1,7 @@
-// Dev build only (LS_DEV_DENSITYTEST): the dev build's own call sites of Docs/PLAN-DENSITY-CHANCES.md 6.1 (T1, T4b), the
-// console route of the automated run (6.3). They are planned and written by core/Seats.cpp, as the release seats are. T2 to
+// Dev build only (LS_DEV_DENSITYTEST): the dev build's own call site of Docs/PLAN-DENSITY-CHANCES.md 6.1 (T4b), the
+// console route of the automated run (6.3). They are planned and written by core/Seats.cpp, as the release seats are. T1 to
 // T4 and T5 are release seats: the density test subscribes to the events of the first, and runs its landings and site requests
-// behind the second (Docs/PLAN-LANDING.md). Both seats and both subscriptions, or none.
+// behind the last (Docs/PLAN-LANDING.md). The seat and all subscriptions, or none.
 #include "Dev.h"
 #include "DevInternal.h"
 #include "Log.h"
@@ -26,13 +26,11 @@ namespace ls::dev
 
 	namespace
 	{
-		using BlockFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t);
 		using CountFn = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t);
 
-		BlockFn g_block = nullptr;
 		CountFn g_count = nullptr;
 
-		std::atomic<bool> g_live{ false };  // both seats are written: until then the thunks only call their originals
+		std::atomic<bool> g_live{ false };  // the seat is written: until then its thunk only calls its original
 
 		std::atomic<std::uint64_t> g_serial{ 0 };
 		thread_local std::uint64_t tl_block = 0;
@@ -49,25 +47,40 @@ namespace ls::dev
 
 		std::uint8_t OnMain(std::uint32_t tid) { return g_mainThreadId && *g_mainThreadId == tid ? 1 : 0; }
 
-		// T1: (manager, request). The result is passed back (the caller does not read it: 0x76E18F).
-		std::uintptr_t BlockThunk(std::uintptr_t manager, std::uintptr_t request)
+		// Around a T1 call, with what the release thunk does in it. One on this thread inside another leaves the outer one's counts alone.
+		struct Outer
 		{
-			if (!g_live.load(std::memory_order_acquire)) {
-				return g_block(manager, request);
+			std::uint64_t block = 0, qpc0 = 0;
+			std::uint32_t sites = 0, planet = 0;
+			std::uint8_t  drew = 0;
+		};
+		constexpr std::uint32_t   kMostNested = 4;
+		thread_local Outer         tl_outer[kMostNested];
+		thread_local std::uint32_t tl_depth = 0;
+
+		void* BeforeBlock()
+		{
+			if (tl_depth == kMostNested) {
+				return nullptr;
 			}
-			const std::uint64_t outer = tl_block;
-			const std::uint32_t outerSites = tl_sites, outerPlanet = tl_planet;
-			const std::uint8_t  outerDrew = tl_drew;
-			const std::uint64_t serial = g_serial.fetch_add(1, std::memory_order_relaxed) + 1;
-			tl_block = serial;
+			Outer& outer = tl_outer[tl_depth++];
+			outer = { tl_block, Qpc(), tl_sites, tl_planet, tl_drew };
+			tl_block = g_serial.fetch_add(1, std::memory_order_relaxed) + 1;
 			tl_sites = 0;
 			tl_planet = 0;
 			tl_drew = 0;
-			DevEvent e;
+			return &outer;
+		}
+		void AfterBlock(void* kept)
+		{
+			if (!kept) {
+				return;
+			}
+			const Outer& outer = *static_cast<const Outer*>(kept);
+			DevEvent     e;
 			e.kind = 1;
-			e.block = serial;
-			e.qpc0 = Qpc();
-			const std::uintptr_t result = g_block(manager, request);
+			e.block = tl_block;
+			e.qpc0 = outer.qpc0;
 			e.qpc1 = Qpc();
 			e.tid = GetCurrentThreadId();
 			e.main = OnMain(e.tid);
@@ -76,11 +89,11 @@ namespace ls::dev
 			e.drew = tl_drew;
 			g_blockCalls.fetch_add(1, std::memory_order_relaxed);
 			g_ring.Push(e);
-			tl_block = outer;
-			tl_sites = outerSites;
-			tl_planet = outerPlanet;
-			tl_drew = outerDrew;
-			return result;
+			tl_block = outer.block;
+			tl_sites = outer.sites;
+			tl_planet = outer.planet;
+			tl_drew = outer.drew;
+			--tl_depth;
 		}
 
 		// A finished CreateSite call (T2 to T4), on the thread that made it, still inside the T1 call it ran in.
@@ -130,7 +143,6 @@ namespace ls::dev
 		void* ThunkOf(std::uint32_t i)
 		{
 			switch (i) {
-			case kSeat_T1: return reinterpret_cast<void*>(&BlockThunk);
 			case kSeat_T4b: return reinterpret_cast<void*>(&CountThunk);
 			}
 			return nullptr;  // a seat without a thunk of its own: Plan refuses
@@ -175,7 +187,6 @@ namespace ls::dev
 				return false;
 			}
 		}
-		g_block = reinterpret_cast<BlockFn>(base + kRows[kSeat_T1].targetRva);
 		g_count = reinterpret_cast<CountFn>(base + kRows[kSeat_T4b].targetRva);
 		g_console.execute = reinterpret_cast<ExecuteConsoleLineFn>(base + kRows[kFn_ExecuteConsoleLine].At());
 		g_console.console = reinterpret_cast<void* const*>(base + kLandRows[kData_ConsoleObject].At());
@@ -207,6 +218,7 @@ namespace ls::dev
 		g_live.store(false, std::memory_order_release);
 		seats::SubscribeCreate(seats::kConsumer_Dev, nullptr);
 		seats::SubscribeDrain(nullptr, nullptr);
+		seats::SubscribeBlock(nullptr, nullptr);
 		g_console = {};
 		OrdersForget();
 		LandCancel();
@@ -223,10 +235,20 @@ namespace ls::dev
 		if (!g_ready) {
 			return 0;
 		}
-		if (!seats::Installed(seats::kGroup_Create) || !seats::Installed(seats::kGroup_Land)) {
-			Disarm(seats::Installed(seats::kGroup_Create) ? "the seat T5 of the console drain is not installed (see the lines above)" :
-			                                                "the CreateSite seats T2 to T4 are not installed (see the lines above)");
-			return 0;
+		const struct
+		{
+			seats::GroupIndex group;
+			const char*       missing;
+		} needs[] = {
+			{ seats::kGroup_Create, "the CreateSite seats T2 to T4 are not installed (see the lines above)" },
+			{ seats::kGroup_Land, "the seat T5 of the console drain is not installed (see the lines above)" },
+			{ seats::kGroup_Presence, "the seat T1 of block creation is not installed (see the lines above)" },
+		};
+		for (const auto& need : needs) {
+			if (!seats::Installed(need.group)) {
+				Disarm(need.missing);
+				return 0;
+			}
 		}
 		seats::SubscribeCreate(seats::kConsumer_Dev, &OnCreate);
 		if (!seats::WriteSeats("LS dev", "LS dev", kRows, g_planned, kSeatCount, reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)))) {
@@ -235,6 +257,7 @@ namespace ls::dev
 			return 0;
 		}
 		seats::SubscribeDrain(&OrdersBeforeDrain, &AfterDrain);
+		seats::SubscribeBlock(&BeforeBlock, &AfterBlock);
 		g_live.store(true, std::memory_order_release);
 		return kSeatCount;
 	}

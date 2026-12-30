@@ -31,6 +31,7 @@ namespace ls::seats
 		kTT5,      // the star map's direct landing
 		kTT6,      // a trip to a place: the request, of the player's or of a script
 		kT5,       // the pass's one call of the console queue drain: the landing call runs right after it
+		kT1,       // block creation: a landing area is made, by its branches' quotas
 		kSeatCount
 	};
 
@@ -43,6 +44,7 @@ namespace ls::seats
 		kGroup_Create,
 		kGroup_Travel,
 		kGroup_Land,
+		kGroup_Presence,    // only with S-save: the levels come from the world state, and it keeps form pointers
 		kGroupCount
 	};
 
@@ -79,6 +81,7 @@ namespace ls::seats
 		{ "TT5 Land call (star map course)", Kind::CallSite, 94697, 0x16BBDE0, 0x7C6, { 0xE8, 0xC5, 0x26, 0x12, 0x00 }, 5, 97897, 0x17DEC70 },
 		{ "TT6 travel request call (place trip)", Kind::CallSite, 102646, 0x1A28CD0, 0x179, { 0xE8, 0xE2, 0xE9, 0x03, 0x00 }, 5, 102937, 0x1A67830 },
 		{ "T5 console queue drain call (pass)", Kind::CallSite, 99398, 0x1885CB0, 0x677, { 0xE8, 0x04, 0xCE, 0x61, 0x00 }, 5, 113579, 0x1EA3130 },
+		{ "T1 block creation call", Kind::CallSite, 51387, 0x76DF30, 0x25A, { 0xE8, 0xD1, 0xDB, 0x13, 0x01 }, 5, 99803, 0x18ABD60 },
 	};
 
 	inline constexpr Group kGroups[kGroupCount] = {
@@ -89,6 +92,7 @@ namespace ls::seats
 		{ "S-create", kT2, 3, kGroup_Create, nullptr },
 		{ "S-travel", kTT1, 6, kGroup_Travel, &kRouteSet },
 		{ "S-land", kT5, 1, kGroup_Land, &kLandSet },
+		{ "S-presence", kT1, 1, kGroup_Save, &kPresenceSet },
 	};
 
 	constexpr GroupIndex GroupOf(SeatIndex seat)

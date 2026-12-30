@@ -30,6 +30,8 @@ namespace ls::spine
 		BodyRecord*   WriteBody(std::size_t body);
 		SystemRecord* WriteSystem(std::size_t system);
 
+		std::uint8_t LevelAtStart(std::size_t body) const { return StartBody(body).level; }  // before anything moved it
+
 		// Whether human sites may be placed on the body (item 7 asks this, and only for the placement of sites).
 		bool HumanSitesOpen(std::size_t body) const;
 		// Which body of the tables a form on disk is; kNone.

@@ -53,7 +53,7 @@ namespace ls::save
 		constexpr Cells::Raw zero = {};
 		cells.WriteRaw(zero);  // so a save without the globals reads as zero
 		if (out_.spine) {
-			out_.spine->ForgetBand();  // no save holds the band global: it would keep the value of the world that is left
+			out_.spine->ForgetBand();  // no save holds the band global or the presence rows: they would be those of the world that is left
 		}
 	}
 

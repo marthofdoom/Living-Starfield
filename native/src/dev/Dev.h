@@ -12,7 +12,7 @@
 
 namespace ls::dev
 {
-	// Load: the dev build's own seats T1 and T4b, the console route and what the landing call needs, id -> RVA -> bytes -> call target.
+	// Load: the dev build's own seat T4b, the console route and what the landing call needs, id -> RVA -> bytes -> call target.
 	// One line each.
 	bool Verify(const AddressLibrary& library, const ImageView& image, bool quiet);
 	// Load: branch pool entries and the planned writes. False: nothing will be patched.

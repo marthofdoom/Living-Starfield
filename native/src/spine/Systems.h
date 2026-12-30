@@ -1,4 +1,5 @@
 #pragma once
+#include "Density.h"
 #include "Factions.h"
 #include "FormDisk.h"
 #include "Game.h"
@@ -45,6 +46,7 @@ namespace ls::spine
 		std::uint32_t system = 0;            // index into Tables::systems
 		float         dayHours = 0;          // at most 72
 		bool          noHumans = false;      // carries LocTypeNoHumanPresence itself
+		presence::Nature nature;             // its traits and habitability, by its keywords
 		bool          closed = false;        // no human sites until its record says "opened": the mark, or as its row says
 	};
 	struct System
@@ -54,6 +56,7 @@ namespace ls::spine
 		std::uint32_t star = 0;
 		std::uint16_t owner = 0;     // faction id of its keyword
 		bool          settled = false;
+		bool          noHumans = false;  // carries LocTypeNoHumanPresence
 		std::uint32_t body = 0;      // one of its bodies, for distances
 		std::vector<std::uint32_t> lanes;  // neighbours, indices
 	};

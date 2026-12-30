@@ -677,6 +677,90 @@ static void TestBandReset()
 	g_dataEpoch.Start([]() -> std::uint8_t { return s_index; });
 }
 
+// What the site quotas are set by (Docs/PLAN-ALPHA.md 2.4): a row for each body, and when it is made anew.
+static void TestPresenceRows()
+{
+	Run             r;
+	presence::State known(g_dataEpoch);
+	r.spine.SetPresence(&known);
+	const auto words = [&](std::uint32_t location, std::initializer_list<std::uint32_t> list) {
+		r.g.Keywords(location, list);
+		Form* const l = r.g.forms[location].get();
+		SetLe(l->b + game::kLocation_KeywordCount, static_cast<std::uint32_t>(list.size()));
+		Galaxy::Point(l->b, game::kLocation_Keywords, r.g.words[location].data());
+	};
+	words(0x100002, { kStarSystem, kNoHumansWord });
+	words(0x100003, { kStarSystem, kSettled, kNoHumansWord });  // as Kryx
+	r.g.Keywords(kMars, { 0x111F62, 0x1234, 0x225584, 0x295EC8, 0x295EBE });  // two traits, two extremes
+	r.g.Keywords(0x200002, { 0x295EA3, 0x295EC9 });                          // oxygen and water
+	const auto is = [&](std::uint32_t body, std::uint8_t base, std::uint8_t level, std::uint8_t traits, presence::Habitability habit, bool closed, bool opened) {
+		presence::Row row;
+		return known.Find(body, row) && row.body == body && row.base == base && row.level == level && row.nature.traits == traits && row.nature.habit == habit && row.closed == closed && row.opened == opened;
+	};
+	presence::Row nobody;
+	const bool    before = !known.Current() && !known.Find(kMars, nobody);
+	r.Frame();
+	Check(before && known.Current() && is(kMars, 2, 2, 2, presence::kHabit_Low, false, false) && is(kLuna, 2, 2, 0, presence::kHabit_Medium, false, false) && is(0x200002, 1, 1, 0, presence::kHabit_High, false, false) &&
+	          is(kEarth, 2, 2, 0, presence::kHabit_Medium, true, false) && !known.Find(0x200010, nobody),
+		"presence rows: traits, habitability and closed of each body, from the first frame on");
+	Check(is(0x200003, 1, 1, 0, presence::kHabit_Medium, false, false) && is(kSuvorov, 2, 2, 0, presence::kHabit_Medium, true, false) && r.Of(0x200003).level == 2 && r.Of(kSuvorov).level == 1,
+		"presence rows: a body that nothing has moved has the level of its system's mark, also where the start level of the records is another");
+
+	// Something moves a body; a mission is done.
+	const std::size_t records = r.state.spine.bodies.size();
+	r.g.On(kLuna);
+	r.Frame();
+	r.state.spine.bodies.back().level = kLevel_Contested;
+	const bool written = r.state.spine.bodies.size() == records + 1;
+	for (const MissionRow& m : kMissions) {
+		if (m.body.local == kEarth) r.g.Quest(m.quests[0].local, 2);
+	}
+	const bool still = is(kLuna, 2, 2, 0, presence::kHabit_Medium, false, false);
+	g_log.clear();
+	r.Pass(1);
+	Check(written && still && is(kLuna, 2, 3, 0, presence::kHabit_Medium, false, false) && is(kEarth, 2, 2, 0, presence::kHabit_Medium, true, true) && Logged("LS presence level body=0005DEB6 from=2 to=3"),
+		"presence rows: after a tick: a level that has moved, a closed body whose mission is done");
+
+	// They are the old world's from the begin of a load, of a reset, and when the frame job ends.
+	r.spine.ForgetBand();
+	const bool load = !known.Current();
+	r.Frame();
+	const bool again = known.Current();
+	r.spine.OnReset();
+	const bool reset = !known.Current();
+	r.Frame();
+	bool begun = false;
+	r.g.onLookup = [&](std::uint32_t) {
+		if (!begun) {
+			begun = true;
+			r.spine.ForgetBand();  // the load worker, while this frame looks at the world that is left
+		}
+	};
+	r.Pass(1);
+	r.g.onLookup = nullptr;
+	const bool raced = begun && !known.Current();
+	r.Frame();
+	Check(load && again && reset && raced && known.Current() && !r.g.badLock, "presence rows: a load or a reset makes them the old world's until the next frame; rows of a frame in which a load begins are never the new world's");
+
+	// The session tells of its loads.
+	Galaxy              g;
+	const spine::Engine engine = g.Pointers();
+	Spine               world;
+	world.Start(&engine);
+	world.SetPresence(&known);
+	Campaigns c(nullptr, &world);
+	c.Frame();
+	const bool there = known.Current();
+	c.s.PreLoad();
+	const bool gone = !known.Current();
+	c.s.LoadDone();
+	c.Frame();
+	c.Frame();
+	const bool back = known.Current();
+	c.s.GiveUp();
+	Check(there && gone && back && !known.Current(), "presence rows: the begin of a load and the end of the frame job make them the old world's");
+}
+
 // ---------------------------------------------------------------- ticks through whole campaigns
 
 namespace
@@ -892,6 +976,7 @@ void TestSpine()
 	TestReturn();
 	TestBand();
 	TestBandReset();
+	TestPresenceRows();
 	TestTicks();
 	TestEventOrder();
 	TestLoadOrder();

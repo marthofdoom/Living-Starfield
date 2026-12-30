@@ -18,7 +18,6 @@ namespace ls::spine
 		constexpr std::uint32_t kKeyword_StarSystem = 0x00149F;     // LocTypeStarSystem
 		constexpr std::uint32_t kKeyword_SettledSystem = 0x061990;  // LocTypeSettledSystem
 		constexpr std::uint32_t kKeyword_Test = 0x2235B6;           // LocTypeTest
-		constexpr std::uint32_t kKeyword_NoHumans = 0x1EF941;       // LocTypeNoHumanPresence
 		constexpr std::uint32_t kEarth = 0x05DEB5, kMars = 0x03F59A;
 		constexpr int           kClimb = 8;
 		constexpr double        kNoDistance = 1e300;  // the engine answers with the largest double
@@ -55,16 +54,16 @@ namespace ls::spine
 			return has;
 		}
 
-		bool NoHumans(const Engine& engine, void* planet)
+		std::vector<std::uint32_t> KeywordsOf(const Engine& engine, void* planet)  // form ids
 		{
 			void* pair[2] = {};
 			engine.keywords(planet, pair);
-			bool has = false;
+			std::vector<std::uint32_t> ids;
 			if (pair[0]) {
-				Keywords(pair[0], game::kComponent_KeywordCount, game::kComponent_Keywords, [&](std::uint32_t id) { has |= id == kKeyword_NoHumans; });
+				Keywords(pair[0], game::kComponent_KeywordCount, game::kComponent_Keywords, [&](std::uint32_t id) { ids.push_back(id); });
 			}
 			engine.release(&pair[1]);
-			return has;
+			return ids;
 		}
 
 		float DayOf(const Engine& engine, void* planet)
@@ -99,6 +98,7 @@ namespace ls::spine
 			System s;
 			s.location = At<std::uint32_t>(location, game::kForm_Id);
 			s.settled = LocationHas(location, kKeyword_SettledSystem);
+			s.noHumans = LocationHas(location, presence::kKeyword_NoHumans);
 			for (const FactionRow& f : kFactions) {
 				if (f.systemOwner && s.owner == kFaction_Nobody && LocationHas(location, f.systemOwner)) {
 					s.owner = f.id;
@@ -257,7 +257,9 @@ namespace ls::spine
 				++noSystem;
 				continue;
 			}
-			b.noHumans = b.closed = NoHumans(engine, planet);
+			const std::vector<std::uint32_t> keywords = KeywordsOf(engine, planet);
+			b.noHumans = b.closed = std::find(keywords.begin(), keywords.end(), presence::kKeyword_NoHumans) != keywords.end();
+			b.nature = presence::NatureOf(keywords);
 			b.dayHours = DayOf(engine, planet);
 			moons += b.parent != 0;
 			noHumans += b.noHumans;

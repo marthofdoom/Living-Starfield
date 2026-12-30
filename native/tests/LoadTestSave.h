@@ -860,6 +860,7 @@ namespace
 #include "LoadTestWorld.h"
 #include "LoadTestAbsent.h"
 #include "LoadTestMap.h"
+#include "LoadTestPresence.h"
 #include "LoadTestReset.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "LoadTestW6.h"
@@ -881,6 +882,10 @@ namespace
 		{ L"reset", ScenarioReset },
 		{ L"noreset", ScenarioNoReset },
 		{ L"reload", ScenarioReload },
+		{ L"presence", ScenarioPresence },
+		{ L"nopresence", ScenarioNoPresence },
+		{ L"noslot", ScenarioNoSlot },
+		{ L"nopresenceworld", ScenarioNoPresenceWorld },
 		{ L"noglobals", ScenarioNoGlobals },
 		{ L"noroute", ScenarioNoRoute },
 		{ L"sites", ScenarioSites },

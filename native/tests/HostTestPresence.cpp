@@ -379,45 +379,10 @@ namespace
 		Check(body, "gate: the body test is found as the game or as we left it and in no other shape; the comparison is stored, the flags stay");
 	}
 
-	// ---------------------------------------------------------------- the game's code behind Gate.h
+	// ---------------------------------------------------------------- the game's code behind Gate.h: the bytes are the rows of core/PresenceRows.cpp
 
 	void TestRows()
 	{
-#define BYTES(...) reinterpret_cast<const std::uint8_t*>(__VA_ARGS__), sizeof(__VA_ARGS__) - 1
-		struct Row
-		{
-			const char*         name;
-			std::uint32_t       id, rva, offset;
-			const std::uint8_t* bytes;
-			std::size_t         size;
-		};
-		const Row rows[] = {
-			{ "node conditions at +0x60", 52241, 0x7C2A70, 0xC7, BYTES("\x48\x83\xC1\x60") },
-			{ "condition form's conditions at +0x38", 59092, 0x9E5410, 0x11A, BYTES("\x49\x8D\x4F\x38\x49\x8B\xD6") },
-			{ "and evaluated from there", 59094, 0x9E5A00, 0xB8, BYTES("\x49\x8D\x48\x38") },
-			{ "forced result at +0x58", 59094, 0x9E5A00, 0x7, BYTES("\x8B\x41\x58") },
-			{ "a condition has 0x40 bytes", 71417, 0xE45FC0, 0x51, BYTES("\xB9\x40\x00\x00\x00") },
-			{ "the next one at +8", 71417, 0xE45FC0, 0x90, BYTES("\x48\x8D\x48\x08") },
-			{ "function at +0x20", 71431, 0xE47D00, 0xE8, BYTES("\x66\x89\x47\x20") },
-			{ "parameter at +0x28", 71431, 0xE47D00, 0xF0, BYTES("\x48\x89\x47\x28") },
-			{ "comparison and flags at +0x38", 71431, 0xE47D00, 0x109, BYTES("\x88\x47\x38") },
-			{ "value at +0x10", 71431, 0xE47D00, 0x112, BYTES("\xC5\xFA\x11\x47\x10") },
-			{ "the comparison in the upper three bits", 71429, 0xE46D70, 0xC30, BYTES("\xC1\xE8\x05\x83\xF8\x05") },
-			{ "comparison 3 is >=", 71429, 0xE46D70, 0xC95, BYTES("\xC5\xFA\x10\x85\xD8\x01\x00\x00\xC5\xF8\x2F\xC1\x0F\x93\x85\xC8\x01\x00\x00") },
-			{ "the system test hands its parameter on as a pointer", 65320, 0xBF5D90, 0x111, BYTES("\x49\x8B\xD6\xFF\x50\x08") },
-			{ "a location's keyword test compares pointers", 47081, 0x5C8ED0, 0x40, BYTES("\x48\x3B\xC3") },
-			{ "function 837 takes the form from the first parameter", 65638, 0xC06E00, 0x16, BYTES("\x49\x8B\xF1\x48\x8B\xFA\x48\x85\xD2") },
-		};
-#undef BYTES
-		const ImageView image{ g_image.data(), static_cast<std::uint32_t>(g_image.size()) };
-		for (const Row& r : rows) {
-			char        line[300];
-			const Range range{ r.name, r.id, r.rva, r.offset, static_cast<std::uint32_t>(r.size), r.bytes };
-			const bool  ok = VerifyRange(range, g_library, image, line, sizeof(line));
-			char        what[400];
-			std::snprintf(what, sizeof(what), "exe: conditions: %s", line);
-			Check(ok, what);
-		}
 		// BGSPlanetContentManagerBranchNode, BGSConditionForm
 		Check(g_library.Rva(403060) == kNodeVtableRva && g_library.Rva(409684) == kFormVtableRva, "exe: the ids of the two vtables resolve to Gate.h's addresses");
 		// The numbers in those instructions are the constants of Gate.h.

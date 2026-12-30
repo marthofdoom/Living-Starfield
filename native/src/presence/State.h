@@ -16,7 +16,7 @@
 //
 //   who                               calls
 //   the reset's thread                Drop, Load
-//   the frame job (main thread)       Generation, Publish, SetStep
+//   the frame job (main thread)       Generation, Publish, SetStep, Forget
 //   the thread of the save load       Forget
 //   the thread that makes a block     Copy, Decide, OpenBody, CloseBody, inside one Call
 namespace ls::presence
@@ -109,7 +109,8 @@ namespace ls::presence
 			std::uint32_t openedLeft = 0;               // body tests that were still open
 		};
 		// The new forms. The epoch comes last: until then nobody uses them.
-		Loaded Load(const Forms& forms, std::uintptr_t base);
+		Loaded        Load(const Forms& forms, std::uintptr_t base);
+		std::uint32_t Loads() const { return loads_.load(std::memory_order_relaxed); }
 
 		// ------------------------------------------------------------------ the world state
 		std::uint32_t Generation() const { return generation_.load(std::memory_order_seq_cst); }
@@ -144,20 +145,21 @@ namespace ls::presence
 		Decision Decide(const Forms& forms, std::uint32_t body, const Reading& reading, std::uint64_t ms);
 		// Steps 7 and 9: the six body tests, for the time of the call. False: nothing was opened, so nothing is to be closed.
 		bool OpenBody(const Forms& forms);
-		void CloseBody(const Forms& forms);
+		// How many tests it has put back: 0 while another call has them open, and behind a data load.
+		std::uint32_t CloseBody(const Forms& forms);
 
 	private:
 		friend struct StatePeer;  // HostTest: holds the mutex to see who waits for it
 		static constexpr std::uint32_t kNone = 0xFFFFFFFF;  // odd: no data load has this number
 
 		bool              Now(std::uint32_t epoch) const;  // the forms of `epoch` are there
-		void              SetBodyTests(const Forms& forms, Comparison comparison) const;
+		std::uint32_t     SetBodyTests(const Forms& forms, Comparison comparison) const;
 		std::uint32_t     Repair();
 		const Row*        RowOf(std::uint32_t body) const;
 
 		const DataEpoch&           data_;
 		std::atomic<std::uint32_t> epoch_{ kNone };
-		std::atomic<std::uint32_t> generation_{ 0 }, calls_{ 0 }, stale_{ 0 };
+		std::atomic<std::uint32_t> generation_{ 0 }, calls_{ 0 }, stale_{ 0 }, loads_{ 0 };
 		std::atomic<bool>          dropBusy_{ false };
 		std::atomic<std::uint8_t>  sparse_{ static_cast<std::uint8_t>(limits::kOptions[limits::kOpt_DensitySparse].def) };
 		std::atomic<std::uint8_t>  settled_{ static_cast<std::uint8_t>(limits::kOptions[limits::kOpt_DensitySettled].def) };
@@ -166,7 +168,7 @@ namespace ls::presence
 		Forms              forms_;
 		std::uintptr_t     base_ = 0;  // of the game's exe, for the vtables
 		Quota              quotas_[kBranchCount];
-		std::uint32_t      opened_ = 0, loads_ = 0;
+		std::uint32_t      opened_ = 0;
 		std::vector<Row>   rows_;
 		std::uint32_t      rowsGeneration_ = 0;
 		bool               published_ = false;

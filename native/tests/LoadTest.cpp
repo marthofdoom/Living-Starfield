@@ -4,16 +4,17 @@
 // lookup functions are redirected past the bytes the plugin checks, the setting objects are written into the copy.
 // The test drives the SFSE task as the engine main thread and checks what the plugin writes and logs. The game never runs.
 //
-// The 20 release seats (Docs/PLAN-STARTER.md 10.1): each group refused alone (a changed byte at load, a changed byte
+// The 23 release seats (Docs/PLAN-STARTER.md 10.1, Docs/PLAN-ALPHA.md 2.1): each group refused alone (a changed byte at load, a changed byte
 // before data load, a write that fails, no branch pool), then every seat driven through a stand-in for its callee.
 //
-// The same program tests the dev DLL (LS_DEV_DENSITYTEST): then it also calls through its own two seats and checks the DT
+// The same program tests the dev DLL (LS_DEV_DENSITYTEST): then it also calls through its own seat and checks the DT
 // lines, starts the automated run far enough to see its first console lines, and runs the landing scenarios (Docs/PLAN-
 // LANDING.md 4.8): a small model of the game (console queue, saves and loads, the player, the planet state, Land) behind
 // the real DLL, on a faked GetTickCount64, so a run of many minutes takes seconds.
 //
 // The per-save file through the seats SV1, LD2 and LD1, for both DLLs: LoadTestSave.h. The game session of stage W6 against a
 // model of the game, dev DLL only: LoadTestW6.h. Stage W7 (markers of rebuilt sites, trips from the dev console): LoadTestMap.h.
+// Site quotas and human presence, for both DLLs: LoadTestPresence.h.
 //
 // The DLL keeps its state for the life of a process, so the program starts itself once per scenario:
 //   LoadTest <dll> <exe>             all: "main", the save scenarios, then for a dev DLL every landing scenario
@@ -22,6 +23,7 @@
 #include <ShlObj.h>
 
 #include "PluginAPI.h"
+#include "PresenceForms.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "DevInternal.h"
 #include "Log.h"
@@ -29,6 +31,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -91,7 +94,7 @@ namespace
 	constexpr SettingObject kSettings[5] = { { 0x5E8F0A8, 0x4B3CE70 }, { 0x5E8F088, 0x4B3CE40 }, { 0x5E8F1A8, 0x4B3CB40 }, { 0x5E8F188, 0x4B3CB08 },
 		{ 0x5E8F1C8, 0x4B3CA98 } };
 	constexpr std::uint32_t kSeatCalls[6] = { 0x76E18A, 0x18AD67F, 0x18AEDAA, 0x18BA947, 0x18ACC1A, 0x1886327 };  // T1 T2 T3 T4 T4b T5
-	constexpr std::uint32_t kDevOwn[2] = { 0x76E18A, 0x18ACC1A };  // T1 T4b: only the dev DLL writes them
+	constexpr std::uint32_t kDevOwn[1] = { 0x18ACC1A };  // T4b: only the dev DLL writes it
 	struct ReleaseSeat
 	{
 		std::uint32_t at;
@@ -101,15 +104,15 @@ namespace
 	// What the site ledger calls. Checked: 10 bytes (13 of the two sources); the stubs start behind them.
 	constexpr std::uint32_t kSiteLock = 0x22C8D10, kSiteUnlock = 0x2B6720, kMarkerData = 0x50A840, kAddSink = 0x22C8E80, kDiscoveredSource = 0xB9C020, kScannedSource = 0xB9BF40;
 	constexpr std::uint32_t kMarkerType = 0x5EFD258, kMaxSavedOverlays = 0x5E8F248, kLandingBuffer = 0x5E8F818;
-	constexpr std::uint32_t kReleaseCount = 22;
+	constexpr std::uint32_t kReleaseCount = 23;
 	constexpr ReleaseSeat kRelease[kReleaseCount] = { { 0x183C987, "SV1", 0 }, { 0x184177A, "LD2", 0 }, { 0x18417EF, "LD1", 0 }, { 0x18B31BA, "P1", 1 }, { 0x18B1DCB, "P2", 1 },
 		{ 0x18B9FF5, "P3", 1 }, { 0x18BA02B, "P4", 1 }, { 0x77DA3A, "P5", 1 }, { 0x77DA65, "P6", 1 }, { 0x18B9E88, "P7", 2 }, { 0x18AD67F, "T2", 3 }, { 0x18AEDAA, "T3", 3 },
 		{ 0x18BA947, "T4", 3 }, { 0x17BD0E6, "TT1", 4 }, { 0x21125F5, "TT2", 4 },
-		{ 0x16D4C7A, "TT3", 4 }, { 0x16D4F5F, "TT4", 4 }, { 0x16BC5A6, "TT5", 4 }, { 0x1A28E49, "TT6", 4 }, { 0x1886327, "T5", 5 }, { 0x1897535, "R1", 6 }, { 0x1897B19, "R2", 6 } };
-	constexpr const char*   kGroupName[7] = { "S-save", "S-sites", "S-sites P7", "S-create", "S-travel", "S-land", "S-reset" };
-	constexpr std::uint32_t kGroupLast[7] = { 0x18417EF, 0x77DA65, 0x18B9E88, 0x18BA947, 0x1A28E49, 0x1886327, 0x1897B19 };  // the last seat written: a failure there undoes the others
-	constexpr std::uint32_t kGroupSeats[7] = { 0x0007, 0x01F8, 0x0200, 0x1C00, 0x7E000, 0x80000, 0x300000 };          // bits of kRelease
-	constexpr std::uint32_t kAllRelease = 0x3FFFFF, kAllDevOwn = 0xC00000;                      // bits of ChangedSeats
+		{ 0x16D4C7A, "TT3", 4 }, { 0x16D4F5F, "TT4", 4 }, { 0x16BC5A6, "TT5", 4 }, { 0x1A28E49, "TT6", 4 }, { 0x1886327, "T5", 5 }, { 0x1897535, "R1", 6 }, { 0x1897B19, "R2", 6 }, { 0x76E18A, "T1", 7 } };
+	constexpr const char*   kGroupName[8] = { "S-save", "S-sites", "S-sites P7", "S-create", "S-travel", "S-land", "S-reset", "S-presence" };
+	constexpr std::uint32_t kGroupLast[8] = { 0x18417EF, 0x77DA65, 0x18B9E88, 0x18BA947, 0x1A28E49, 0x1886327, 0x1897B19, 0x76E18A };  // the last seat written: a failure there undoes the others
+	constexpr std::uint32_t kGroupSeats[8] = { 0x0007, 0x01F8, 0x0200, 0x1C00, 0x7E000, 0x80000, 0x300000, 0x400000 };          // bits of kRelease
+	constexpr std::uint32_t kAllRelease = 0x7FFFFF, kAllDevOwn = 0x800000;                      // bits of ChangedSeats
 	constexpr std::uint32_t kReleaseForms = 0x593680, kLoadPlugins = 0x5994A0, kMainObject = 0x5E71710, kSaveGame1 = 0x18425D0, kReadSave = 0x1815620, kAfterLoad = 0x1844B30, kRemoveOne = 0x18B40B0, kCanRemove = 0x1328C90, kScanState = 0x1306E80, kSetScanned = 0x13070C0;
 	constexpr std::uint32_t kBlockCreation = 0x18ABD60, kCreateSite = 0x18AB8D0, kRequestCount = 0x18AD7A0, kDrain = 0x1EA3130;
 	constexpr std::uint32_t kLand = 0x17DEC70, kPlanetOf = 0x7791D0;  // checked 8 bytes, and 16 of Land; the stubs start behind them, Land's behind five pushes
@@ -228,7 +231,7 @@ namespace
 				return g_globals[i];
 			}
 		}
-		return nullptr;
+		return PresenceForms::now ? PresenceForms::now->Form(id) : nullptr;  // LoadTestPresence.h
 	}
 
 	void* FakeLookupFile(void* dataHandler, const char* name)
@@ -544,7 +547,7 @@ namespace
 	}
 
 	// --- the seats ---
-	// The seats whose rel32 differs from the game file: bit i = kRelease[i], bit 22 + i = kDevOwn[i]. ~0 when any other
+	// The seats whose rel32 differs from the game file: bit i = kRelease[i], bit 23 + i = kDevOwn[i]. ~0 when any other
 	// byte of the image differs.
 	std::uint32_t ChangedSeats(const std::uint8_t* image, const std::vector<std::uint8_t>& pristine)
 	{
@@ -559,7 +562,7 @@ namespace
 					continue;
 				}
 				std::uint32_t bit = 0;
-				for (std::uint32_t k = 0; k < kReleaseCount + 2; ++k) {
+				for (std::uint32_t k = 0; k < kReleaseCount + std::size(kDevOwn); ++k) {
 					const std::uint32_t at = k < kReleaseCount ? kRelease[k].at : kDevOwn[k - kReleaseCount];
 					bit |= i > at && i < at + 5 ? 1u << k : 0u;  // the E8 stays, the rel32 changes
 				}
@@ -573,21 +576,21 @@ namespace
 	}
 	void RestoreSeats(std::uint8_t* image, const std::vector<std::uint8_t>& pristine)
 	{
-		for (std::uint32_t k = 0; k < kReleaseCount + 2; ++k) {
+		for (std::uint32_t k = 0; k < kReleaseCount + std::size(kDevOwn); ++k) {
 			const std::uint32_t at = k < kReleaseCount ? kRelease[k].at : kDevOwn[k - kReleaseCount];
 			std::memcpy(image + at, pristine.data() + at, 5);
 		}
 	}
-	// What must be installed when `group` is refused: the others, without P7 when S-sites is missing, without S-save when S-reset is; the dev DLL's own seats
-	// need S-create and S-land. -1: nothing refused.
+	// What must be installed when `group` is refused: the others, without P7 when S-sites is missing, without S-save when S-reset is, without S-presence when
+	// either is; the dev DLL's own seat needs S-create, S-land and S-presence. -1: nothing refused.
 	std::uint32_t Expected(int group, bool dev)
 	{
 		std::uint32_t seats = kAllRelease;
 		if (group >= 0) {
 			seats &= ~kGroupSeats[group];
-			seats &= group == 1 ? ~kGroupSeats[2] : (group == 6 ? ~kGroupSeats[0] : ~0u);
+			seats &= group == 1 ? ~kGroupSeats[2] : (group == 6 ? ~(kGroupSeats[0] | kGroupSeats[7]) : (group == 0 ? ~kGroupSeats[7] : ~0u));
 		}
-		return dev && group != 3 && group != 5 ? seats | kAllDevOwn : seats;
+		return dev && (seats & kGroupSeats[3]) && (seats & kGroupSeats[5]) && (seats & kGroupSeats[7]) ? seats | kAllDevOwn : seats;
 	}
 	// One load and one data load with something wrong; the image is put back afterwards. Returns ChangedSeats, ~0 when the
 	// plugin did not go on (no listener, no task).
@@ -1893,7 +1896,7 @@ namespace
 		if (seat) {
 			real = HookImport(g_dll, "VirtualProtect", reinterpret_cast<void*>(&FakeVirtualProtect));
 			g_realProtect = reinterpret_cast<VirtualProtectFn>(real);
-			g_refuseAt = kBase + kDevOwn[1];
+			g_refuseAt = kBase + kDevOwn[0];
 		}
 		Redirects(Image(), true);
 		DataLoaded();
@@ -1904,9 +1907,9 @@ namespace
 		if (change) {
 			Image()[change] ^= 1;
 		}
-		ok &= g_task && Logged(why) && Logged("no observer seat, no console route, no landing call") && Logged("patches=22 ") && (!seat || Logged(seat));
+		ok &= g_task && Logged(why) && Logged("no observer seat, no console route, no landing call") && Logged("patches=23 ") && (!seat || Logged(seat));
 		Redirects(Image(), false);
-		const bool seats = ChangedSeats(Image(), g_pristine) == kAllRelease;  // the release seats stay, the dev DLL's own are not there
+		const bool seats = ChangedSeats(Image(), g_pristine) == kAllRelease;  // the release seats stay, the dev DLL's own is not there
 		Redirects(Image(), true);
 		Passes(100000);
 		Check(ok && seats && Logged("DT auto FAILED: no console route") && Logged("landing route=0") && g_consoleLines.empty() && g_lands.empty(), what);
@@ -1915,7 +1918,7 @@ namespace
 	void ScenarioNoSeat()
 	{
 		RunDisarm(0, "LS dev could not write seat T4b", "LS dev REFUSED an observer seat could not be written",
-			"noseat: T4b cannot be written: T1 undone, no console route, no landing route, the run fails");
+			"noseat: T4b cannot be written: no console route, no landing route, the run fails");
 	}
 
 	struct Scenario
@@ -2098,9 +2101,9 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 				std::printf("     %s changed before data load: not as expected\n", seat.name);
 			}
 		}
-		Check(atLoad == 110, "seats: any changed byte of any of the 22 seats before load: that group alone is refused (P7 falls with S-sites, S-save with S-reset), one loud line with both byte strings; without S-save two more, no travel time and no direct trips, without S-travel one, only between systems; without S-land one, no direct trips");
-		Check(atDataLoad == 22, "seats: a byte of any seat changed between load and data load: the same");
-		for (int g = 0; g < 7; ++g) {
+		Check(atLoad == 115, "seats: any changed byte of any of the 23 seats before load: that group alone is refused (P7 falls with S-sites, S-save with S-reset, S-presence with S-save), one loud line with both byte strings; without S-save two more, no travel time and no direct trips, without S-travel one, only between systems; without S-land one, no direct trips");
+		Check(atDataLoad == 23, "seats: a byte of any seat changed between load and data load: the same");
+		for (int g = 0; g < 8; ++g) {
 			const std::uint32_t want = Expected(g, dev);
 			char                what[160];
 			std::snprintf(what, sizeof(what), "seats: %s: its last seat cannot be written: its earlier seats are undone, the other groups stay", kGroupName[g]);
@@ -2110,6 +2113,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 		}
 		Check(run({ 0, 0, kGroupLast[1] }) != ~0u && loud(2, "it needs S-sites"), "seats: P7 is not installed without S-sites, and the log says so");
 		Check(run({ 0, 0, kGroupLast[6] }) != ~0u && loud(0, "it needs S-reset"), "seats: S-save is not installed without S-reset, and the log says so");
+		Check(run({ 0, 0, kGroupLast[0] }) != ~0u && loud(7, "it needs S-save"), "seats: S-presence is not installed without S-save, and the log says so");
 		g_poolFull = true;
 		Check(run({}) == 0 && PatchesLine(0) && Logged("LS !!!! no seat group is installed: SFSE's branch pool is full or not writable"),
 			"seats: no room in SFSE's branch pool: no seat at all, the settings task still registered");
@@ -2124,9 +2128,10 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			          Logged("LS dev REFUSED the CreateSite seats T2 to T4 are not installed"),
 				"dev: without T2 to T4 none of its own seats is installed either, Disarm (no console route)");
 			Check(run({ 0, 0, kGroupLast[5] }) == Expected(5, true) && Logged("LS dev REFUSED the seat T5 of the console drain is not installed"), "dev: without T5 none of its own seats is installed either, Disarm");
-			Check(run({ 0, 0, kDevOwn[1] }) == kAllRelease && Logged("LS dev could not write seat T4b") && Logged("LS dev REFUSED an observer seat could not be written") &&
+			Check(run({ 0, 0, kGroupLast[7] }) == Expected(7, true) && Logged("LS dev REFUSED the seat T1 of block creation is not installed"), "dev: without T1 the same");
+			Check(run({ 0, 0, kDevOwn[0] }) == kAllRelease && Logged("LS dev could not write seat T4b") && Logged("LS dev REFUSED an observer seat could not be written") &&
 			          PatchesLine(kAllRelease),
-				"dev: T4b cannot be written: T1 undone, Disarm, the release seats stay");
+				"dev: T4b cannot be written: Disarm, the release seats stay");
 		}
 		Check(run({}) == Expected(-1, dev) && PatchesLine(Expected(-1, dev)) && !Logged("LS !!!! seat"), "seats: nothing wrong: every group is installed");
 	}
@@ -2145,7 +2150,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	Redirects(image, false);
 	char ready[200];
 	std::snprintf(ready, sizeof(ready), "LS READY version=0.1.0 game=1.16.244.0 checks=32/32 patches=%u esm=LivingStarfield.esm index=42 options=14",
-		dev ? 24u : 22u);
+		dev ? 24u : 23u);
 	Check(g_task && Logged(ready), ready);
 	Check(Logged("LS campaign A=0 B=0 C=0 seq=0 key=0"), "the campaign globals are read and logged");
 	{
@@ -2157,8 +2162,8 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 			}
 		}
 		std::printf("     %zu bytes changed in %zu places\n", changed, places);
-		Check(ChangedSeats(image, pristine) == Expected(-1, dev) && places <= (dev ? 24u * 2 : 22u * 2),
-			dev ? "dev: only the rel32 of the 22 release seats and of T1 and T4b changed" : "release: only the rel32 of the 22 seats changed");
+		Check(ChangedSeats(image, pristine) == Expected(-1, dev) && places <= (dev ? 24u * 2 : 23u * 2),
+			dev ? "dev: only the rel32 of the 23 release seats and of T4b changed" : "release: only the rel32 of the 23 seats changed");
 		Check(image[0x4CB9BE8] == pristine[0x4CB9BE8] && std::memcmp(image + 0x1888504, pristine.data() + 0x1888504, 5) == 0,
 			"the Engine Fixes slot 0x4CB9BE8 and marth Loot Fix's 0x1888504 are untouched");
 	}
@@ -2255,7 +2260,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	Put<std::uint32_t>(g_globals[1], 0x20, 0x40);
 
 	if (dev) {
-		// Through the observer seats: T1 calls the block creation, which draws (T4b) and makes one site (T2).
+		// Through T1 and the observer seat: T1 calls the block creation, which draws (T4b) and makes one site (T2).
 		for (int i = 0; i < 11; ++i) {
 			g_siteArgs[i] = 0x1000 + i;
 		}

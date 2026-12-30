@@ -4,6 +4,7 @@
 #include "Log.h"
 #include "Options.h"
 #include "PairWrite.h"
+#include "PresenceSeats.h"
 
 #include <cmath>
 #include <cstdio>
@@ -132,6 +133,9 @@ namespace ls::apply
 				values[i] = kOptions[i].def;  // only to fill the array: a target whose option is missing is not written
 			}
 		}
+
+		presence::World().SetStep(kOpt_DensitySparse, values[kOpt_DensitySparse]);  // for the next landing area
+		presence::World().SetStep(kOpt_DensitySettled, values[kOpt_DensitySettled]);
 
 		// 2. Targets.
 		const Targets t = Compute(values);

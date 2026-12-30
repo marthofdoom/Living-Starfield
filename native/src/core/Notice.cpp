@@ -16,6 +16,7 @@ namespace ls::notice
 			"Living Starfield: new sites are not observed, another change is in the way. See LivingStarfield.log",
 			"Living Starfield: trips may take no game time, another change is in the way. See LivingStarfield.log",
 			"Living Starfield: no direct trips to known sites, another change is in the way. See LivingStarfield.log",
+			"Living Starfield: the number of sites on a world is the game's, another change is in the way. See LivingStarfield.log",
 			"Living Starfield: only its settings work, SFSE had no room for more. See LivingStarfield.log",
 			"Living Starfield: the data of this save was not found, it starts from older data. See LivingStarfield.log",
 			"Living Starfield: its data for this save could not be written. See LivingStarfield.log",

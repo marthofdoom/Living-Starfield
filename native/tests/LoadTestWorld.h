@@ -86,7 +86,10 @@ namespace
 			++g_borrowed;
 			return pair;
 		}));
-		over(kGiveBack, reinterpret_cast<const void*>(+[](void** owner) { g_borrowed -= *owner == g_component; }));
+		over(kGiveBack, reinterpret_cast<const void*>(+[](void** owner) {
+			if (*owner == g_component) --g_borrowed;
+			else if (PresenceForms::now) PresenceForms::Release(owner);  // LoadTestPresence.h
+		}));
 		over(kStores, reinterpret_cast<const void*>(+[]() -> void* { return g_stores; }));
 		over(kDayOf, reinterpret_cast<const void*>(+[](void* store, void* const* arguments) {
 			if (store == g_orbits) *static_cast<float*>(arguments[1]) = 24;

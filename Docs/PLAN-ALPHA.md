@@ -866,7 +866,18 @@ A1 as built (30 December 2026). Where it differs from the text above:
 - 0.5 counts conditions, not records: the 11 `QUST` of 0x19B983 are 11 conditions in 8 quests of Starfield.esm (RAD05 has four). `verify.py` counts conditions.
 - The requests are written when any option of ours is found; without our file nothing is, as before.
 - `native/data/tables.py --check` needs `--game <Data folder>`. New shared reader of the plugin files: `esm/gamefiles.py`; stage A's checks: `esm/verify_presence.py`; the facts for `HostTest`: `native/tests/presence_facts.py`.
-- Left to A2, because nothing in A1 calls it: traits and class per body in `spine::Tables` (`presence::NatureOf` is there and tested), the option poll to `State::SetStep`, `Publish` and `Forget` at their places, "Linked" and the leaves (vtable slots), `kPresenceSet`. `HostTestPresence.cpp` holds the rows that the constants of `Gate.h` stand on until then.
+
+A2 as built (30 December 2026). Where it differs from the text above:
+
+- **The level of a body that nothing has moved is the base level of 2.4, not the start level of its record.** The records start by `LocTypeSettledSystem` (`PLAN-STARTER.md` 7.3), 2.4 by `LocTypeNoHumanPresence`. DATA: 84 systems (Hawking and Khayyam among them) carry neither, so their records start sparse and 2.4 says settled; Kryx and Kavnyk carry both, the other way round. `Spine::Rows` publishes the record's level only where it differs from the start level of its record. `LS presence band` still names the record's, so it may say 1 where the block line says `level=2`. Item 8, which moves levels, has to make them one.
+- The rows are built inside the locked part of `Spine::Frame`, not behind it: the store may only be read there. They are handed over behind it.
+- The refusal reads `LS !!!! seat group S-presence: not installed: <why>`, as every group's does; "REFUSED" is said of the whole plugin only.
+- Lines of a data load wait for the frame job at a reload: the log has one writer. At start-up they come at once.
+- The block line is `... gate=1/1 stale=0 writes=1 load=1`: `stale` counts for the process, `load` is the data load. A stale call has no line of its own, the count is said when it moves.
+- `LS presence settler leaves back=` and `LS gate system ours=` come only behind a reset without a reload (not reachable with the default settings).
+- The two gates are looked at once more at each data load: one that is not constant is never written.
+- The dev build's T1 observer has moved behind the release thunk (`seats::SubscribeBlock`); `drew` as a count and `node=`, `branch=` are A3's (`SiteCreated::node` is there).
+- The rows of section 6 are `kPresenceSet`, the two marked "dev row" and the loop flag of the request count `kDevRanges`. The three vtable slots are asked between Plan and Install (`presence::SlotsAt`).
 
 ---
 

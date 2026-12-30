@@ -196,6 +196,24 @@ namespace ls
 	extern const Range             kLandRanges[kLandRangeCount];
 	extern const RowSet            kLandSet;
 
+	// Group S-presence (PresenceRows.cpp): the quotas and children of the nodes that sites are placed by, and conditions in memory.
+	enum PresenceRow : std::uint32_t
+	{
+		kFn_ReadQuota = 0,
+		kFn_ReleaseQuota,
+		kFn_TakeChild,
+		kFn_AddChild,
+		kFn_OwnLimits,
+		kData_NodeVtable,
+		kData_ConditionVtable,
+		kData_BlockPlanetState,
+		kPresenceRowCount
+	};
+	inline constexpr std::uint32_t kPresenceRangeCount = 39;
+	extern const Seat              kPresenceRows[kPresenceRowCount];
+	extern const Range             kPresenceRanges[kPresenceRangeCount];
+	extern const RowSet            kPresenceSet;
+
 	// The game's own fast-travel rules, for a trip to a site (RuleRows.cpp, travel/Rules.h). Policy "log and follow": these rows are
 	// Kind::Followed, so VerifySet looks at the addresses only, and travel::FollowRules says what changed bytes mean.
 	enum RuleRow : std::uint32_t

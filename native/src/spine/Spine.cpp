@@ -22,6 +22,7 @@ namespace ls::spine
 		rules_ = rules;
 		tables_ = Tables{};
 		due_ = true;
+		presence_ = nullptr;
 		bandCell_.store(nullptr, std::memory_order_relaxed);
 		Renew();
 	}
@@ -171,11 +172,35 @@ namespace ls::spine
 		}
 	}
 
+	// By body id, as the tables are. The level of a body that nothing has moved is that of the data: open to people unless its system
+	// carries LocTypeNoHumanPresence. The start level of the records follows another keyword (LocTypeSettledSystem), so it only tells
+	// whether something has moved the body.
+	std::vector<presence::Row> Spine::Rows() const
+	{
+		std::vector<presence::Row> rows;
+		rows.reserve(tables_.bodies.size());
+		for (std::size_t i = 0; i < tables_.bodies.size(); ++i) {
+			const Body&         b = tables_.bodies[i];
+			const std::uint8_t  level = store_.Body(i).level;
+			presence::Row       row;
+			row.body = b.form;
+			row.base = tables_.systems[b.system].noHumans ? kLevel_Sparse : kLevel_Settled;
+			row.level = level != store_.LevelAtStart(i) ? level : row.base;
+			row.nature = b.nature;
+			row.closed = b.closed;
+			row.opened = b.closed && store_.HumanSitesOpen(i);
+			rows.push_back(row);
+		}
+		return rows;
+	}
+
 	void Spine::Frame(Book& book)
 	{
 		if (!works_) {
 			return;
 		}
+		// Before the world state is looked at: a load that begins from here on makes the rows of this frame the old world's.
+		const std::uint32_t generation = presence_ ? presence_->Generation() : 0;
 		if (!TablesReady(book)) {
 			BandUnknown();
 			return;
@@ -186,7 +211,9 @@ namespace ls::spine
 		if (ticks) {
 			AskMissions(asked);
 		}
-		std::uint8_t level = 0;
+		bool                       publish = presence_ && (ticks || !presence_->Current());
+		std::vector<presence::Row> rows;
+		std::uint8_t               level = 0;
 		{
 			const std::lock_guard hold(book.lock);
 			if (book.LoadBegun()) {
@@ -194,6 +221,7 @@ namespace ls::spine
 			}
 			if (!store_.Bound()) {
 				store_.Bind(tables_, book.state);
+				publish = presence_ != nullptr;  // also behind new tables: they unbind it
 			}
 			if (ticks) {
 				RunTicks(store_, rules_, book.hour, asked, book.micros);
@@ -208,6 +236,12 @@ namespace ls::spine
 			if (onBody_) {
 				level = at_ != Tables::kNone ? store_.Body(at_).level : std::uint8_t{ kLevel_Sparse };  // not in the tables: nobody's
 			}
+			if (publish) {
+				rows = Rows();
+			}
+		}
+		if (publish) {
+			presence_->Publish(std::move(rows), generation);
 		}
 		if (level) {
 			StoreBand(level, book);

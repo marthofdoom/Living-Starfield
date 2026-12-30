@@ -17,6 +17,7 @@ namespace ls
 		{
 			kSubscriber_Save = 0,  // the five campaign globals
 			kSubscriber_Spine,     // the band global
+			kSubscriber_Presence,  // the nodes, conditions and gates of block creation
 			kSubscriberCount
 		};
 		// Before the forms go, on the reset's thread inside the engine's teardown: nulls its pointers, atomic stores only. No lock, no
