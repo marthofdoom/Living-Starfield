@@ -63,7 +63,7 @@ namespace ls
 		kFn_LookupFormByID = 0,
 		kFn_LookupFileByName,
 		kFn_OptionSetter,  // layout witness of BGSGameplayOption (kind +0x7C); never called
-		kFn_ResetRunning,  // the frame job asks it first in every run: is the game being reset on a worker?
+		kFn_ResetRunning,  // the frame job asks it first in every run: is a posted reset running? False for 0x85 and 0x86, hence JobGate's other tests
 		kData_DataHandler,
 		kData_EngineMainThread,
 		kData_EngineFrame,

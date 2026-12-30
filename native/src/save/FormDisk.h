@@ -61,7 +61,7 @@ namespace ls::save
 	// Appends the file's name to PLUG when it is new. An id without a file gives "none" and NoFile.
 	FormFault ToDisk(const FormEngine& engine, std::uint32_t id, PlugTable& plugins, FormRef& ref);
 	// What fileOfId returns, by plain reads of the same tables (0x5B62A0, checked whole at load) and without a call: for the
-	// saving thread, which may not call the engine. The tables do not change after data load.
+	// saving thread, which may not call the engine. Only a full reset builds the tables again, and no save runs during one (PLAN-STARTER 4.3).
 	void* FileOfIdRead(void* filesByKind, std::uint32_t id);
 	// `id` and `form` are 0 and null unless the result is Ok; "none" is Ok with 0 and null. The caller checks the type byte.
 	FormFault FromDisk(const FormEngine& engine, const FormRef& ref, const PlugTable& plugins, std::uint32_t& id, void*& form);

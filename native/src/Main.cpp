@@ -11,7 +11,7 @@
 // carries the landing call of a trip to a known site (travel/).
 //
 // The task runs several times a frame on several threads; the frame job runs only on the engine main thread, once per
-// engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset on a worker. It
+// engine frame (FrameGate), and does nothing at all while a load is open or the game is being reset (JobGate). It
 // watches the save/load manager for loads (LoadWatch: SFSE 0.2.21 sends no load messages; the seats of S-save are the
 // cross-check), brings the campaign's state in step with the save, runs the world's hourly ticks (spine/), moves the clock
 // for a trip to another world (travel/), sends player messages (Notice), and every 15th run, or at once after a load, polls the options and writes what differs (Apply.cpp).
