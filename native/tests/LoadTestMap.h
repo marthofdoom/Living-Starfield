@@ -265,11 +265,17 @@ namespace
 		DrainPass();
 		const bool saves = going(2);
 		Put<std::uint32_t>(g_manager, 0x50, 0);
+		alignas(16) static std::uint8_t mainObject[0x40]{};
+		mainObject[0x2E] = 0x82;  // `savequit` in the same drain; the engine's own answer still says that no reset runs
+		Put<void*>(Image(), kMainObject, mainObject);
+		DrainPass();
+		const bool quits = going(2);
+		Put<void*>(Image(), kMainObject, nullptr);
 		std::thread(&DrainPass).join();
 		const bool other = going(2);
 		DrainPass();
 		Check(combat, "maptrip: a landing from the orbit of the body itself: the game is asked, as the surface map asks it, and says no in combat");
-		Check(docked && jumps && saves && other && going(3) && g_badShipCalls == 0, "maptrip: refused docked in space and in a grav jump; held back by a save request and on another thread; from the ship in space it lands");
+		Check(docked && jumps && saves && quits && other && going(3) && g_badShipCalls == 0, "maptrip: refused docked in space and in a grav jump; held back by a save request, by a reset that is asked for and on another thread; from the ship in space it lands");
 		Check(g_paid == 0 && Balanced(), "maptrip: from the orbit of the body itself no fuel is paid");
 		SetTravel(false);
 		Type("ls travel 1");

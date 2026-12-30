@@ -17,6 +17,7 @@ namespace ls::travel
 		const std::uint32_t* g_mainThread = nullptr;
 		void* const*         g_saveManager = nullptr;
 		game::ResetRunningFn g_resetRunning = nullptr;
+		const std::uint8_t* const volatile* g_mainObject = nullptr;
 		ImageView            g_image;
 
 		void  LogLine(const char* line) { log::Line("LS %s", line); }
@@ -64,6 +65,7 @@ namespace ls::travel
 		g_mainThread = reinterpret_cast<const std::uint32_t*>(base + kChecks[kData_EngineMainThread].At());
 		g_saveManager = reinterpret_cast<void* const*>(base + kChecks[kData_SaveLoadManager].At());
 		g_resetRunning = reinterpret_cast<game::ResetRunningFn>(base + kChecks[kFn_ResetRunning].At());
+		g_mainObject = reinterpret_cast<const std::uint8_t* const volatile*>(base + kChecks[kData_MainObject].At());
 		save::FormEngine forms;
 		forms.lookupFile = reinterpret_cast<game::LookupFileFn>(base + kChecks[kFn_LookupFileByName].At());
 		forms.lookupForm = reinterpret_cast<game::LookupFormFn>(base + kChecks[kFn_LookupFormByID].At());
@@ -89,6 +91,10 @@ namespace ls::travel
 	void OnDrain(std::uint32_t thread)
 	{
 		if (!g_trips.Posted() || thread != *g_mainThread || save::LoadOpen() || g_resetRunning()) {
+			return;
+		}
+		// A reset that is only asked for, too: `savequit` does that in the very drain this runs behind.
+		if (game::ResetRequest(g_mainObject) != 0) {
 			return;
 		}
 		// A save or a load that is asked for runs later in this pass or in one of the next. Land changes the planet at once and the

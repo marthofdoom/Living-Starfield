@@ -191,6 +191,7 @@ namespace
 		if (save::LoadOpen()) {
 			return;
 		}
+		bool       behindReset = false;
 		const bool running = reinterpret_cast<game::ResetRunningFn>(Base() + kChecks[kFn_ResetRunning].At())();
 		switch (g_jobGate.Next(running, game::ResetRequest(Global<const std::uint8_t* const volatile>(kData_MainObject)), g_dataEpoch.Epoch(), g_dataEpoch.EsmIndex())) {
 		case JobGate::Step::Wait: return;
@@ -200,6 +201,7 @@ namespace
 			return;
 		case JobGate::Step::RunAfterReset:
 			g_lastRunMs = GetTickCount64();  // the pause was the reset's: no gap for the load watch
+			behindReset = true;
 			if (g_jobGate.Reloaded()) {
 				log::Line("LS data loaded again index=%02X", g_dataEpoch.EsmIndex());
 			}
@@ -231,7 +233,11 @@ namespace
 		if (manager) {
 			const std::uint32_t requests = game::Load32(manager + swl::kSaveLoad_Requests);
 			const std::uint64_t stamp = *reinterpret_cast<const volatile std::uint64_t*>(manager + swl::kSaveLoad_OpStart);
-			const swl::LoadSeen seen = swl::WatchLoad(g_watch, requests, stamp, gap);
+			swl::LoadSeen       seen = swl::WatchLoad(g_watch, requests, stamp, gap);
+			// A load right behind the reset (0x84): no run saw its request and there is no gap. Only the seat LD2 knows of it.
+			if (behindReset && saving && save::LoadsStarted() != g_seatLoads) {
+				seen = swl::LoadSeen::Loaded;
+			}
 			if (seen == swl::LoadSeen::Requested) {
 				log::Line("LS load armed bits=%04X", requests);
 			} else if (swl::ClearsPending(seen)) {

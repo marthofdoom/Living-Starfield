@@ -1,6 +1,7 @@
 #include "SiteSeats.h"
 
 #include "Checks.h"
+#include "DataEpoch.h"
 #include "Log.h"
 #include "SaveSeats.h"
 #include "SettingLimits.h"
@@ -68,6 +69,10 @@ namespace ls::sites
 		}
 
 		Ledger::Now Now() { return { save::Amnesty(), save::LoadsStarted() }; }
+
+		// The game has loaded its data again without our file, and the frame job has ended: these saves do not use the plugin, so
+		// nothing of ours is to be kept. With amnesty until the restart their sites would only pile up.
+		bool WithoutUs() { return g_dataEpoch.EsmIndex() == DataEpoch::kNotActive; }
 	}
 
 	Ledger* Start(std::uintptr_t base, void* dataHandler, bool works, bool count, bool markers)
@@ -145,8 +150,8 @@ namespace ls::sites
 		log::Line("LS site ledger ready: guards %s, creation events and two marker events", guarded ? "installed" : "missing");
 	}
 
-	Ledger::Word OnRemove(Ledger::OriginalFn original, Ledger::Word record, Removal route) { return g_ledger.GuardRemove(original, record, route, Now()); }
-	Ledger::Word OnTest(Ledger::OriginalFn original, Ledger::Word instance) { return g_ledger.GuardTest(original, instance, Now()); }
+	Ledger::Word OnRemove(Ledger::OriginalFn original, Ledger::Word record, Removal route) { return WithoutUs() ? original(record) : g_ledger.GuardRemove(original, record, route, Now()); }
+	Ledger::Word OnTest(Ledger::OriginalFn original, Ledger::Word instance) { return WithoutUs() ? original(instance) : g_ledger.GuardTest(original, instance, Now()); }
 	Ledger::Word OnQuestRemove(Ledger::OriginalFn original, Ledger::Word record) { return g_ledger.WatchRemove(original, record, kRemoval_Quest, Now()); }
 
 #ifdef LS_DEV_DENSITYTEST

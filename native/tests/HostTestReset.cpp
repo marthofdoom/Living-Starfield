@@ -150,7 +150,7 @@ namespace
 			"gate: while the epoch is odd nothing runs; the first run behind it asks everything again, once");
 		Check(gate.Next(false, 0, 10, kIndex) == Step::RunAfterReset && gate.Reloaded() && gate.Next(false, 0, 10, kIndex) == Step::Run,
 			"gate: two whole resets between two runs, nothing of them seen: the epoch alone says so");
-		// New Game Plus: the engine's main thread runs it inside a frame. The plugins are loaded, the galaxy is not there yet.
+		// New Game Plus: an inline reset, the engine's main loop waits for it with small frames. The plugins are loaded, the galaxy is not there yet.
 		bool held = true;
 		for (const std::uint8_t request : { 0x86, 0x85, 0x82, 0x01 }) {
 			held &= gate.Next(false, request, 12, kIndex) == Step::Wait;

@@ -25,9 +25,10 @@ namespace ls
 			resetSeen_ = reloaded_ = false;
 		}
 
-		// `running`: the engine's own answer (0x187FDD0): a posted reset has not ended. `request`: the reset's byte: also while the
-		// engine's main thread runs a reset inside a frame (0x85, 0x86), where the first says no. It only holds back; whether the data
-		// was loaded again the epoch says. `epoch`, `index`: DataEpoch.
+		// `running`: the engine's own answer (0x187FDD0): a posted reset has not ended. `request`: the reset's byte: also in an inline
+		// reset (0x85, 0x86), where the first says no. That one runs on an executor worker; the main loop waits for it (0x189D9B0) and
+		// may run small frames meanwhile (0x189DB2F), this job with them. The byte only holds back; whether the data was loaded again
+		// the epoch says. `epoch`, `index`: DataEpoch.
 		Step Next(bool running, std::uint8_t request, std::uint32_t epoch, std::uint8_t index)
 		{
 			if (running) {

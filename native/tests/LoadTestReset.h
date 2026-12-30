@@ -94,6 +94,7 @@ namespace
 	}
 	bool FirstGone() { return Gone(g_options, sizeof(g_options)) && Gone(g_yesNo, sizeof(g_yesNo)) && Gone(g_globals[11], 5 * sizeof(g_globals[0])) && Gone(g_band, sizeof(g_band)); }
 	int  g_releases = 0, g_pluginLoads = 0;
+	bool g_loadInRelease = false;
 	int  g_nextIndex = -1;  // of our file behind the next plugin load; -1: it is not in the list
 	std::uintptr_t ModelRelease(std::uintptr_t handler, std::uintptr_t)
 	{
@@ -110,6 +111,15 @@ namespace
 		static std::uint8_t nowhere[5][0x80];
 		for (int i = 0; i < 5; ++i) {
 			g_campaign[i] = nowhere[i];  // where this model of the save and the load goes meanwhile
+		}
+		if (g_loadInRelease) {
+			// The engine does not do this. The seat LD2 writes to the five globals and the band if a pointer to them is still kept: so
+			// FirstGone tells whether R1 has dropped them before the forms went, and not behind it.
+			g_loadInRelease = false;
+			g_reader = Reader::False;
+			LoadCalls();
+			g_reader = Reader::Good;
+			SetCampaign(kNothing);  // `nowhere` as it was
 		}
 		return 0;
 	}
@@ -141,6 +151,8 @@ namespace
 		g_ownForms = &OwnForms;
 		g_lateRedirects.push_back({ kReleaseForms, {}, reinterpret_cast<const void*>(&ModelRelease), {}, 0 });
 		g_lateRedirects.push_back({ kLoadPlugins, {}, reinterpret_cast<const void*>(&ModelPluginLoad), {}, 0 });
+		g_lateRedirects.push_back({ kRemoveOne, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return 0x7701; }), {}, 0 });
+		g_lateRedirects.push_back({ kCanRemove, {}, reinterpret_cast<const void*>(+[](std::uintptr_t) -> std::uintptr_t { return 0x7701; }), {}, 0 });
 		const bool started = StartWorld();
 		Put<std::uint32_t>(g_world, 0x80, kEarthForm);
 		Frames(20);
@@ -159,8 +171,10 @@ namespace
 			posted.state = 0;
 		};
 		begin(0x84);
+		g_loadInRelease = true;
 		std::thread(SeatR1).join();
 		const std::size_t log = ReadLog().size();
+		Check(g_reads == 1 && g_seenByReader == kNothing && FirstGone(), "reload: the kept pointers are dropped before the forms are released, not behind it: a load from inside the release writes to none of them");
 		Frames(40);
 		const bool quiet = ReadLog().size() == log && g_askedWhileAway == 0 && FirstGone();
 		g_nextIndex = kNewIndex;
@@ -173,13 +187,21 @@ namespace
 		Load(one);  // before the job has run once
 		Check(quiet && still && g_seenByReader == kNothing && FirstGone(),
 			"reload: while the reset runs the job does nothing; the load right behind it zeroes the new globals, and nobody writes to the released ones");
-		Frames(20);
+		const std::size_t end84 = ReadLog().size();
+		Frames(1);
+		const bool atOnce = Setting(2) == 18;  // the options poll is not due in this run
+		Frames(19);
 		const Kept two = Save();
 		Check(Logged("LS data loaded again index=4A") && Count("LS a game reset has ended") == 1 && Setting(2) == 18 && FolderOf(two) == FolderOf(one) &&
 		          two[3] == 2 && GoodFile(two, 4) && Get<float>(g_own[0].band, 0x48) == 2 && FirstGone() && g_walks == 2 && !Logged("is gone"),
 			"reload: then options, campaign and band are read and written under our file's new index, and the galaxy's tables made anew");
+		Frames(340);
+		const std::string behind = ReadLog().substr(end84);
+		Check(atOnce && Count("LS load seen=") == 1 && behind.find("LS load seen=Loaded gap.ms=0 ") != std::string::npos && behind.find("LS campaign A=") != std::string::npos &&
+		          behind.find("LS campaign A=0 ") == std::string::npos && !Logged("load seen by one detector only"),
+			"reload: that load, whose request no run saw and which leaves no gap, is handled as a load, once: the options at once, the campaign line, no `LS !!!!`");
 
-		// New Game Plus: the main thread runs the whole reset inside a frame, and the engine's own answer says no all the while.
+		// New Game Plus: an inline reset. The main loop waits for it and runs small frames, and the engine's own answer says no all the while.
 		mainObject[0x2E] = 0x86;
 		SeatR1();
 		SeatR2();
@@ -192,7 +214,7 @@ namespace
 		const std::size_t campaigns = Count("LS campaign new");
 		Frames(20);
 		const Kept three = Save();
-		Check(held && Count("LS campaign new") == campaigns + 1 && Count("LS a game reset has ended") == 2 && FolderOf(three) != FolderOf(one) && three[3] == 1 && GoodFile(three, 4) &&
+		Check(held && Count("LS campaign new") == campaigns + 1 && Count("LS a game reset has ended") == 2 && Count("LS load seen=") == 1 && FolderOf(three) != FolderOf(one) && three[3] == 1 && GoodFile(three, 4) &&
 		          Get<float>(g_own[1].band, 0x48) == 2 && Gone(&g_own[0], sizeof(OwnFile)) && FirstGone() && g_walks == 3,
 			"reload: New Game Plus inside a frame: nothing runs before its request byte is cleared; then a new campaign in the new globals");
 
@@ -213,6 +235,12 @@ namespace
 		Check(Count("LS !!!! LivingStarfield.esm is not active after the game loaded its data again: nothing more is applied until the game restarts") == 1 && FileCount() == files &&
 		          Count("LS a game reset has ended") == 2 && Gone(&g_own[1], sizeof(OwnFile)) && Gone(&g_own[0], sizeof(OwnFile)) && FirstGone() && menu == kNothing,
 			"reload: without our file: one line, no file for any save, and nobody writes to the released forms");
+		alignas(16) static std::uint8_t site[0x40]{}, instance[0x40]{};
+		const auto                      seat = [](int i, const void* argument) { return reinterpret_cast<OneFn>(Through(kRelease[i].at))(reinterpret_cast<std::uintptr_t>(argument)); };
+		bool                            pass = true;
+		for (int i = 3; i < 7; ++i) pass &= seat(i, site) == 0x7701;
+		for (int i = 7; i < 9; ++i) pass &= seat(i, instance) == 0x7701;
+		Check(pass, "reload: and the game removes its sites as it does without the plugin");
 #ifdef LS_DEV_DENSITYTEST
 		Check(Count("LS seat R1 release the forms call tid=") == 2 && Count("LS seat R2 load the plugins call tid=") == 2 && Count(" request=84 epoch=") == 2 && Count(" request=86 epoch=") == 2 &&
 		          Count("LS dev form 800 at=") == 3 && Count(" its.page=readable its.form.id=DDDDDDDD") == 2,
