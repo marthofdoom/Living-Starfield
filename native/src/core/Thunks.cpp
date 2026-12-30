@@ -1,5 +1,6 @@
 #include "Thunks.h"
 
+#include "DataEpoch.h"
 #include "Game.h"
 #include "LandSeats.h"
 #include "LoadGuard.h"
@@ -29,9 +30,12 @@ namespace ls::seats
 			Word          result = 0;
 			std::uint32_t site = 0;           // P1 to P7: form id of the instance worldspace, 0 = none
 			double        position[2] = {};  // P1 to P4, P7: longitude, latitude (radians); TT1: the seconds, 0
+			std::uint32_t epoch = 0;          // R1 and R2: the data epoch behind the thunk's work
+			std::uint8_t  request = 0;        // and what the reset was asked for with
 		};
 
 		Word                    g_original[kSeatCount];
+		const std::uint8_t* const volatile* g_mainObject = nullptr;
 		std::atomic<bool>       g_live[kGroupCount];
 		std::atomic<bool>       g_observe{ false };
 		std::atomic<CreateFn>   g_created[kConsumerCount];
@@ -89,6 +93,34 @@ namespace ls::seats
 			SeatEvent e = Seen(Seat, first);
 			e.result = original(first, rest...);
 			g_events.Push(e);
+			return e.result;
+		}
+
+		// The two of group S-reset: rcx the data handler, rdx handed on as it is; the callers read no result.
+		template <SeatIndex Seat>
+		Word ResetThunk(Word dataHandler, Word second)
+		{
+			const auto original = reinterpret_cast<Word (*)(Word, Word)>(g_original[Seat]);
+			if (!Live<Seat>()) {
+				return original(dataHandler, second);
+			}
+			SeatEvent e = Seen(Seat, dataHandler);
+			e.request = game::ResetRequest(g_mainObject);
+			if constexpr (Seat == kR1) {
+				g_dataEpoch.Before();
+			}
+			e.result = original(dataHandler, second);
+			if constexpr (Seat == kR2) {
+				g_dataEpoch.After();
+			}
+			e.epoch = g_dataEpoch.Epoch();
+			bool note = g_observe.load(std::memory_order_relaxed);
+#ifdef LS_DEV_DENSITYTEST
+			note = true;  // rare, and the runs of 12.3 look for it
+#endif
+			if (note) {
+				g_events.Push(e);
+			}
 			return e.result;
 		}
 
@@ -283,6 +315,8 @@ namespace ls::seats
 	void* ThunkOf(SeatIndex seat)
 	{
 		switch (seat) {
+		case kR1: return reinterpret_cast<void*>(&ResetThunk<kR1>);  // rcx the data handler
+		case kR2: return reinterpret_cast<void*>(&ResetThunk<kR2>);
 		case kSV1: return reinterpret_cast<void*>(&SaveThunk);       // rcx
 		case kLD2: return reinterpret_cast<void*>(&ReadSaveThunk);  // rcx, rdx, r8b, r9b -> al
 		case kLD1: return reinterpret_cast<void*>(&AfterLoadThunk);  // rcx, dl
@@ -318,6 +352,7 @@ namespace ls::seats
 		}
 		g_events.Reset();
 		g_dropsLogged = 0;
+		g_mainObject = reinterpret_cast<const std::uint8_t* const volatile*>(base + kChecks[kData_MainObject].At());
 #ifdef LS_DEV_DENSITYTEST
 		SubscribeDrain(nullptr, nullptr);
 #endif
@@ -356,6 +391,8 @@ namespace ls::seats
 				std::snprintf(site, sizeof(site), " site=%08X", e.site);
 			} else if (e.seat == kTT1) {
 				std::snprintf(site, sizeof(site), " seconds=%.3f", e.position[0]);
+			} else if (e.seat == kR1 || e.seat == kR2) {
+				std::snprintf(site, sizeof(site), " request=%02X epoch=%u", e.request, e.epoch);
 			}
 			log::Line("LS seat %s tid=%u main=%u arg=%llX result=%llX%s", kSeats[e.seat].name, e.tid, e.tid == mainThreadId ? 1u : 0u,
 				static_cast<unsigned long long>(e.argument), static_cast<unsigned long long>(e.result), site);

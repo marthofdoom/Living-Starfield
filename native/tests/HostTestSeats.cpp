@@ -150,7 +150,7 @@ static void TestGroupRows()
 {
 	const ImageView view{ g_image.data(), static_cast<std::uint32_t>(g_image.size()) };
 	char            line[400];
-	for (const RowSet* set : { &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet, &kLandSet, &kRuleSet, &kSaveHoldSet, &kMarkerSet }) {
+	for (const RowSet* set : { &kResetSet, &kSaveSet, &kNoticeSet, &kSitesSet, &kCountSet, &kSpineSet, &kRouteSet, &kTravelSet, &kLandSet, &kRuleSet, &kSaveHoldSet, &kMarkerSet }) {
 		VerifySet(*set, g_library, view, [](bool ok, const char* l) { Check(ok, l); });
 		// One changed byte or one moved id is refused.
 		std::vector<std::uint8_t> copy = g_image, ids = g_libBytes;
@@ -184,7 +184,7 @@ static void TestGroupRows()
 			}
 			moved(range.id, [&](const AddressLibrary& l) { return VerifyRange(range, l, view, line, sizeof(line)); });
 		}
-		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : (set == &kTravelSet ? "travel time" : (set == &kLandSet ? "S-land" : (set == &kRuleSet ? "the travel rules" : (set == &kSaveHoldSet ? "the switch that stops saves" : "the markers"))))))))), n);
+		std::snprintf(line, sizeof(line), "group rows of %s: each of their %d bytes, changed alone, and each moved id is refused", set == &kResetSet ? "S-reset" : (set == &kSaveSet ? "S-save" : (set == &kNoticeSet ? "the player message" : (set == &kSitesSet ? "the site ledger" : (set == &kCountSet ? "the count limits" : (set == &kSpineSet ? "the world state" : (set == &kRouteSet ? "S-travel" : (set == &kTravelSet ? "travel time" : (set == &kLandSet ? "S-land" : (set == &kRuleSet ? "the travel rules" : (set == &kSaveHoldSet ? "the switch that stops saves" : "the markers")))))))))), n);
 		Check(all && n > 50, line);
 		// An installed seat must not trip them at a later look.
 		bool clear = true;
@@ -225,7 +225,7 @@ void TestSeatGroups()
 		notice::Frame(0);
 		Check(n == kSeatCount && std::all_of(std::begin(g_live), std::end(g_live), [](bool b) { return b; }) && game.SeatsAre(false, kGroup_Save) && g_messages.empty() &&
 		          GroupWording(),
-			"groups: all 20 seats installed, every group live, no message");
+			"groups: all 22 seats installed, every group live, no message");
 	}
 	// One bad byte at each seat and each group row: that group (and what needs it) is out, nothing of it is written, one
 	// message, and no line reads REFUSED.
@@ -245,7 +245,7 @@ void TestSeatGroups()
 			for (std::uint32_t g = 0; g < kGroupCount; ++g) {
 				const bool out = g == group || kGroups[g].needs == group;
 				all &= Installed(static_cast<GroupIndex>(g)) != out && g_live[g] != out && game.SeatsAre(out, static_cast<GroupIndex>(g));
-				all &= Sent(static_cast<notice::Fault>(notice::kFault_GroupSave + g)) == (out && g != kGroup_Land);  // S-land: the log only, before the map
+				all &= Sent(static_cast<notice::Fault>(notice::kFault_GroupReset + g)) == (out && g != kGroup_Land);  // S-land: the log only, before the map
 			}
 			all &= Logged(start.c_str()) && (Logged("expected [") || Logged("vanilla is")) && GroupWording() && !g_wroteWhileLive;
 			++cases;
@@ -253,6 +253,9 @@ void TestSeatGroups()
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			spoil(kSeats[i].At() + 1, GroupOf(static_cast<SeatIndex>(i)), false);
 			spoil(kSeats[i].At() + 1, GroupOf(static_cast<SeatIndex>(i)), true);
+		}
+		for (std::uint32_t i = 0; i < kResetRangeCount; ++i) {
+			spoil(kResetRanges[i].At(), kGroup_Reset, i & 1);
 		}
 		for (std::uint32_t i = 0; i < kSaveRangeCount; ++i) {
 			spoil(kSaveRanges[i].At(), kGroup_Save, i & 1);

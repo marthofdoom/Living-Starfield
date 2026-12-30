@@ -16,6 +16,7 @@ extern std::vector<std::string> g_log;  // every log::Line since the last clear(
 bool                            Logged(const char* part);
 
 void TestSeatGroups();                                     // HostTestSeats.cpp
+void TestReset();                                          // HostTestReset.cpp
 void TestSave(const std::string& goldenFolder, bool write);  // HostTestSave.cpp
 void TestSites();                                          // HostTestSites.cpp
 void TestSpine();                                          // HostTestSpine.cpp

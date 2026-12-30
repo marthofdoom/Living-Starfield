@@ -56,6 +56,16 @@ namespace ls::game
 	inline constexpr std::size_t  kFile_Name = 0x38;    // char[], as LookupFileByName compares it (0x59846D)
 	inline constexpr std::size_t  kFile_Flags = 0x1B8;  // u32: 0x100 small, 0x400 medium (0x5B78CF)
 
+	// Main object [0x5E71710]: +0x2E the reset that is asked for or running, 0 = none (0x189603D; cleared at the end, 0x1897E12).
+	// From 0x80 on it is a full one: the forms are released, all plugins loaded again. It is there while the engine's own thread runs
+	// the reset inside a frame too (0x85, 0x86), where the function behind ResetRunningFn says no.
+	inline constexpr std::size_t kMain_ResetRequest = 0x2E;  // u8
+	inline std::uint8_t ResetRequest(const std::uint8_t* const volatile* mainObject)
+	{
+		const std::uint8_t* const main = *mainObject;
+		return main ? *static_cast<const volatile std::uint8_t*>(main + kMain_ResetRequest) : 0;
+	}
+
 	// Data handler [0x5FD9B28]: the loaded files by kind, what FileOfId takes (0x4997E9)
 	inline constexpr std::size_t kData_FilesByKind = 0x1580;
 

@@ -2,14 +2,16 @@
 #include "Checks.h"
 #include "GroupRows.h"
 
-// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 6.6, 10.1 and 16.3), as table rows. No OS calls: the
+// The code seats of the release DLL (Docs/PLAN-STARTER.md 4.1, 4.3, 5.2, 6.3, 6.6, 10.1 and 16.3), as table rows. No OS calls: the
 // plugin verifies them on the mapped game, HostTest on the file on disk. Every seat is a 5-byte E8 rel32 whose rel32 is
 // redirected to a thunk (Thunks.cpp).
 namespace ls::seats
 {
 	enum SeatIndex : std::uint32_t
 	{
-		kSV1 = 0,  // a save: before the engine cleans sites and before anything is serialized
+		kR1 = 0,   // a full reset: releases every form of the game
+		kR2,       // the same reset: loads all plugins again
+		kSV1,      // a save: before the engine cleans sites and before anything is serialized
 		kLD2,      // a load: reads the save, returns success
 		kLD1,      // a load: the work after a successful read
 		kP1,       // RemoveOne: every save, above the count limit (route R1)
@@ -34,7 +36,8 @@ namespace ls::seats
 
 	enum GroupIndex : std::uint32_t
 	{
-		kGroup_Save = 0,
+		kGroup_Reset = 0,
+		kGroup_Save,        // only with S-reset: it keeps form pointers
 		kGroup_Sites,
 		kGroup_SitesQuest,  // P7, optional: only with S-sites
 		kGroup_Create,
@@ -54,6 +57,8 @@ namespace ls::seats
 	};
 
 	inline constexpr Seat kSeats[kSeatCount] = {
+		{ "R1 release the forms call", Kind::CallSite, 99468, 0x1896280, 0x12B5, { 0xE8, 0x46, 0xC1, 0xCF, 0xFE }, 5, 46352, 0x593680 },
+		{ "R2 load the plugins call", Kind::CallSite, 99468, 0x1896280, 0x1899, { 0xE8, 0x82, 0x19, 0xD0, 0xFE }, 5, 46376, 0x5994A0 },
 		{ "SV1 SaveGame part 1 call", Kind::CallSite, 98623, 0x183C830, 0x157, { 0xE8, 0x44, 0x5C, 0x00, 0x00 }, 5, 98647, 0x18425D0 },
 		{ "LD2 read the save call", Kind::CallSite, 98642, 0x1841610, 0x16A, { 0xE8, 0xA1, 0x3E, 0xFD, 0xFF }, 5, 98380, 0x1815620 },
 		{ "LD1 after-load work call", Kind::CallSite, 98642, 0x1841610, 0x1DF, { 0xE8, 0x3C, 0x33, 0x00, 0x00 }, 5, 98652, 0x1844B30 },
@@ -77,7 +82,8 @@ namespace ls::seats
 	};
 
 	inline constexpr Group kGroups[kGroupCount] = {
-		{ "S-save", kSV1, 3, kGroup_Save, &kSaveSet },
+		{ "S-reset", kR1, 2, kGroup_Reset, &kResetSet },
+		{ "S-save", kSV1, 3, kGroup_Reset, &kSaveSet },
 		{ "S-sites", kP1, 6, kGroup_Sites, &kSitesSet },
 		{ "S-sites P7", kP7, 1, kGroup_Sites, nullptr },
 		{ "S-create", kT2, 3, kGroup_Create, nullptr },

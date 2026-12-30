@@ -92,7 +92,7 @@ static int PointersTo(std::uint32_t target)
 
 static bool BytesAt(std::uint32_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), g_image.begin() + at); }
 
-// The 20 release seats (Docs/PLAN-STARTER.md 4.1, 5.2, 6.3, 6.6, 16.3).
+// The 22 release seats (Docs/PLAN-STARTER.md 4.1, 4.3, 5.2, 6.3, 6.6, 16.3).
 static void TestSeats(const AddressLibrary& library, const std::vector<std::uint8_t>& lib)
 {
 	using namespace seats;
@@ -103,11 +103,11 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 	}
 	// The table is the plan's, and the groups cover it once, in order.
 	{
-		const std::uint32_t at[kSeatCount] = { 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
+		const std::uint32_t at[kSeatCount] = { 0x1897535, 0x1897B19, 0x183C987, 0x184177A, 0x18417EF, 0x18B31BA, 0x18B1DCB, 0x18B9FF5, 0x18BA02B, 0x77DA3A, 0x77DA65, 0x18B9E88, 0x18AD67F,
 			0x18AEDAA, 0x18BA947, 0x17BD0E6, 0x21125F5, 0x16D4C7A, 0x16D4F5F, 0x16BC5A6, 0x1A28E49, 0x1886327 };
-		const char* const   tag[kSeatCount] = { "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 ",
+		const char* const   tag[kSeatCount] = { "R1 ", "R2 ", "SV1 ", "LD2 ", "LD1 ", "P1 ", "P2 ", "P3 ", "P4 ", "P5 ", "P6 ", "P7 ", "T2 ", "T3 ", "T4 ", "TT1 ", "TT2 ",
 			"TT3 ", "TT4 ", "TT5 ", "TT6 ", "T5 " };
-		bool                ok = kSeatCount == 20;
+		bool                ok = kSeatCount == 22;
 		for (std::uint32_t i = 0; i < kSeatCount; ++i) {
 			ok &= kSeats[i].At() == at[i] && std::strncmp(kSeats[i].name, tag[i], std::strlen(tag[i])) == 0 && kSeats[i].kind == Kind::CallSite &&
 			      kSeats[i].byteCount == 5 && kSeats[i].bytes[0] == 0xE8 && kSeats[i].targetId != 0;
@@ -117,9 +117,9 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			ok &= kGroups[g].first == next && kGroups[g].count > 0 && kGroups[g].needs <= g && kGroups[kGroups[g].needs].needs == kGroups[g].needs;
 			next += kGroups[g].count;
 		}
-		ok &= next == kSeatCount && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
+		ok &= next == kSeatCount && kGroups[kGroup_Reset].count == 2 && kGroups[kGroup_Save].count == 3 && kGroups[kGroup_Save].needs == kGroup_Reset && kGroups[kGroup_Sites].count == 6 && kGroups[kGroup_SitesQuest].count == 1 &&
 		      kGroups[kGroup_SitesQuest].needs == kGroup_Sites && kGroups[kGroup_Create].count == 3 && kGroups[kGroup_Travel].count == 6 && kGroups[kGroup_Land].count == 1;
-		Check(ok, "release seats: the 20 call sites of the plan, in groups S-save 3, S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6, S-land 1");
+		Check(ok, "release seats: the 22 call sites of the plan, in groups S-reset 2, S-save 3 (needs S-reset), S-sites 6, P7 (needs S-sites), S-create 3, S-travel 6, S-land 1");
 	}
 	// Each callee is reached only through the seats (and the calls named here): direct callers counted, no pointer to any.
 	{
@@ -130,6 +130,9 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			std::vector<std::uint32_t> callers;
 		};
 		const Callee callees[] = {
+			// The forms are released and the plugins loaded by the full reset (R1, R2); the others are the end of the game and its start.
+			{ "release all forms", 46352, 0x593680, { 0x574292, 0x1897535 } },
+			{ "load all plugins", 46376, 0x5994A0, { 0x1883DC9, 0x1897B19 } },
 			{ "RemoveOne", 99840, 0x18B40B0, { 0x18B1DCB, 0x18B31BA, 0x18B9E88, 0x18B9FF5, 0x18BA02B } },  // P2 P1 P7 P3 P4
 			{ "CanRemove", 83309, 0x1328C90, { 0x77DA3A, 0x77DA65, 0x18B40F5 } },                          // P5 P6, inside RemoveOne
 			{ "QueueDelete", 62400, 0xAD80D0, { 0x77DB14, 0x18B4123 } },
@@ -156,6 +159,15 @@ static void TestSeats(const AddressLibrary& library, const std::vector<std::uint
 			Check((c.id == 0 || library.Rva(c.id) == c.rva) && found == c.callers && PointersTo(c.rva) == 0, line);
 		}
 	}
+	// The full reset (S-reset): the byte the frame job looks at is the one the reset itself reads and clears, and the setting that
+	// makes "quit to the main menu" a full reset is on unless the player turns it off.
+	Check(Rel32Target(0x189603D, 7) == kChecks[kData_MainObject].At() && Rel32Target(0x189752E, 7) == kChecks[kData_DataHandler].At() &&
+	          Rel32Target(0x1897B12, 7) == kChecks[kData_DataHandler].At() && Rel32Target(0x189716B, 6) > 0x1897B19 && BytesAt(0x189753A, { 0x49, 0x8D, 0x8D, 0x00, 0x02, 0x00, 0x00, 0xE8 }) &&
+	          kResetRanges[1].At() + kResetRanges[1].size == kSeats[kR1].At() && kResetRanges[2].At() + kResetRanges[2].size == kSeats[kR2].At(),
+		"exe: the reset reads its request in the main object, skips R1 and R2 below 0x80, and hands the data handler to both");
+	Check(library.Rva(21624) == 0x1B5960 && BytesAt(0x1B5964, { 0x41, 0xB8, 0x02, 0x00, 0x00, 0x00, 0x48, 0x8D, 0x15 }) &&
+	          std::strcmp(reinterpret_cast<const char*>(g_image.data() + Rel32Target(0x1B596A, 7)), "iForceLoadGameFreshStart:SaveGame") == 0,
+		"exe: iForceLoadGameFreshStart:SaveGame is registered with 2");
 	// What the thunks' argument lists and results rest on (Thunks.cpp).
 	Check(BytesAt(0x18B40B0, { 0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0xF9, 0x48, 0x8B, 0x51, 0x10 }) &&
 	          BytesAt(0x1328C90, { 0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8B, 0xEC }) && BytesAt(0x1328C9E, { 0x48, 0x8B, 0xF9 }) &&
@@ -477,7 +489,7 @@ static void TestExe(const char* exePath, const char* libPath)
 		          first == 0,
 			"ChangedSpan: equal bytes trimmed at both ends, none changed gives 0, an inner equal byte is kept");
 		const std::uintptr_t t2 = 0x140000000ull + seats::kSeats[seats::kT2].At();
-		Check(all && every.size() == 22 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
+		Check(all && every.size() == 24 && seats::kSeats[seats::kT2].At() == 0x18AD67F && patch::AtomicWindow(t2, patch::kPatchSize) == ~std::uintptr_t{ 0 } &&
 		          patch::AtomicWindow(t2 + 1, 4) == t2 + 1,
 			"every seat's changed bytes lie in one atomic window; T2's full 5 bytes have none (they cross 0x18AD680), its rel32 is the aligned qword 0x18AD680");
 	}
@@ -1040,6 +1052,7 @@ int main(int argc, char** argv)
 	TestLoadWatch();
 	TestConsolePeek();
 	TestSeatGroups();
+	TestReset();
 	TestSites();
 	TestSpine();
 	TestRules();

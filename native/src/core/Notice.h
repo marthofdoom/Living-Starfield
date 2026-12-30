@@ -7,7 +7,8 @@ namespace ls::notice
 {
 	enum Fault : std::uint32_t
 	{
-		kFault_GroupSave = 0,  // + seats::GroupIndex, in its order
+		kFault_GroupReset = 0,  // + seats::GroupIndex, in its order
+		kFault_GroupSave,
 		kFault_GroupSites,
 		kFault_GroupSitesQuest,
 		kFault_GroupCreate,

@@ -9,6 +9,7 @@ namespace ls::notice
 	namespace
 	{
 		constexpr const char* kText[kFaultCount] = {
+			"Living Starfield: it cannot see the game loading its data again, another change is in the way. See LivingStarfield.log",
 			"Living Starfield: saving its own data is off, another change is in the way. See LivingStarfield.log",
 			"Living Starfield: sites cannot be kept, another change is in the way. See LivingStarfield.log",
 			"Living Starfield: quest sites cannot be kept, another change is in the way. See LivingStarfield.log",

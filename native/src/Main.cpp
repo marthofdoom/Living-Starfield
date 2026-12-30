@@ -3,7 +3,7 @@
 // of the world, hour by hour (stage W5), and travel time (stage W8).
 //
 // SFSEPlugin_Load checks every function, global and engine range this plugin uses against the game (Checks.cpp) and
-// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 20 call sites in groups, each group
+// verifies and prepares the code seats (Docs/PLAN-STARTER.md 10.1, core/Seats.cpp: 22 call sites in groups, each group
 // whole or not at all). At PostDataLoad it finds LivingStarfield.esm, checks again, installs the seats and registers one
 // permanent SFSE task. The seats of group S-save write a file at every save and count the loads (save/SaveSeats.h); those
 // of S-sites keep the engine from deleting a site the player has touched; those of S-create and two event sinks tell the
@@ -22,6 +22,7 @@
 #include "AddressLibrary.h"
 #include "Apply.h"
 #include "Checks.h"
+#include "DataEpoch.h"
 #include "FrameGate.h"
 #include "Game.h"
 #include "LandSeats.h"
@@ -131,6 +132,16 @@ namespace
 	T* Global(CheckIndex i)
 	{
 		return reinterpret_cast<T*>(Base() + kChecks[i].At());
+	}
+
+	// Where the game has our file now: data load, and behind the plugin loader in every full reset (core/DataEpoch.h).
+	std::uint8_t FindEsmIndex()
+	{
+		static_assert(DataEpoch::kNotActive == game::kNotLoaded);
+		void* const dataHandler = *Global<void*>(kData_DataHandler);
+		const auto  lookupFile = reinterpret_cast<game::LookupFileFn>(Base() + kChecks[kFn_LookupFileByName].At());
+		void* const file = dataHandler ? lookupFile(dataHandler, kEsmName) : nullptr;
+		return file ? game::At<std::uint8_t>(file, game::kFile_CompileIndex) : game::kNotLoaded;
 	}
 
 	// ---------------------------------------------------------------- the frame job (main thread, gated)
@@ -291,9 +302,8 @@ namespace
 		}
 		g_state.planned = false;
 		void* const dataHandler = *Global<void*>(kData_DataHandler);
-		const auto  lookupFile = reinterpret_cast<game::LookupFileFn>(Base() + kChecks[kFn_LookupFileByName].At());
-		void* const file = dataHandler ? lookupFile(dataHandler, kEsmName) : nullptr;
-		const std::uint8_t index = file ? game::At<std::uint8_t>(file, game::kFile_CompileIndex) : game::kNotLoaded;
+		g_dataEpoch.Start(&FindEsmIndex);  // before the seats: R1 and R2 drive it from here on
+		const std::uint8_t index = g_dataEpoch.EsmIndex();
 		if (index == game::kNotLoaded) {
 			log::Line("LS REFUSED esm not loaded: %s is not active; nothing is applied", kEsmName);
 			FreeLibrary_();

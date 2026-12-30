@@ -107,6 +107,7 @@ namespace ls
 		{ "engine main thread id", Kind::CheckData, 883601, 0x5E71700, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "engine frame counter", Kind::CheckData, 810311, 0x58D5870, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "save/load manager pointer", Kind::CheckData, 883588, 0x5E6D6E8, 0x0, { 0 }, 0, 0, 0x0 },
+		{ "main object pointer", Kind::CheckData, 883591, 0x5E71710, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "setting uPlanetContentMaxRequestsPerBlock", Kind::CheckData, 890477, 0x5E8F0A8, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "setting uPlanetContentMinRequestsPerBlock", Kind::CheckData, 890474, 0x5E8F088, 0x0, { 0 }, 0, 0, 0x0 },
 		{ "setting uPlanetContentMaxWorldspaceRequestsPoints", Kind::CheckData, 890501, 0x5E8F1A8, 0x0, { 0 }, 0, 0, 0x0 },
@@ -149,6 +150,10 @@ namespace ls
 			0x83, 0x38, 0x01, 0x75, 0x10, 0xB0, 0x01 };
 		// 0x1885D72: the frame pass runs the task queues (our job is in there), then asks the same function.
 		constexpr std::uint8_t kPassAsksReset[] = { 0xE8, 0x89, 0x5A, 0x00, 0x00, 0xE8, 0x54, 0xA0, 0xFF, 0xFF, 0x84, 0xC0, 0x0F, 0x85, 0xEF, 0x00, 0x00, 0x00 };
+		// 0x189603D: the reset's dispatcher: mov rsi, [0x5E71710]; movzx r14d, byte [rsi + 0x2E], the request; mov byte [rsi + 0x2A], 0.
+		constexpr std::uint8_t kResetRequestRead[] = { 0x48, 0x8B, 0x35, 0xCC, 0xB6, 0x5D, 0x04, 0x44, 0x0F, 0xB6, 0x76, 0x2E, 0xC6, 0x46, 0x2A, 0x00 };
+		// 0x1897E12: the end of the reset: mov byte [r13 + 0x2E], 0.
+		constexpr std::uint8_t kResetRequestCleared[] = { 0x41, 0xC6, 0x45, 0x2E, 0x00 };
 	}
 
 	const Range kRanges[kRangeCount] = {
@@ -168,6 +173,8 @@ namespace ls
 		{ "a save stores its start time", 98622, 0x183C590, 0x6D, sizeof(kSaveStartStamp), kSaveStartStamp },
 		{ "a posted game reset is running: state 1, its event not set", 99355, 0x187FDD0, 0x82, sizeof(kResetState), kResetState },
 		{ "the frame pass asks for a running reset after the tasks", 99398, 0x1885CB0, 0xC2, sizeof(kPassAsksReset), kPassAsksReset },
+		{ "a reset reads its request at main object +0x2E", 99467, 0x1896020, 0x1D, sizeof(kResetRequestRead), kResetRequestRead },
+		{ "a reset clears its request at its end", 99468, 0x1896280, 0x1B92, sizeof(kResetRequestCleared), kResetRequestCleared },
 	};
 
 	std::uint32_t VerifyAll(const AddressLibrary& library, const ImageView& image, LineSink out, bool quiet)

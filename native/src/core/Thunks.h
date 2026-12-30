@@ -2,7 +2,8 @@
 #include "SeatTable.h"
 
 // The thunks behind the seats of SeatTable.h. Every thunk calls its original once with every argument and returns its
-// result unchanged, but for the guards. SV1 writes the per-save file before the original, LD2 and LD1 count the load
+// result unchanged, but for the guards. R1 and R2 count the data epoch (core/DataEpoch.h), in observe mode too; they run on
+// the thread of the reset, in the middle of the engine's teardown: no lock, no allocation, no log line. SV1 writes the per-save file before the original, LD2 and LD1 count the load
 // (save/SaveSeats.h). P1 to P6 answer "no" for a site the ledger keeps, without calling the original, and P7 watches
 // (sites/SiteSeats.h); T2 to T4 report the new site; TT1 to TT6
 // tell travel time of a flight, a jump and a trip from the star map (travel/TravelSeats.h), in observe mode too: they only

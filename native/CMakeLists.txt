@@ -22,6 +22,7 @@ add_library(LivingStarfield SHARED
 	src/core/Notice.cpp
 	src/core/PatchBytes.cpp
 	src/core/PatchMemory.cpp
+	src/core/ResetRows.cpp
 	src/core/RuleRows.cpp
 	src/core/Seats.cpp
 	src/core/SiteRows.cpp

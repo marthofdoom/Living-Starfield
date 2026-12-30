@@ -32,6 +32,18 @@ namespace ls
 		return good;
 	}
 
+	// Group S-reset (ResetRows.cpp): the two calls of a full reset, which releases every form and loads all plugins again.
+	enum ResetRow : std::uint32_t
+	{
+		kFn_ReleaseForms = 0,
+		kFn_LoadPlugins,
+		kResetRowCount
+	};
+	inline constexpr std::uint32_t kResetRangeCount = 3;
+	extern const Seat              kResetRows[kResetRowCount];
+	extern const Range             kResetRanges[kResetRangeCount];
+	extern const RowSet            kResetSet;
+
 	// Group S-save: the per-save file.
 	enum SaveRow : std::uint32_t
 	{

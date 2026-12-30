@@ -30,7 +30,7 @@ namespace ls::seats
 			log::Line("LS !!!! seat group %s: not installed: %s", kGroups[group].name, WithoutRefused(why));
 			// S-land: the log only. No player can ask for a trip before the map screen is there; its stage takes this test away.
 			if (group != kGroup_Land) {
-				notice::Raise(static_cast<notice::Fault>(notice::kFault_GroupSave + group));
+				notice::Raise(static_cast<notice::Fault>(notice::kFault_GroupReset + group));
 			}
 		}
 
@@ -57,7 +57,7 @@ namespace ls::seats
 			return good;
 		}
 	}
-	static_assert(static_cast<std::uint32_t>(notice::kFault_NoSeats) - notice::kFault_GroupSave == kGroupCount);
+	static_assert(static_cast<std::uint32_t>(notice::kFault_NoSeats) - notice::kFault_GroupReset == kGroupCount);
 
 	std::uint8_t* AllocateJumps(const SFSETrampolineInterface* trampoline, PluginHandle handle, std::uint32_t count)
 	{

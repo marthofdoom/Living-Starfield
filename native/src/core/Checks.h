@@ -68,6 +68,7 @@ namespace ls
 		kData_EngineMainThread,
 		kData_EngineFrame,
 		kData_SaveLoadManager,
+		kData_MainObject,  // its byte +0x2E: which reset is asked for or running
 		kData_SettingMaxRequests,
 		kData_SettingMinRequests,
 		kData_SettingMaxPoints,
@@ -94,6 +95,8 @@ namespace ls
 		kRange_SaveStartStamp,
 		kRange_ResetState,
 		kRange_PassAsksReset,
+		kRange_ResetRequestRead,
+		kRange_ResetRequestCleared,
 		kRangeCount
 	};
 
