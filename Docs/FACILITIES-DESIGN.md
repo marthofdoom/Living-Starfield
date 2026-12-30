@@ -60,6 +60,8 @@ off for exploring and visiting, whichever side they are on.
    gear cheaper and more complete than city shops; labs buy samples and data and trade research progress; clinics heal and
    sell medical supplies; bounty offices post and clear bounties; Constellation outposts give rest, fuel, storage and leads.
    **The extraction loop:** samples and data found in hostile sites are sold at peaceful sites.
+   The sellable items are **new items of ours**, not existing game items (marth): generic, like the game's keys, for example a
+   scientific datapad or medical supplies, each with a kind that tells which places buy it.
 2. **Standing with civilian and corporate factions** (approved, but only once each brand is properly understood: who owns it,
    where it operates, its legal status; for example Xenofresh may be one planet only and technically criminal). Our own
    record per company in the per-save file (a new section, which the frozen format allows). Standing brings discounts across
@@ -70,7 +72,7 @@ off for exploring and visiting, whichever side they are on.
 4. **A lasting mark** (approved): what the player does changes the place and stays: a repair finished sooner, prices falling
    downstream when a source is supplied, a mine's output rising when its raiders are gone. Uses the same supply math as the
    war; the story layer remembers it.
-5. **Leads** (not yet decided): logs, charts and talk at a place point to other places; facility logs and routes sell like
+5. **Leads** (approved): logs, charts and talk at a place point to other places; facility logs and routes sell like
    survey data.
 
 ## 5. Roles to fill (research in progress)
