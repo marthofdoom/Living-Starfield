@@ -293,7 +293,9 @@ namespace
 		const Place nobody{ 1, 2, { 0, kHabit_Low }, true };
 		Check(r.quotas == r.Want(nobody) && Logged("LS presence block body=00123456 level=1 step=2 traits=0 habit=low open=1 unknown=1 sum=25 base=186 gate=1/0"), "landing: a body in no row is sparse, without a trait");
 		r.planetState = nullptr;
-		Check(r.Land(kMars) == 0x5555, "landing: no planet state: no body");
+		const bool landed = r.Land(kMars) == 0x5555;
+		r.blocks.Log();
+		Check(landed && Logged("LS presence block body=00000000 level=1 "), "landing: no planet state: no body");
 		r.planetState = r.planets;
 
 		// A branch without its component, and one whose form is another thing.

@@ -421,7 +421,7 @@ namespace
 				Frames(40);
 				ok &= Global(1) == 300.0f + 50 * cases;  // the job runs: no load is thought open
 				ok &= Campaign() == Kept{ 77, 77, 77, 77, 77 } && !Logged("LS load begins") && !Logged("LS campaign new") && FileCount() == 0;
-				ok &= g_messages.size() == 1 && g_messages[0].find("saving its own data is off") != std::string::npos;
+				ok &= g_messages.size() == 2 && g_messages[0].find("saving its own data is off") != std::string::npos && g_messages[1].find("the number of sites on a world is the game's") != std::string::npos;
 				if (!ok) {
 					std::printf("     seat %d undoFails=%d changed=%d messages=%zu: not as expected\n", seat, undoFails, changed, g_messages.size());
 				}
@@ -431,7 +431,7 @@ namespace
 				RestoreSeats(Image(), g_pristine);
 			}
 		}
-		Check(all && cases == 6, "half: each write of S-save failing in turn, its undo working or failing too: a save, a load and a failed load run as without the plugin; one message");
+		Check(all && cases == 6, "half: each write of S-save failing in turn, its undo working or failing too: a save, a load and a failed load run as without the plugin; one message, and one that the site quotas are the game's");
 	}
 
 	// The order of one write, seen at the DLL's imports.
@@ -655,7 +655,8 @@ namespace
 		Frames(2);
 		ok &= g_task && changed == 0 && Logged("LS !!!! seat group S-save: not installed: the global LS_SaveKey of LivingStarfield.esm is not there") && !Logged("LS REFUSED") &&
 		      Logged("LS installed P1") && Save() == kNothing && FileCount() == 0;
-		Check(ok && g_messages.size() == 2 && g_messages[0] == g_messages[1], "noglobals: a constant LS_SaveKey: S-save alone is out, vanilla saves; one message, said again after a load");
+		Check(ok && g_messages.size() == 4 && std::count(g_messages.begin(), g_messages.end(), g_messages[0]) == 2 && std::count(g_messages.begin(), g_messages.end(), g_messages[1]) == 2 && g_messages[0] != g_messages[1],
+			"noglobals: a constant LS_SaveKey: S-save is out, and S-presence with it; vanilla saves; a message for each, said again after a load");
 	}
 
 	void ScenarioNoRoute()
