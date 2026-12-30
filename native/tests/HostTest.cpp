@@ -552,20 +552,21 @@ static void TestIds(const char* idsPath)
 			options.back()[line.substr(0, eq)] = Unquote(line.substr(eq + 3));
 		}
 	}
-	// The yes/no option comes after the numeric ones.
+	// The yes/no option is the last of SettingLimits.h; in ids.toml, by its id, it stands before those of stage A.
+	std::stable_partition(options.begin(), options.end(), [](auto& o) { return o["kind"] != "bool"; });
 	const bool yesNo = options.size() == limits::kOptionCount + 1 && options.back()["kind"] == "bool" && options.back()["edid"] == limits::kTravelTimeName &&
 	                   std::stoul(options.back()["id"], nullptr, 0) == limits::kTravelTimeOption && options.back()["default"] == "true";
 	Check(yesNo && std::count_if(options.begin(), options.end(), [](auto& o) { return o["kind"] == "numeric"; }) == limits::kOptionCount,
-		"esm/ids.toml lists 12 numeric options and LS_TravelTime, yes by default, as SettingLimits.h");
+		"esm/ids.toml lists 14 numeric options and LS_TravelTime, yes by default, as SettingLimits.h");
 	for (std::size_t i = 0; i < options.size() && i < limits::kOptionCount; ++i) {
 		auto&                 o = options[i];
 		const limits::Option& l = limits::kOptions[i];
 		char                  what[200];
-		std::snprintf(what, sizeof(what), "ids.toml == SettingLimits.h for %s (id, min, max, step, default)", l.edid);
+		std::snprintf(what, sizeof(what), "ids.toml == SettingLimits.h for %s (id, min, max, step, default, retired)", l.edid);
 		Check(o["edid"] == l.edid && std::stoul(o["id"], nullptr, 0) == l.local && std::stof(o["min"]) == l.min && std::stof(o["max"]) == l.max &&
-		          std::stof(o["step"]) == l.step && std::stof(o["default"]) == l.def,
+		          std::stof(o["step"]) == l.step && std::stof(o["default"]) == l.def && (o["retired"] == "true") == l.retired,
 			what);
-		if (i >= limits::kOpt_Chance0) {
+		if (i >= limits::kOpt_Chance0 && i < limits::kOpt_Chance0 + 9) {
 			std::snprintf(what, sizeof(what), "ids.toml glob of %s == SettingLimits.h (%06X %s)", l.edid, limits::kChanceGlobals[i - limits::kOpt_Chance0],
 				limits::kChanceNames[i - limits::kOpt_Chance0]);
 			Check(std::stoul(o["glob"], nullptr, 0) == limits::kChanceGlobals[i - limits::kOpt_Chance0] && o["target"] == limits::kChanceNames[i - limits::kOpt_Chance0],
@@ -599,10 +600,9 @@ static void TestLimits()
 		for (std::uint32_t i = 0; i < kOptionCount; ++i) v[i] = kOptions[i].def;
 		v[kOpt_SitesPerBlock] = static_cast<float>(n);
 		const Targets t = Compute(v);
-		all &= t.maxRequests == n && t.minRequests == n - 2 && t.minRequests < t.maxRequests && t.maxPoints == 3 * n &&
-		       t.perScan == static_cast<float>(0.8 * n) && std::fabs(t.perScan - 0.8 * n) < 1e-5;
+		all &= t.maxRequests == 10 && t.minRequests == 8 && t.maxPoints == 30 && t.perScan == 8.0f;
 	}
-	Check(all, "limits: N -> (N, N - 2, 3N, 0.8N) and Min < Max for every N from 4 to 10");
+	Check(all && kRequestsFull == 10, "limits: 10 requests per block (Min 8, points 30, per scan 8.0), whatever the retired option says");
 	Check(StoredChance(90, 1.1) == 98 && StoredChance(90, 1.0) == 89 && StoredChance(5, 1.0) == 4 && StoredChance(100, 1.1) == 98 && StoredChance(0, 1.0) == 0,
 		"limits: chance 90 x 1.1 -> stored 98; 90 -> 89; 5 -> 4; never 99 or more, never below 0");
 	bool never = true;

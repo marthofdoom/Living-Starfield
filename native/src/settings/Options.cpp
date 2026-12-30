@@ -25,7 +25,7 @@ namespace ls::options
 
 	Read ReadOption(std::uint32_t i, float& value)
 	{
-		if (i >= limits::kOptionCount) {
+		if (i >= limits::kOptionCount || limits::kOptions[i].retired) {
 			return Read::Missing;
 		}
 		std::uint8_t* form = nullptr;

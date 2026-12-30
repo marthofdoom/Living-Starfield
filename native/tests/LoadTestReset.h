@@ -7,7 +7,7 @@ namespace
 	constexpr std::uint8_t kNewIndex = 0x4A;
 	struct OwnFile  // the forms of our file, as one plugin load has made them
 	{
-		alignas(16) std::uint8_t options[12][0x100], yesNo[0x100], globals[5][0x80], band[0x80];
+		alignas(16) std::uint8_t options[kOptionForms][0x100], yesNo[0x100], globals[5][0x80], band[0x80];
 	};
 	OwnFile g_own[3];
 	int     g_ownNow = -1;  // which of them; -1: those of the first data load (LoadTest.cpp, LoadTestWorld.h)
@@ -29,7 +29,7 @@ namespace
 		if ((id >> 24) == Get<std::uint8_t>(g_file, 0x218)) {
 			form = local >= 0x800 && local <= 0x804 ? own.globals[local - 0x800] :
 			       local == 0x805                   ? own.band :
-			       local >= 0x901 && local <= 0x90C ? own.options[local - 0x901] :
+			       OptionAt(local) >= 0                ? own.options[OptionAt(local)] :
 			       local == 0x914                   ? own.yesNo :
 			                                          nullptr;
 		}
@@ -45,8 +45,8 @@ namespace
 			Put<std::uint8_t>(form, 0x2E, type);
 		};
 		std::memset(&own, 0, sizeof(own));
-		for (std::uint32_t i = 0; i < 12; ++i) {
-			make(own.options[i], 0x901 + i, 0xD8);
+		for (int i = 0; i < kOptionForms; ++i) {
+			make(own.options[i], OptionId(i), 0xD8);
 			Put<std::int8_t>(own.options[i], 0x7C, 1);
 			Put<float>(own.options[i], 0x74, kDefaults[i]);
 		}
@@ -70,16 +70,16 @@ namespace
 		g_ownForms = &OwnForms;
 		Redirects(Image(), true);
 		DataLoaded();
-		Option(0) = 6;
+		Option(2) = 600;
 		Frames(20);
 		Check(ok && g_task && Logged("LS !!!! seat group S-reset: not installed: R1 ") && Logged("LS !!!! seat group S-save: not installed: it needs S-reset") && !Logged("LS REFUSED") &&
-		          Logged("LS installed P1") && Setting(2) == 18 && Save() == kNothing && FileCount() == 0 && g_messages.size() == 2,
+		          Logged("LS installed P1") && Global(1) == 600 && Save() == kNothing && FileCount() == 0 && g_messages.size() == 2,
 			"noreset: a changed byte at R1: S-reset and S-save are out, two messages, no file; the settings apply");
 		// A reset nobody sees but the engine's own answer: our file has another index afterwards.
 		MakeForms(kNewIndex);
-		Put<float>(g_own[g_ownNow].options[0], 0x74, 8);
+		Put<float>(g_own[g_ownNow].options[2], 0x74, 500);
 		Frames(20);
-		Check(Setting(2) == 24, "noreset: after a reset the settings follow our file's new index");
+		Check(Global(1) == 500, "noreset: after a reset the settings follow our file's new index");
 		g_fileLoaded = false;
 		Frames(20);
 		Check(Count("LivingStarfield.esm is not active after the game loaded its data again") == 1, "noreset: our file is not there any more: one line, and the job ends");
@@ -182,17 +182,17 @@ namespace
 		Frames(40);
 		const bool still = ReadLog().size() == log && g_releases == 1 && g_pluginLoads == 1;
 		SetCampaign({ 9, 9, 9, 9, 9 });  // so that the zeros of the load are seen
-		Put<float>(g_own[0].options[0], 0x74, 6);
+		Put<float>(g_own[0].options[2], 0x74, 600);
 		end();
 		Load(one);  // before the job has run once
 		Check(quiet && still && g_seenByReader == kNothing && FirstGone(),
 			"reload: while the reset runs the job does nothing; the load right behind it zeroes the new globals, and nobody writes to the released ones");
 		const std::size_t end84 = ReadLog().size();
 		Frames(1);
-		const bool atOnce = Setting(2) == 18;  // the options poll is not due in this run
+		const bool atOnce = Global(1) == 600;  // the options poll is not due in this run
 		Frames(19);
 		const Kept two = Save();
-		Check(Logged("LS data loaded again index=4A") && Count("LS a game reset has ended") == 1 && Setting(2) == 18 && FolderOf(two) == FolderOf(one) &&
+		Check(Logged("LS data loaded again index=4A") && Count("LS a game reset has ended") == 1 && Global(1) == 600 && FolderOf(two) == FolderOf(one) &&
 		          two[3] == 2 && GoodFile(two, 4) && Get<float>(g_own[0].band, 0x48) == 2 && FirstGone() && g_walks == 2 && !Logged("is gone"),
 			"reload: then options, campaign and band are read and written under our file's new index, and the galaxy's tables made anew");
 		Frames(340);

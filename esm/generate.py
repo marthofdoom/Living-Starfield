@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Builds esm/build/LivingStarfield.esm (Docs/PLAN-DENSITY-CHANCES.md 2, Docs/PLAN-STARTER.md 2) from esm/ids.toml.
+"""Builds esm/build/LivingStarfield.esm (Docs/PLAN-DENSITY-CHANCES.md 2, Docs/PLAN-STARTER.md 2, Docs/PLAN-ALPHA.md 4) from
+esm/ids.toml and native/data/presence.toml.
 
-Run: python3 -I esm/generate.py [--stage D|R|W] [path-to-Starfield.esm]
+Run: python3 -I esm/generate.py [--stage D|R|W|A] [path-to-Starfield.esm]
+     --write-leaves     write native/data/site_leaves.toml anew; without it a list that differs from Starfield.esm stops the build
 
 Full-size master (TES4 flags 0x1), master Starfield.esm only. Holds:
 - the five campaign globals, the presence band global (stage W) and the settings group with its options (new records, ids from ids.toml);
 - the 24 override records of LivingStarfield-Density.esm and LivingStarfield-SiteChances.esm (M5), taken byte for byte
   from what density/generate.py and density/generate_sitechances.py build: this script runs those two generators (their
-  tables and checks are the reviewed ones and are not copied here) and lifts the records out of their output files.
+  tables and checks are the reviewed ones and are not copied here) and lifts the records out of their output files;
+- stage A: the condition form of the closed systems, our two site branches with their gate globals, and one content node per
+  work and settler layout of Starfield.esm.
 The output is the same bytes for the same inputs (no time stamps)."""
-import importlib.util, os, struct, sys, tomllib
+import functools, importlib.util, os, struct, sys, tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -25,18 +29,29 @@ DS = load('density_sitechances', os.path.join(DENSITY, 'generate_sitechances.py'
 
 FORM_VERSION = 582             # record header form version of the current CK output (DATA: Ship Vendor Framework, SFBGS00D)
 OWN = 0x01                     # our file's index inside our own form ids: one master before us
-GROUP_ORDER = ['GMST', 'GLOB', 'CNDF', 'GPOF', 'GPOG']   # Starfield.esm's top group order; GPOF/GPOG last as in Ship Vendor Framework
+GF = load('gamefiles', os.path.join(HERE, 'gamefiles.py'))
+PRESENCE = os.path.join(ROOT, 'native', 'data', 'presence.toml')
+LEAVES = os.path.join(ROOT, 'native', 'data', 'site_leaves.toml')
+
+GROUP_ORDER = ['GMST', 'GLOB', 'CNDF', 'PCBN', 'PCCN', 'GPOF', 'GPOG']   # Starfield.esm's top group order; GPOF/GPOG last as in Ship Vendor Framework
 AUTHOR = 'LivingStarfield'
-DESC = ('Living Starfield: denser points of interest and site chances, with in-game settings '
+DESC = ('Living Starfield: denser points of interest, site density by how settled a world is, and site chances, with in-game settings '
         '(Gameplay Options). Master: Starfield.esm only.')
 APPLIES = ('Applies to land that has not been generated yet. The slider needs the Living Starfield SFSE plugin '
            '(LivingStarfield.dll); without it the default applies.')
 CONST = 0x40                   # form flag: constant global (no save holds it)
-STAGES = {'D': 1, 'R': 2, 'W': 3}   # each stage holds every record of the ones before it
+STAGES = {'D': 1, 'R': 2, 'W': 3, 'A': 4}   # each stage holds every record of the ones before it
+
+def toml(path):
+    with open(path, 'rb') as f:
+        return tomllib.load(f)
 
 def ids():
-    with open(os.path.join(HERE, 'ids.toml'), 'rb') as f:
-        return tomllib.load(f)
+    return toml(os.path.join(HERE, 'ids.toml'))
+
+@functools.lru_cache
+def presence():
+    return toml(PRESENCE)
 
 def stage_on(rec_stage, stage):
     return STAGES.get(rec_stage, 99) <= STAGES[stage]
@@ -56,6 +71,11 @@ def label(opt, v):
     if edid == 'LS_Density_SitesPerBlock':
         t = '%d or %d per block' % (v - 2, v - 1)
         if v == opt['vanilla']: t += ', about vanilla (vanilla is always 4)'
+    elif edid == 'LS_Density_Sparse':
+        t = 'about %d sites per landing area and up to %d settler places more, never under %d' % (
+            total(opt, 'sparse', v), max(presence()['settlers']['sparse'].values()), presence()['floor_sites'])
+    elif edid == 'LS_Density_Settled':
+        t = 'up to %d sites per landing area, never under %d' % (total(opt, 'settled', v), presence()['floor_sites'])
     elif edid.startswith('LS_Spacing_'):
         t = '%d m' % v
         if v == opt['vanilla']: t += ' (vanilla)'
@@ -64,8 +84,25 @@ def label(opt, v):
     if v == d: t += ' (default)'
     return t
 
+def total(opt, world, step):
+    """The sites of a landing area at this step: the same in every pattern of that kind of world (tables.py checks it)."""
+    p = presence()
+    return next(r for r in p['pattern'] if r['world'] == world)['total'][p['bands'][world].index(step)]
+
+BANDS = {
+    'LS_Density_Sparse': 'How many sites a landing area gets on worlds where hardly anybody lives. ',
+    'LS_Density_Settled': 'How many sites a landing area gets on worlds where people have settled. ',
+}
+BANDS_COMMON = (
+    'Density follows how settled a world is. How many places people have built comes from that, and how pleasant the world is decides '
+    'how many of them are settlements. The site chances set how readily the game\'s own places and dungeons join them.\r\n\r\n'
+    'Applies to land that has not been generated yet. Needs the Living Starfield SFSE plugin (LivingStarfield.dll): without it every '
+    'world has the unchanged game\'s limits and rules.')
+
 def description(opt):
     edid = opt['edid']
+    if edid in BANDS:
+        return BANDS[edid] + BANDS_COMMON
     if edid == 'LS_Density_SitesPerBlock':
         text = ('How many sites the game tries to place on each block of land. A setting of N gives N-2 or '
                 'N-1 tries per block, scaled by the biome. Vanilla always tries 4. Also scales the sites requested by a '
@@ -129,7 +166,83 @@ def run_density_generators(starfield):
             o += gsz
     return out
 
-def build(stage, starfield=None):
+# ------------------------------------------------------------------ our site branches (Docs/PLAN-ALPHA.md 2.5, 4)
+HUMAN_BRANCH, DUNGEON_BRANCH, HUMAN_RULE = 0x23408A, 0x061914, 0x1C3FB6
+FN_GLOBAL, FN_SYSTEM_KEYWORD, FN_BODY_KEYWORD, FN_FORM = 74, 860, 858, 837
+
+def leaf_rows(game, p):
+    """[{leaf, world, name, branch, kind} or {.., skipped}] of every content node under the game's two branches, by leaf id"""
+    words, skipped, rows = GF.kind_words(game, p['kinds']), {s['world']: s['why'] for s in p['skipped_world']}, []
+    under = game.children()
+    for branch in (HUMAN_BRANCH, DUNGEON_BRANCH):
+        for key in sorted(under[GF.sf(branch)]):
+            node = game.win(key)
+            if node.sig != 'PCCN':
+                sys.exit('STOP: %s under %06X is no content node' % (key, branch))
+            world = game.win(node.form(node.get('PCCC')[0]))
+            local = int(world.key[-6:], 16)
+            row = {'leaf': int(key[-6:], 16), 'world': local, 'name': world.edid, 'branch': branch}
+            row.update({'skipped': skipped[local]} if local in skipped else {'kind': GF.kind_of(game, world, words)})
+            rows.append(row)
+    if set(skipped) - {r['world'] for r in rows}:
+        sys.exit('STOP: presence.toml: a skipped worldspace is not under the two branches')
+    return rows
+
+def leaves_text(rows):
+    out = ('# Every layout of Starfield.esm under the game\'s two site branches (0x23408A human places, 0x061914 dungeons): its content\n'
+           '# node, its worldspace and its kind by [kinds] of presence.toml. Made by esm/generate.py --write-leaves: change those, not\n'
+           '# this. esm/verify_presence.py holds it against the plugin; tables.py takes the settler leaves from it.\n')
+    for r in rows:
+        last = 'skipped = "%s"' % r['skipped'] if 'skipped' in r else 'kind = "%s"' % r['kind']
+        out += '\n[[leaf]]\nleaf = 0x%06X\nworld = 0x%06X\nname = "%s"\nbranch = 0x%06X\n%s\n' % (r['leaf'], r['world'], r['name'], r['branch'], last)
+    return out
+
+def condition(template, function=None, form=None, value=None, flags=None):
+    """The 32 bytes of a CTDA of the game with these parts changed"""
+    b = bytearray(template)
+    if flags is not None: b[0] = flags
+    if value is not None: b[4:8] = f32(value)
+    if function is not None: b[8:12] = struct.pack('<HH', function, 0)
+    if form is not None: b[12:16] = struct.pack('<I', form)
+    return bytes(b)
+
+def presence_records(t, game, rows, p):
+    """[(group, record)] of stage A"""
+    own = lambda i: (OWN << 24) | i
+    rule = {struct.unpack_from('<H', d, 8)[0]: d for d in game.win(GF.sf(HUMAN_RULE)).get('CTDA')}
+    system, body = rule[FN_SYSTEM_KEYWORD], rule[FN_BODY_KEYWORD]
+    out = []
+    closed, = t['cndf']
+    systems = p['closed_system']
+    out.append(('CNDF', record('CNDF', own(closed['id']), 0, [(b'EDID', z(closed['edid']))] + [
+        (b'CTDA', condition(system, form=s['keyword'], value=1.0, flags=1 if s is not systems[-1] else 0)) for s in systems])))
+    model = game.win(GF.sf(HUMAN_BRANCH)).subs
+    far = next(d for s, d in model if s == 'CTDA')     # more than 4 km from a human location
+    for b in t['branch']:
+        tests = [condition(system, FN_GLOBAL, own(b['gate']), 1.0), far, condition(system, FN_FORM, own(closed['id']), 0.0), body]
+        subs, first = [], True
+        for i, (s, d) in enumerate(model):
+            if s == 'EDID': d = z(b['edid'])
+            elif s == 'NAM9': d = struct.pack('<I', 1)
+            elif s == 'PRVN': continue
+            elif s == 'CITC' and model[i + 1][0] == 'CTDA': d = struct.pack('<I', len(tests))
+            elif s == 'CTDA':
+                if first: subs += [(b'CTDA', x) for x in tests]
+                first = False
+                continue
+            subs.append((s.encode(), bytes(d)))
+        out.append(('PCBN', record('PCBN', own(b['id']), 0, subs)))
+        worlds = sorted((r['world'], r['name']) for r in rows if r.get('kind') == b['kind'])
+        lo, hi = b['leaves']
+        if len(worlds) != hi - lo + 1:
+            sys.exit('STOP: %d layouts of kind %s, ids.toml has %d ids for them: a person has to look at it' % (len(worlds), b['kind'], hi - lo + 1))
+        for i, (world, name) in enumerate(worlds):
+            subs = [(b'EDID', z(b['leaf'] + name)), (b'PCCC', struct.pack('<I', world)), (b'PRTN', struct.pack('<I', own(b['id'])))]
+            if i: subs.append((b'PRVN', struct.pack('<I', own(lo + i - 1))))
+            out.append(('PCCN', record('PCCN', own(lo + i), 0, subs)))
+    return out
+
+def build(stage, starfield=None, write_leaves=False):
     t = ids()
     recs = {g: [] for g in GROUP_ORDER}
     ov = run_density_generators(starfield)
@@ -142,6 +255,17 @@ def build(stage, starfield=None):
     for g in t['glob']:
         if stage_on(g['stage'], stage):
             recs['GLOB'].append(record('GLOB', (OWN << 24) | g['id'], CONST if g.get('constant') else 0, [(b'EDID', z(g['edid'])), (b'FLTV', f32(0.0))]))
+    if stage_on('A', stage):
+        p = presence()
+        game = GF.Game([starfield or DG.DEFAULT_STARFIELD], ('PCBN', 'PCCN', 'WRLD', 'LCTN', 'KYWD', 'CNDF'))
+        rows = leaf_rows(game, p)
+        if write_leaves:
+            with open(LEAVES, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(leaves_text(rows))
+        elif open(LEAVES, encoding='utf-8').read() != leaves_text(rows):
+            sys.exit('STOP: native/data/site_leaves.toml is not what Starfield.esm and presence.toml give: look at it, then --write-leaves')
+        for group, data in presence_records(t, game, rows, p):
+            recs[group].append(data)
     shipped = [o for o in t['option'] if stage_on(o['stage'], stage)]
     for o in shipped:
         assert o['kind'] in ('numeric', 'bool')
@@ -149,14 +273,14 @@ def build(stage, starfield=None):
     grp = t['group']
     recs['GPOG'].append(record('GPOG', (OWN << 24) | grp['id'], 0,
                                [(b'EDID', z(grp['edid'])), (b'NNAM', z(grp['name'])), (b'BNAM', b'\0'),
-                                (b'GOGL', b''.join(struct.pack('<I', (OWN << 24) | o['id']) for o in shipped))]))
+                                (b'GOGL', b''.join(struct.pack('<I', (OWN << 24) | o['id']) for o in shipped if not o.get('retired')))]))
     groups = b''
     present = [g for g in GROUP_ORDER if recs[g]]
     for g in present:
         content = b''.join(recs[g])
         groups += b'GRUP' + struct.pack('<I', 24 + len(content)) + g.encode() + struct.pack('<IHHI', 0, 0, 0, 0) + content
     n_records = sum(len(v) for v in recs.values()) + len(present)   # the header counts groups too
-    used = [g['id'] for g in t['glob']] + [grp['id']] + [o['id'] for o in t['option']] + [r['id'] for r in t.get('reserved', [])]
+    used = [i for i, *_ in id_rows(t)] + [r['id'] for r in t.get('reserved', [])]
     # Above every id in use and every reserved block, so the Creation Kit never hands out an id that is spoken for.
     next_id = 1 + max(used + [r['ids'][1] for r in t.get('reserved_range', [])])
     tes4_body = (DG.sub(b'HEDR', struct.pack('<fII', DG.HEDR_VERSION, n_records, next_id))
@@ -168,6 +292,17 @@ def build(stage, starfield=None):
     tes4 = b'TES4' + struct.pack('<IIIIHH', len(tes4_body), 0x1, 0, 0, DG.HEADER_VERSION, 0) + tes4_body
     return tes4 + groups, {g: len(v) for g, v in recs.items()}
 
+def id_rows(t):
+    """(id, record type, editor id, option kind or -, stage) of every record of our own in ids.toml, content nodes included"""
+    rows = [(g['id'], 'GLOB', g['edid'], '-', g['stage']) for g in t['glob']] + [(t['group']['id'], 'GPOG', t['group']['edid'], '-', t['group']['stage'])]
+    rows += [(o['id'], 'GPOF', o['edid'], o['kind'], o['stage']) for o in t['option']]
+    rows += [(c['id'], 'CNDF', c['edid'], '-', c['stage']) for c in t['cndf']]
+    leaves = sorted((r['world'], r['name'], r.get('kind')) for r in toml(LEAVES)['leaf'])
+    for b in t['branch']:
+        rows.append((b['id'], 'PCBN', b['edid'], '-', b['stage']))
+        rows += [(b['leaves'][0] + i, 'PCCN', b['leaf'] + name, '-', b['stage']) for i, name in enumerate(n for _, n, kind in leaves if kind == b['kind'])]
+    return rows
+
 def main():
     args = list(sys.argv[1:])
     stage = ids()['file']['stage']
@@ -176,7 +311,7 @@ def main():
     if stage not in STAGES:
         sys.exit('STOP: stage must be one of %s' % ', '.join(STAGES))
     files = [a for a in args if not a.startswith('--')]
-    data, counts = build(stage, files[0] if files else None)
+    data, counts = build(stage, files[0] if files else None, '--write-leaves' in args)
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, ids()['file']['name'])
     with open(path, 'wb') as f:
@@ -204,11 +339,8 @@ def write_manifest(path, stage):
     """Writes the ids of this stage's build into the manifest at `path`, merged with the rows already there: a stage D
     build keeps the stage R and W rows of an earlier release (no id may ever leave the manifest). A row of this build that
     differs from the one already recorded for its id stops the build (verify.py would refuse it anyway)."""
-    t = ids()
-    new = [(g['id'], 'GLOB', g['edid'], '-', g['stage']) for g in t['glob']] + [(t['group']['id'], 'GPOG', t['group']['edid'], '-', t['group']['stage'])]
-    new += [(o['id'], 'GPOF', o['edid'], o['kind'], o['stage']) for o in t['option']]
     rows = manifest_rows(path)
-    for i, *rest in new:
+    for i, *rest in id_rows(ids()):
         if not stage_on(rest[3], stage):
             continue
         if i in rows and rows[i] != tuple(rest):

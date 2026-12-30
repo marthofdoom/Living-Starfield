@@ -12,6 +12,7 @@ namespace ls::limits
 		const char*   edid;
 		std::uint32_t local;  // local form id in LivingStarfield.esm
 		float         min, max, step, def;
+		bool          retired = false;  // its record is still in our file, the page does not show it: not read
 	};
 
 	enum OptionIndex : std::uint32_t
@@ -20,11 +21,13 @@ namespace ls::limits
 		kOpt_SpacingStandard,
 		kOpt_SpacingPOI,
 		kOpt_Chance0,  // nine chances, in the order of density/README.md
-		kOptionCount = kOpt_Chance0 + 9,
+		kOpt_DensitySparse = kOpt_Chance0 + 9,  // steps of the presence bands (presence/Density.h)
+		kOpt_DensitySettled,
+		kOptionCount,
 	};
 
 	inline constexpr Option kOptions[kOptionCount] = {
-		{ "LS_Density_SitesPerBlock", 0x000901, 4, 10, 1, 10 },
+		{ "LS_Density_SitesPerBlock", 0x000901, 4, 10, 1, 10, true },
 		{ "LS_Spacing_Standard", 0x000902, 300, 600, 50, 300 },
 		{ "LS_Spacing_POI", 0x000903, 300, 800, 50, 400 },
 		{ "LS_Chance_Low_Uncivilized", 0x000904, 5, 90, 5, 25 },
@@ -36,7 +39,12 @@ namespace ls::limits
 		{ "LS_Chance_Low_Settled", 0x00090A, 5, 90, 5, 50 },
 		{ "LS_Chance_Medium_Settled", 0x00090B, 5, 90, 5, 75 },
 		{ "LS_Chance_High_Settled", 0x00090C, 5, 90, 5, 90 },
+		{ "LS_Density_Sparse", 0x000920, 1, 3, 1, 2 },
+		{ "LS_Density_Settled", 0x000921, 4, 6, 1, 4 },
 	};
+
+	// Sites asked for per block (PLAN-ALPHA.md 3.5): enough to fill 40 per landing area. How many places come is the quotas' business.
+	inline constexpr std::uint32_t kRequestsFull = 10;
 
 	// The yes/no option of travel time (PLAN-STARTER.md 16.4), default yes.
 	inline constexpr std::uint32_t kTravelTimeOption = 0x000914;
@@ -131,12 +139,12 @@ namespace ls::limits
 		float         chance[9];
 	};
 
-	// From snapped option values (kOptions order). N -> (N, N - 2, 3N, 0.8N); the gap of 2 keeps Min below Max
+	// From snapped option values (kOptions order). N requests -> (N, N - 2, 3N, 0.8N); the gap of 2 keeps Min below Max
 	// (Min equal to Max is the unbounded count of finding 3).
 	inline Targets Compute(const float (&v)[kOptionCount], double boost = kBoost)
 	{
 		Targets             t{};
-		const std::uint32_t n = static_cast<std::uint32_t>(v[kOpt_SitesPerBlock]);
+		const std::uint32_t n = kRequestsFull;
 		t.maxRequests = n;
 		t.minRequests = n - 2;
 		t.maxPoints = 3 * n;

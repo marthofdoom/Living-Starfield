@@ -1,5 +1,5 @@
 # LivingStarfield.esm: every local form id this file uses or reserves (Docs/PLAN-STARTER.md 2,
-# Docs/PLAN-DENSITY-CHANCES.md 2). Rules: an id is never deleted, renumbered or reused; a retired record stays as an
+# Docs/PLAN-DENSITY-CHANCES.md 2, Docs/PLAN-ALPHA.md 4). Rules: an id is never deleted, renumbered or reused; a retired record stays as an
 # empty record; an option id keeps its kind (numeric or yes/no) forever, because a save loads an option by its kind.
 #
 # Read by esm/generate.py and esm/verify.py, and by native/tests/HostTest.cpp, which fails when an option's
@@ -9,7 +9,7 @@
 [file]
 name = "LivingStarfield.esm"
 master = "Starfield.esm"
-stage = "W"          # the stage this build ships: "D" (density), "R" (plus site chances) or "W" (plus the world groundwork)
+stage = "A"          # the stage this build ships: "D" (density), "R" (plus site chances), "W" (plus the world groundwork) or "A" (the alpha: presence)
 
 # Reserved local id ranges. A full plugin owns 0x000800 to 0xFFFFFF.
 [ranges]
@@ -57,6 +57,47 @@ edid = "LS_PresenceBand"
 stage = "W"
 constant = true
 
+# The gates of our two site branches (PLAN-ALPHA.md 2.5): 0 = the branch never fires, so without the DLL there is none of it.
+# The DLL writes them at every landing area; constant, or a save would carry a 1 into a game without the DLL.
+[[glob]]
+id = 0x000806
+edid = "LS_SiteBranchOpen"
+stage = "A"
+constant = true
+
+[[glob]]
+id = 0x000808
+edid = "LS_SettlerBranchOpen"
+stage = "A"
+constant = true
+
+# True in the systems that stay closed to people: one item per [[closed_system]] of native/data/presence.toml (PLAN-ALPHA.md 5.2).
+[[cndf]]
+id = 0x000807
+edid = "LS_CND_SystemClosedToHumans"
+stage = "A"
+
+# Our two site branches (PLAN-ALPHA.md 2.5), copies of the game's human branch 0x23408A with conditions of their own. `kind`:
+# which layouts of Starfield.esm hang under it, one content node each, named `leaf` + the worldspace's editor id; their ids
+# are `leaves`, in the order of the worldspaces' form ids (native/data/site_leaves.toml).
+[[branch]]
+id = 0x005000
+edid = "LS_BlockCreation_Sites"
+stage = "A"
+kind = "work"
+gate = 0x000806
+leaf = "LS_Site_"
+leaves = [0x005100, 0x00515C]
+
+[[branch]]
+id = 0x005001
+edid = "LS_BlockCreation_Settlers"
+stage = "A"
+kind = "settler"
+gate = 0x000808
+leaf = "LS_Settler_"
+leaves = [0x005180, 0x005199]
+
 [group]
 id = 0x000900
 edid = "LS_Options"
@@ -66,10 +107,12 @@ stage = "D"
 # Numeric options (TNAM 1). `target` names what the DLL writes from it (Limits.h). Every min is a multiple of its
 # step and every default is on a step. The dense ends (N max 10, spacings 300 and 400) are the defaults until the
 # breaking-point test (PLAN-DENSITY-CHANCES.md 6) moves them; HostTest and verify.py check the two files agree.
+# `retired`: the record stays (an id is never deleted), the page does not list it and the DLL does not read it.
 [[option]]
 id = 0x000901
 edid = "LS_Density_SitesPerBlock"
 stage = "D"
+retired = true       # the two band options below take its place; requests are fixed (limits::kRequestsFull)
 kind = "numeric"
 name = "Sites per block"
 min = 4
@@ -255,14 +298,31 @@ kind = "bool"
 name = "Travel takes time"
 default = true
 
+# Density per presence band (PLAN-ALPHA.md 3.2, 4). The value is the step of native/data/presence.toml.
+[[option]]
+id = 0x000920
+edid = "LS_Density_Sparse"
+stage = "A"
+kind = "numeric"
+name = "Site density: sparse worlds"
+min = 1
+max = 3
+step = 1
+default = 2
+
+[[option]]
+id = 0x000921
+edid = "LS_Density_Settled"
+stage = "A"
+kind = "numeric"
+name = "Site density: settled worlds"
+min = 4
+max = 6
+step = 1
+default = 4
+
 # Reserved, not shipped (PLAN-STARTER.md 2.2): no record is written until its first use (a switch that does nothing is
 # not shown). An option id keeps the kind given here forever. `kind` is numeric or bool for an option, else the record type.
-[[reserved]]
-id = 0x000806
-edid = "LS_SiteBranchOpen"      # gate of our site branch 0x005000
-kind = "GLOB"
-stage = "later"
-
 [[reserved]]
 id = 0x00090D
 edid = "LS_SettledBoost"
@@ -306,15 +366,21 @@ kind = "bool"
 stage = "later"
 
 [[reserved]]
-id = 0x005000
-edid = "LS_BlockCreation_Sites" # our site-placement branch
-kind = "PCBN"
+id = 0x000922
+edid = "LS_Density_Contested"   # with the levels 3 and 4 (PLAN-ALPHA.md 3.2)
+kind = "numeric"
+stage = "later"
+
+[[reserved]]
+id = 0x000923
+edid = "LS_Density_Military"
+kind = "numeric"
 stage = "later"
 
 # Reserved blocks without single ids yet (PLAN-STARTER.md 2.2). verify.py: no id of this file may lie in one, so the
 # plan that first uses such an id also takes it out of its block here.
 [[reserved_range]]
-ids = [0x000807, 0x0008FF]
+ids = [0x000809, 0x0008FF]
 use = "core globals and keywords"
 
 [[reserved_range]]
@@ -322,7 +388,7 @@ ids = [0x000915, 0x00091F]
 use = "further options"
 
 [[reserved_range]]
-ids = [0x000920, 0x00092F]
+ids = [0x000924, 0x00092F]
 use = "density per presence band"
 
 [[reserved_range]]
@@ -334,12 +400,16 @@ ids = [0x002000, 0x003FFF]
 use = "Trackers Alliance"
 
 [[reserved_range]]
-ids = [0x005001, 0x0050FF]
+ids = [0x005002, 0x0050FF]
 use = "further site-placement branches"
 
 [[reserved_range]]
-ids = [0x005100, 0x005FFF]
-use = "content nodes (lots)"
+ids = [0x00515D, 0x00517F]
+use = "content nodes: work places"
+
+[[reserved_range]]
+ids = [0x00519A, 0x005FFF]
+use = "content nodes: settler places, military places from 0x0051C0, lots from 0x005200"
 
 [[reserved_range]]
 ids = [0x006000, 0x00FFFF]

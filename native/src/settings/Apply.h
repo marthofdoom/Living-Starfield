@@ -58,6 +58,6 @@ namespace ls::apply
 	// The options in use since the last poll, one "<editor id>=<value>" line each: section OPTS of the per-save file. Frame job.
 	std::string OptionsText();
 
-	// Options found at the last poll (3 in stage D, 12 in stage R).
+	// Options found at the last poll (2 in stage D, 11 in stage R, 13 in stage A).
 	std::uint32_t OptionsFound();
 }

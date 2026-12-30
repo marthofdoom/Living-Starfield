@@ -359,22 +359,22 @@ namespace
 		const Kept one = Save();
 		static bool         ran = false;
 		static std::size_t  logBefore = 0;
-		static float        points = 0;
+		static float        spacing = 0;
 		g_redirects.push_back({ kAfterLoad, {}, reinterpret_cast<const void*>(+[](std::uintptr_t, std::uintptr_t) -> std::uintptr_t {
 			                       reinterpret_cast<OneFn>(Through(kRelease[0].at))(1);
-			                       Option(0) = 6;
+			                       Option(2) = 600;
 			                       logBefore = ReadLog().size();
 			                       Frames(100);  // the main loop goes on while the worker loads
 			                       ran = ReadLog().size() != logBefore;
-			                       points = static_cast<float>(Setting(2));
+			                       spacing = Global(1);
 			                       return 0; }),
 			{}, 0 });
 		Redirects(Image(), true);
 		g_toLoad = one;
 		LoadCalls();
-		Check(FileCount() == 1 && g_saved == one && !ran && points == 30, "openload: a save while a load is open: no file; the frame job does nothing at all until the load has ended");
+		Check(FileCount() == 1 && g_saved == one && !ran && spacing == 400, "openload: a save while a load is open: no file; the frame job does nothing at all until the load has ended");
 		Frames(30);
-		Check(Count("LS !!!! save during load, skipped") == 1 && Setting(2) == 18 && Logged("mode=precise"), "openload: afterwards the save is said, the options are applied, the state is read");
+		Check(Count("LS !!!! save during load, skipped") == 1 && Global(1) == 600 && Logged("mode=precise"), "openload: afterwards the save is said, the options are applied, the state is read");
 	}
 
 	// The two undo cases of 4.5 point 2: the thunks of a group that is not whole do nothing of their own.
@@ -417,9 +417,9 @@ namespace
 				LoadCalls();
 				g_reader = Reader::Good;
 				ok &= Campaign() == Kept{ 77, 77, 77, 77, 77 };  // nothing is given back either: vanilla
-				Option(0) = static_cast<float>(4 + cases);
+				Option(2) = 300.0f + 50 * cases;
 				Frames(40);
-				ok &= Setting(2) == 3u * (4 + cases);  // the job runs: no load is thought open
+				ok &= Global(1) == 300.0f + 50 * cases;  // the job runs: no load is thought open
 				ok &= Campaign() == Kept{ 77, 77, 77, 77, 77 } && !Logged("LS load begins") && !Logged("LS campaign new") && FileCount() == 0;
 				ok &= g_messages.size() == 1 && g_messages[0].find("saving its own data is off") != std::string::npos;
 				if (!ok) {
@@ -618,7 +618,7 @@ namespace
 		Frames(20);
 		Check(Logged("LS save s00000001-") && !Logged("a game reset has ended"), "reset: a reset object that is idle holds nothing back");
 		reset.state = 1;
-		Option(0) = 6;
+		Option(2) = 600;
 		Put<void*>(Image(), kCalendar, nullptr);  // what the worker does (0x18976CD)
 		SetCampaign(kNothing);
 		const std::size_t log = ReadLog().size();
@@ -626,7 +626,7 @@ namespace
 		Put<std::uint64_t>(g_manager, 0x950, Get<std::uint64_t>(g_manager, 0x950) + 1000);  // the save manager did something meanwhile
 		Frames(100);
 		const Kept during = Save();
-		Check(ReadLog().size() == log && Setting(2) == 30 && Campaign() == kNothing && during == kNothing && FileCount() == 1, "reset: while it runs the job does nothing, the options poll included; a save gets no file");
+		Check(ReadLog().size() == log && Global(1) == 400 && Campaign() == kNothing && during == kNothing && FileCount() == 1, "reset: while it runs the job does nothing, the options poll included; a save gets no file");
 		SetEvent(reset.event);
 		Frames(1);
 		Check(Logged("LS a game reset has ended") && Count("LS campaign new") == 2 && Logged("clock=none") && FolderOf(Campaign()) != FolderOf(one) && !Logged("GapLoad"),
@@ -635,7 +635,7 @@ namespace
 		const Kept noClock = Save();
 		Put<void*>(Image(), kCalendar, g_calendar);
 		Frames(1);
-		Check(Setting(2) == 18 && GoodFile(noClock, 4) && GoodFile(Save(), 4) && !Logged("clock went back"), "reset: then the options are applied and saves are written, with or without a calendar");
+		Check(Global(1) == 600 && GoodFile(noClock, 4) && GoodFile(Save(), 4) && !Logged("clock went back"), "reset: then the options are applied and saves are written, with or without a calendar");
 	}
 
 	// The seats of S-save cannot work without the five globals.

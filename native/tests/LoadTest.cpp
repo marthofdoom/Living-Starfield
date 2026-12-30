@@ -183,13 +183,16 @@ namespace
 	alignas(16) std::uint8_t g_file[0x300];
 	alignas(16) std::uint8_t g_dataHandler[0x2000];
 	alignas(16) std::uint8_t g_manager[0x1000];
-	alignas(16) std::uint8_t g_options[12][0x100], g_yesNo[0x100];  // LS_TravelTime
+	constexpr int            kOptionForms = 14;  // the numeric options, in the order of SettingLimits.h
+	constexpr std::uint32_t  OptionId(int i) { return i < 12 ? 0x901 + i : 0x920 + i - 12; }
+	constexpr int            OptionAt(std::uint32_t local) { return local >= 0x901 && local <= 0x90C ? static_cast<int>(local - 0x901) : (local == 0x920 || local == 0x921 ? static_cast<int>(local - 0x920) + 12 : -1); }
+	alignas(16) std::uint8_t g_options[kOptionForms][0x100], g_yesNo[0x100];  // LS_TravelTime
 	alignas(16) std::uint8_t g_globals[16][0x80];  // 11 targets, 5 campaign
 	alignas(16) std::uint8_t g_console[0x100];
 	bool                     g_fileLoaded = true;
 	constexpr std::uint32_t  kTargetGlobals[11] = { 0x25ECD0, 0x25ECD1, 0x00119C, 0x0011AA, 0x0011B4, 0x0011A2, 0x0011A7, 0x0011AD, 0x276752, 0x276751, 0x2EDF20 };
 	constexpr float          kEsmGlobals[11] = { 300, 400, 24, 34, 69, 34, 59, 84, 49, 74, 89 };
-	constexpr float          kDefaults[12] = { 10, 300, 400, 25, 35, 70, 35, 60, 85, 50, 75, 90 };
+	constexpr float          kDefaults[kOptionForms] = { 10, 300, 400, 25, 35, 70, 35, 60, 85, 50, 75, 90, 2, 4 };
 
 	std::vector<std::pair<std::uint32_t, void*>> g_forms;  // more forms, of the site scenario
 	bool                     g_masterLoaded = false;
@@ -211,8 +214,8 @@ namespace
 				return form;
 			}
 		}
-		if ((id >> 24) == kIndex && (id & 0xFFFFFF) >= 0x901 && (id & 0xFFFFFF) <= 0x90C) {
-			return g_options[(id & 0xFFFFFF) - 0x901];
+		if ((id >> 24) == kIndex && OptionAt(id & 0xFFFFFF) >= 0) {
+			return g_options[OptionAt(id & 0xFFFFFF)];
 		}
 		if (id == (std::uint32_t{ kIndex } << 24 | 0x914)) {
 			return g_yesNo;
@@ -261,8 +264,8 @@ namespace
 	void MakeFakeData(std::uint8_t* image)
 	{
 		Put<std::uint8_t>(g_file, 0x218, kIndex);
-		for (int i = 0; i < 12; ++i) {
-			Put<std::uint32_t>(g_options[i], 0x28, (std::uint32_t{ kIndex } << 24) | (0x901 + i));
+		for (int i = 0; i < kOptionForms; ++i) {
+			Put<std::uint32_t>(g_options[i], 0x28, (std::uint32_t{ kIndex } << 24) | OptionId(i));
 			Put<std::uint8_t>(g_options[i], 0x2E, 0xD8);
 			Put<std::int8_t>(g_options[i], 0x7C, 1);
 			Option(i) = kDefaults[i];
@@ -2141,7 +2144,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	DataLoaded();
 	Redirects(image, false);
 	char ready[200];
-	std::snprintf(ready, sizeof(ready), "LS READY version=0.1.0 game=1.16.244.0 checks=32/32 patches=%u esm=LivingStarfield.esm index=42 options=13",
+	std::snprintf(ready, sizeof(ready), "LS READY version=0.1.0 game=1.16.244.0 checks=32/32 patches=%u esm=LivingStarfield.esm index=42 options=14",
 		dev ? 24u : 22u);
 	Check(g_task && Logged(ready), ready);
 	Check(Logged("LS campaign A=0 B=0 C=0 seq=0 key=0"), "the campaign globals are read and logged");
@@ -2166,18 +2169,41 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	Check(Logged("LS pair hold why=load live max=10 min=8") && !Logged("LS apply"), "first poll: defaults equal the ESM, nothing written");
 	Check(Setting(0) == 10 && Setting(1) == 8 && Setting(2) == 30 && SettingF(4) == 8.0f && Global(0) == 300 && Global(10) == 89, "ESM values kept");
 
-	// Sites per block 10 -> 6: points and per scan at once, Min 4 first (Max 6 would be below Min 8), Max 6 after the wait.
+	// The requests are fixed: the retired option asks for nothing, the others are applied.
 	Option(0) = 6;
 	Option(1) = 450;
 	Option(3) = 90;
-	Check(FramesUntil(image, 100, [] { return Setting(2) == 18; }) && SettingF(4) == 4.8f && Global(0) == 450 && Global(2) == 89 &&
-	          Logged("LS option LS_Density_SitesPerBlock 10 -> 6"),
-		"sites per block 10 -> 6: points 18, per scan 4.8, standard spacing 450, low uncivilized chance 90 stored as 89");
-	Check(FramesUntil(image, 3000, [] { return Setting(0) == 6 && Setting(1) == 4; }) && g_pairValid, "the pair reaches Max 6, Min 4, Min below Max all along");
-	Check(Count("LS pair store=min value=4") == 1 && Count("LS pair store=max value=6") == 1 &&
-	          ReadLog().find("LS pair store=min value=4") < ReadLog().find("LS pair store=max value=6"),
-		"the pair: Min 4 stored first, then Max 6");
-	Check(Logged("LS apply reason=poll N=6 max=6 min=4 pts=18"), "an LS apply line with the targets and the values found");
+	Check(FramesUntil(image, 100, [] { return Global(0) == 450; }) && Global(2) == 89, "standard spacing 300 -> 450, low uncivilized chance 90 stored as 89");
+	for (int i = 0; i < 200; ++i) {
+		Frame(image);
+	}
+	Check(Setting(0) == 10 && Setting(1) == 8 && Setting(2) == 30 && SettingF(4) == 8.0f && !Logged("LS_Density_SitesPerBlock") && !Logged("LS pair store"),
+		"the retired option of sites per block changes nothing: 10, 8, 30, 8.0 as before");
+	// The steps of the two density options: read, snapped and logged like the others.
+	Option(12) = 3;
+	Option(13) = 9;
+	Check(FramesUntil(image, 100, [] { return Logged("LS option LS_Density_Sparse 2 -> 3"); }) && Logged("LS clamp option=LS_Density_Settled value=9 used=6") && Logged("LS option LS_Density_Settled 4 -> 6"),
+		"the two density options are read: 2 -> 3, and 9 is used as 6");
+
+	// Another writer sets the unchanged game's values: points and per scan at once, after the wait Max 10 first (Min 8 would be
+	// above Max 5), then Min 8.
+	SetSetting(0, 5);
+	SetSetting(1, 4);
+	SetSetting(2, 15);
+	Put<float>(image, kSettings[4].rva + 8, 4.0f);
+	Check(FramesUntil(image, 100, [] { return Setting(2) == 30; }) && SettingF(4) == 8.0f && Setting(0) == 5, "points 15 -> 30, per scan 4 -> 8.0 at once, the pair waits");
+	Check(FramesUntil(image, 3000, [] { return Setting(0) == 10 && Setting(1) == 8; }) && g_pairValid, "the pair reaches Max 10, Min 8, Min below Max all along");
+	Check(Count("LS pair store=max value=10") == 1 && Count("LS pair store=min value=8") == 1 &&
+	          ReadLog().find("LS pair store=max value=10") < ReadLog().find("LS pair store=min value=8"),
+		"the pair: Max 10 stored first, then Min 8");
+	Check(Logged("LS apply reason=poll N=10 max=10 min=8 pts=30"), "an LS apply line with the targets and the values found");
+	// And downward: Min first (Max 10 would be below Min 12).
+	const std::size_t up = ReadLog().size();
+	SetSetting(0, 14);
+	SetSetting(1, 12);
+	Check(FramesUntil(image, 3000, [] { return Setting(0) == 10 && Setting(1) == 8; }) && g_pairValid && Count("LS pair store=min value=8") == 2 &&
+	          ReadLog().find("LS pair store=min value=8", up) < ReadLog().find("LS pair store=max value=10", up),
+		"the pair from 14/12: Min 8 stored first, then Max 10");
 
 	// Off step and out of range: clamped, logged once.
 	Option(4) = 42;
@@ -2187,27 +2213,29 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	// A reset by another writer to the code defaults: repaired (Min >= Max is not possible here: 3/2), held for the wait.
 	SetSetting(0, 3);
 	SetSetting(1, 2);
-	Check(FramesUntil(image, 3000, [] { return Setting(0) == 6 && Setting(1) == 4; }) && g_pairValid && Logged("LS pair hold why=foreign live max=3 min=2"),
-		"a foreign reset to 3/2: held for the wait, then back to 6/4");
+	Check(FramesUntil(image, 3000, [] { return Setting(0) == 10 && Setting(1) == 8; }) && g_pairValid && Logged("LS pair hold why=foreign live max=3 min=2"),
+		"a foreign reset to 3/2: held for the wait, then back to 10/8");
 	// An invalid pair: repaired at once.
 	SetSetting(0, 2);
 	SetSetting(1, 8);
 	g_pairValid = true;
 	Frame(image);
-	FramesUntil(image, 20, [] { return Setting(0) == 6 && Setting(1) == 4; });
-	Check(Setting(0) == 6 && Setting(1) == 4 && Logged("LS pair repair live max=2 min=8 -> max=6 min=4"), "an invalid pair 2/8 is repaired within one poll");
+	FramesUntil(image, 20, [] { return Setting(0) == 10 && Setting(1) == 8; });
+	Check(Setting(0) == 10 && Setting(1) == 8 && Logged("LS pair repair live max=2 min=8 -> max=10 min=8"), "an invalid pair 2/8 is repaired within one poll");
 	g_pairValid = true;
 
 	// A load request: armed, no pair store; the load runs: forced poll, the wait starts.
 	Put<std::uint32_t>(g_manager, 0x50, 0x4000);
 	Frame(image);
 	Check(Logged("LS load armed bits=4000"), "a console load request is seen");
-	Option(0) = 8;
+	SetSetting(0, 9);
+	SetSetting(1, 7);
+	SetSetting(2, 27);
 	const std::size_t storesBefore = Count("LS pair store");
 	for (int i = 0; i < 200; ++i) {
 		Frame(image);
 	}
-	Check(Count("LS pair store") == storesBefore && Setting(2) == 24, "while the load is armed no pair store (the points are still written)");
+	Check(Count("LS pair store") == storesBefore && Setting(0) == 9 && Setting(2) == 30, "while the load is armed no pair store (the points are still written)");
 	Put<std::uint32_t>(g_manager, 0x50, 0);
 	Put<std::uint64_t>(g_manager, 0x950, 12345);
 	Frame(image);
@@ -2215,7 +2243,7 @@ static int RunMain(const wchar_t* dllPath, const wchar_t* exePath)
 	if (dev) {
 		Check(!g_consoleLines.empty() && g_consoleLines[0] == "load LSDT_base", "dev: after the first load the automated run loads its save (console line)");
 	}
-	Check(FramesUntil(image, 3000, [] { return Setting(0) == 8 && Setting(1) == 6; }) && g_pairValid, "after the load the pair reaches 8/6");
+	Check(FramesUntil(image, 3000, [] { return Setting(0) == 10 && Setting(1) == 8; }) && g_pairValid, "after the load the pair reaches 10/8");
 
 	// A global that is not constant: skipped, logged once.
 	Put<std::uint32_t>(g_globals[1], 0x20, 0);

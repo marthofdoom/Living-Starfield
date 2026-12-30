@@ -1,0 +1,291 @@
+# How many sites a landing area gets, by who lives there, and which systems stay closed to people (Docs/PLAN-ALPHA.md 2.5, 3
+# and 5.2). tables.py compiles this file into src/presence/PresenceTables.h, esm/generate.py takes [kinds], the closed systems
+# and the worldspaces to skip from it; one reader in the plugin: presence::Want. Form ids are Starfield.esm's unless a row
+# names another file. Integers in decimal or 0x hex.
+
+# marth, density calibration: settled at its lowest step = Mars with 10 requests; nowhere below half of that; 40 is the most a
+# run has filled.
+settled_low_sites = 34
+floor_sites = 18
+tested_max_sites = 40
+
+# The steps of the two sliders (esm/ids.toml LS_Density_Sparse and LS_Density_Settled, native/src/settings/SettingLimits.h).
+# Contested and military worlds take a fixed step of the settled patterns until they have a slider of their own.
+[bands]
+sparse = [1, 2, 3]
+settled = [4, 5, 6]
+contested_step = 5
+military_step = 6
+
+# The branches whose quota we set. `vanilla`: the game's own quota. `kind`: what the patterns below call it.
+#   C caves, N natural features, A and B the two branches of landing overlays: with the traits the firm part, which needs
+#   neither luck nor ground that is open to humans
+#   biomes (need the biome type at the place), D dungeons, V the game's own human places (both roll for habitability),
+#   W and S our two branches: work places and settler places
+[[branch]]
+form = 0x380F28
+kind = "C"
+vanilla = 4
+
+[[branch]]
+form = 0x06191F
+kind = "N"
+vanilla = 2
+
+[[branch]]
+form = 0x20583C
+kind = "A"
+vanilla = 4
+
+[[branch]]
+form = 0x2C40FA
+kind = "B"
+vanilla = 4
+
+[[branch]]
+form = 0x163FD9
+kind = "biomes"
+vanilla = 3
+
+[[branch]]
+form = 0x061914
+kind = "D"
+vanilla = 1
+
+[[branch]]
+form = 0x23408A
+kind = "V"
+vanilla = 4
+
+# Ours: the forms are in esm/ids.toml ([[branch]]), quota 1 in the plugin file.
+[[branch]]
+ours = "LS_BlockCreation_Sites"
+kind = "W"
+vanilla = 1
+
+[[branch]]
+ours = "LS_BlockCreation_Settlers"
+kind = "S"
+vanilla = 1
+
+# The 27 trait branches under 0x23C695: [branch, the keyword of its trait on the body].
+[traits]
+vanilla = 6
+branches = [
+    [0x111EE8, 0x111F62], [0x14EBA1, 0x225596], [0x21B188, 0x221980], [0x21B189, 0x225584], [0x21B18A, 0x225585],
+    [0x21B18B, 0x225586], [0x21B18C, 0x225587], [0x21B18D, 0x225588], [0x21B18E, 0x225589], [0x21B18F, 0x22558A],
+    [0x21B190, 0x22558B], [0x21B191, 0x22558C], [0x21B192, 0x22558D], [0x21B193, 0x22558E], [0x21B194, 0x22558F],
+    [0x21B195, 0x225590], [0x21B196, 0x225591], [0x21B197, 0x225592], [0x21B198, 0x225593], [0x21B199, 0x225594],
+    [0x21B19B, 0x225595], [0x21B19C, 0x225597], [0x23C68F, 0x246C66], [0x23C690, 0x29081A], [0x23C691, 0x290819],
+    [0x23C692, 0x29081B], [0x23C693, 0x29081C],
+]
+
+# marth, 2026-12-30: settler places per landing area on a world of high, medium, low habitability; the same at every step.
+[settlers]
+settled = { high = 4, medium = 3, low = 1 }
+sparse = { high = 2, medium = 1, low = 0 }
+
+# One row per kind of world, three numbers per row: its three steps. total = firm + biomes + D + V + W, and on open settled
+# worlds + S; on sparse ones S comes on top. per_trait: the quota of each trait branch (a world with three traits or more
+# shares out two traits' worth). traits = 2 means two or more.
+[[pattern]]
+world = "sparse"
+total = [23, 25, 29]
+firm = [18, 20, 22]
+per_trait = [3, 3, 4]
+biomes = [2, 2, 3]
+D = [1, 1, 1]
+V = [1, 1, 1]
+W = [1, 1, 2]
+
+# People cannot come there: the firm part carries it. V and W only keep the sum.
+[[pattern]]
+world = "settled, closed"
+total = [34, 37, 40]
+firm = [26, 26, 26]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [3, 5, 7]
+W = [1, 1, 1]
+
+[[pattern]]
+world = "settled"
+traits = 0
+class = "low"
+total = [34, 37, 40]
+firm = [18, 18, 18]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [2, 3, 3]
+W = [9, 10, 12]
+
+[[pattern]]
+world = "settled"
+traits = 0
+class = "medium"
+total = [34, 37, 40]
+firm = [18, 18, 18]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [2, 3, 4]
+V = [2, 2, 2]
+W = [6, 8, 10]
+
+[[pattern]]
+world = "settled"
+traits = 0
+class = "high"
+total = [34, 37, 40]
+firm = [18, 18, 18]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [2, 3, 4]
+V = [2, 2, 2]
+W = [5, 7, 9]
+
+[[pattern]]
+world = "settled"
+traits = 1
+class = "low"
+total = [34, 37, 40]
+firm = [20, 20, 20]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [2, 3, 3]
+W = [7, 8, 10]
+
+[[pattern]]
+world = "settled"
+traits = 1
+class = "medium"
+total = [34, 37, 40]
+firm = [20, 20, 20]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [2, 2, 3]
+W = [5, 7, 8]
+
+[[pattern]]
+world = "settled"
+traits = 1
+class = "high"
+total = [34, 37, 40]
+firm = [20, 20, 20]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [2, 2, 2]
+W = [4, 6, 8]
+
+# Mars
+[[pattern]]
+world = "settled"
+traits = 2
+class = "low"
+total = [34, 37, 40]
+firm = [26, 26, 26]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [2, 3, 4]
+W = [1, 2, 3]
+
+[[pattern]]
+world = "settled"
+traits = 2
+class = "medium"
+total = [34, 37, 40]
+firm = [25, 26, 26]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [1, 2, 3]
+W = [1, 1, 2]
+
+[[pattern]]
+world = "settled"
+traits = 2
+class = "high"
+total = [34, 37, 40]
+firm = [24, 26, 26]
+per_trait = [6, 6, 6]
+biomes = [3, 3, 3]
+D = [1, 2, 3]
+V = [1, 1, 2]
+W = [1, 1, 2]
+
+# What the traits leave of the firm part is dealt out one at a time: `first`, then `then` over and over.
+[deal]
+first = "CANBCABCANBCAB"
+then = "CNCACNCB"
+
+# The game's own habitability classes, first match of high, medium, low (PCM_CND_BlockCreation_Habitability03_High 0x2EDF21,
+# ..02_Medium 0x2EDF22, ..01_Low 0x276640), as keywords of the body. The rule is presence::ClassOf; esm/verify_presence.py and
+# HostTest hold it against the game's forms on every body.
+[habitability]
+pressure_extreme = [0x295EBE]
+gravity_extreme = [0x295EBA]
+temperature_extreme = [0x295EC8, 0x295EC2]  # deep freeze, inferno
+toxic = [0x279292, 0x279293]                # toxic, corrosive
+no_atmosphere = [0x295EAA]
+no_water = [0x295ECC]
+no_magnetosphere = [0x290FD1]
+weak_magnetosphere = [0x290FD0, 0x290FCF]   # very weak, weak
+oxygen = [0x295EA4, 0x295EA3, 0x295EA2]
+water = [0x295ECA, 0x295EC9]                # terrestrial, oceanic
+
+# The systems that stay closed to people: each by a keyword that no other system has. esm/generate.py makes the condition
+# form LS_CND_SystemClosedToHumans from these rows.
+[[closed_system]]
+name = "Kryx"          # marth, 2026-12-30: the Crimson Fleet's home stays as it is, on every route
+plugin = "Starfield.esm"
+form = 0x061569
+keyword = 0x1E79B8     # LocSystemFactionCrimsonFleet
+
+[[closed_system]]
+name = "Kavnyk"        # marth, 2026-12-23
+plugin = "ShatteredSpace.esm"
+form = 0x003752
+keyword = 0x11D575     # LocTypeNoPCMScanTreeContent
+
+# The conditions whose test "the system has LocTypeNoHumanPresence" becomes "the system is closed" (PLAN-ALPHA.md 2.2), and
+# those whose test of the body is open during a landing on a body whose mission is done (2.3; our two branches as well).
+[gate]
+no_humans = 0x1EF941
+system_tests = [
+    { form = 0x1C3FB6, type = "CNDF" }, { form = 0x05B14F, type = "PCBN" }, { form = 0x05FF72, type = "PCBN" },
+    { form = 0x103CA3, type = "PCBN" }, { form = 0x2FA3BA, type = "PCBN" }, { form = 0x2FFAD5, type = "PCBN" },
+    { form = 0x1BEA12, type = "PCBN" }, { form = 0x24F5B4, type = "CNDF" }, { form = 0x19B983, type = "CNDF" },
+]
+body_tests = [
+    { form = 0x1C3FB6, type = "CNDF" }, { form = 0x05B14F, type = "PCBN" }, { form = 0x05FF72, type = "PCBN" },
+    { form = 0x103CA3, type = "PCBN" },
+]
+
+# What kind of place a layout is: by the keywords of its worldspace's location, first match of settler, work, military; else
+# "other". Editor ids; one that is not in Starfield.esm stops the build.
+[kinds]
+settler = [
+    "LocTypeOE_ThemeLivingAreaKeyword", "LocTypeOE_ThemeColonyKeyword", "LocTypeOE_ThemeEncampmentKeyword",
+    "LocTypeOE_NonHostile_Civilian", "LocTypeOE_TemporaryDwelling_Keyword",
+]
+work = [
+    "LocTypeOE_ThemeInfrastructureKeyword", "LocTypeOE_ThemeMiningKeyword", "LocTypeOE_ThemePowerKeyword",
+    "LocTypeOE_ThemeFrackingKeyword", "LocTypeOE_ThemeStorageKeyword", "LocTypeOE_ThemeScienceKeyword",
+    "LocTypeOE_NonHostile_Worker", "LocTypeOE_NonHostile_Science", "LocTypeOE_NonHostile_Miner",
+    "LocTypeDungeon_ThemeIndustrial", "LocTypeDungeon_ThemeMiningKeyword",
+]
+military = ["LocTypeOE_ThemeMilitaryKeyword", "LocTypeDungeon_ThemeMilitaryKeyword"]
+
+# Worldspaces under the game's two branches that get no kind and no leaf of ours.
+[[skipped_world]]
+world = 0x206942
+why = "worldspace overridden by SFBGS00D.esm"
+
+[[skipped_world]]
+world = 0x095668
+why = "worldspace overridden by SFBGS00D.esm"

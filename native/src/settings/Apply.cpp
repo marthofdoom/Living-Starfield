@@ -142,8 +142,8 @@ namespace ls::apply
 		want[kT_PerScan] = t.perScan;
 		want[kT_Standard] = t.spacingStandard;
 		want[kT_POI] = t.spacingPOI;
-		bool usePair = have[kOpt_SitesPerBlock];
-		use[kT_Points] = use[kT_PerScan] = have[kOpt_SitesPerBlock];
+		bool usePair = g_found != 0;  // the requests are fixed, but without our file nothing is written
+		use[kT_Points] = use[kT_PerScan] = g_found != 0;
 		use[kT_Standard] = have[kOpt_SpacingStandard];
 		use[kT_POI] = have[kOpt_SpacingPOI];
 		for (int i = 0; i < 9; ++i) {
