@@ -1038,9 +1038,9 @@ static void TestConsolePeek()
 
 int main(int argc, char** argv)
 {
-	const bool write = argc == 7 && std::strcmp(argv[6], "write") == 0;  // once per file format, by hand: the golden files
-	if (argc != 6 && !write) {
-		std::puts("usage: HostTest <Starfield.exe> <versionlib-1-16-244-0.bin> <esm/ids.toml> <tests/golden> <trips.txt> [write]");
+	const bool write = argc == 8 && std::strcmp(argv[7], "write") == 0;  // once per file format, by hand: the golden files
+	if (argc != 7 && !write) {
+		std::puts("usage: HostTest <Starfield.exe> <versionlib-1-16-244-0.bin> <esm/ids.toml> <tests/golden> <trips.txt> <presence.txt> [write]");
 		return 2;
 	}
 	TestExe(argv[1], argv[2]);
@@ -1055,6 +1055,7 @@ int main(int argc, char** argv)
 	TestReset();
 	TestSites();
 	TestSpine();
+	TestPresence(argv[6]);
 	TestRules();
 	TestMap();
 	TestTravel(argv[5]);

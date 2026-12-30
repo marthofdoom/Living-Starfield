@@ -29,6 +29,8 @@ add_library(LivingStarfield SHARED
 	src/core/SpineRows.cpp
 	src/core/Thunks.cpp
 	src/core/TravelRows.cpp
+	src/presence/Gate.cpp
+	src/presence/State.cpp
 	src/save/CampaignId.cpp
 	src/save/CoSaveRead.cpp
 	src/save/CoSaveWrite.cpp
@@ -63,7 +65,7 @@ add_library(LivingStarfield SHARED
 	src/settings/Apply.cpp
 	src/settings/Options.cpp
 )
-target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/save src/settings src/sites src/spine src/travel)
+target_include_directories(LivingStarfield PRIVATE src/core src/game src/frame src/presence src/save src/settings src/sites src/spine src/travel)
 target_include_directories(LivingStarfield SYSTEM PRIVATE third_party/sfse)
 target_compile_definitions(LivingStarfield PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 target_compile_options(LivingStarfield PRIVATE ${LS_WARNINGS})
