@@ -251,7 +251,7 @@ namespace
 		Check(Count("LS !!!! LivingStarfield.esm is not active after the game loaded its data again: nothing more is applied until the game restarts") == 1 && FileCount() == files &&
 		          Count("LS a game reset has ended") == 2 && Gone(&g_own[1], sizeof(OwnFile)) && Gone(&g_own[0], sizeof(OwnFile)) && FirstGone() && menu == kNothing,
 			"reload: without our file: one line, no file for any save, and nobody writes to the released forms");
-		Check(vanilla && Untouched() && Logged("LS presence data load=3 index=4A") && Count("LS presence our file is not active any more: quotas as loaded") == 1 && !Logged("LS !!!! presence"),
+		Check(vanilla && Untouched() && Logged("LS presence data load=3 index=4A") && Count("LS presence our file is not active any more: quotas as loaded") == 1 && !Logged("LS !!!! presence") && !Logged("LS gate system ours="),
 			"reload: and a landing area is the unchanged game's: no form is read, one line");
 		alignas(16) static std::uint8_t site[0x40]{}, instance[0x40]{};
 		const auto                      seat = [](int i, const void* argument) { return reinterpret_cast<OneFn>(Through(kRelease[i].at))(reinterpret_cast<std::uintptr_t>(argument)); };
