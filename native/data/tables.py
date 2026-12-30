@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Compiles factions.toml and mission_bodies.toml into src/spine/SpineTables.h (Docs/PLAN-STARTER.md 2.3 and 7.7).
+"""Compiles factions.toml and mission_bodies.toml into src/spine/SpineTables.h (Docs/PLAN-STARTER.md 2.3 and 7.7), and
+presence.toml, site_leaves.toml and our ids of esm/ids.toml into src/presence/PresenceTables.h (Docs/PLAN-ALPHA.md 3, 6).
 
-Run: python3 -I native/data/tables.py            write the header
-     python3 -I native/data/tables.py --check    fail when the header is not what the two files give (build.sh)
-     --factions FILE                             another factions file, for the test that id 64 is refused"""
-import os, re, sys, tomllib
+Run: python3 -I native/data/tables.py                       write the headers
+     python3 -I native/data/tables.py --check --game DATA   fail when a header is not what the files give, or when a row of
+                                                            mission_bodies.toml is not what the game's files in the folder DATA
+                                                            say (Docs/PLAN-ALPHA.md 5.1) (build.sh)
+     --factions FILE, --bodies FILE                         another file, for the tests that a wrong row is refused"""
+import importlib.util, os, re, sys, tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'src', 'spine', 'SpineTables.h')
+OUT_PRESENCE = os.path.join(HERE, '..', 'src', 'presence', 'PresenceTables.h')
+ESM = os.path.join(HERE, '..', '..', 'esm')
 LAST_ID = 63      # a set of factions is a u64 in the save file
 MOST_QUESTS = 2   # MissionRow::quests
 
@@ -61,18 +66,193 @@ def missions(path):
     return ''.join(out) + '\t};\n'
 
 
+# ------------------------------------------------------------------ the rows of mission_bodies.toml against the game (5.1)
+def check_bodies(path, folder):
+    spec = importlib.util.spec_from_file_location('gamefiles', os.path.join(ESM, 'gamefiles.py'))
+    G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
+    files = G.official(folder)
+    if not files or os.path.basename(files[0]) != G.OFFICIAL[0]:
+        fail(f'{folder} holds no {G.OFFICIAL[0]}')
+    game = G.Game(files, ('PNDT', 'LCTN'))
+    places, there = G.Places(game), {p.name.lower() for p in game.plugins}
+    closed = {G.sf(r['keyword']) for r in read(os.path.join(HERE, 'presence.toml'))['closed_system']}
+    rows = {}
+    for r in read(path)['body']:
+        if r['plugin'].lower() in there:
+            rows[f'{r["plugin"].lower()}:{r["form"]:06x}'] = r
+    for key, r in rows.items():
+        if key not in places.bodies:
+            fail(f'{r["name"]}: {key} is no planet or moon of the game')
+        system = places.bodies[key][0]
+        by_system = bool(system) and bool(game.keywords(system) & closed)
+        if not r['quests'] and not r.get('open', False) and not any(places.marked(key)) and not by_system:
+            fail(f'{r["name"]}: the game does not close it: no mark on it or its location, and no closed system of presence.toml')
+    for key in places.bodies:
+        itself, location = places.marked(key)
+        if location and not itself and key not in rows:
+            fail(f'{game.win(key).edid} ({key}): its location is closed to people and it has no row in mission_bodies.toml')
+
+
+# ------------------------------------------------------------------ src/presence/PresenceTables.h
+KINDS = {'C': 'Caves', 'N': 'Natural', 'A': 'OverlayA', 'B': 'OverlayB', 'biomes': 'Biomes', 'D': 'Dungeons', 'V': 'Human', 'W': 'Sites', 'S': 'Settlers'}
+CLASSES = ('low', 'medium', 'high')
+HABITAT = ('pressure_extreme', 'gravity_extreme', 'temperature_extreme', 'toxic', 'no_atmosphere', 'no_water', 'no_magnetosphere',
+           'weak_magnetosphere', 'oxygen', 'water')
+PATTERN_TYPES = '''	enum Kind : std::uint8_t  // of a branch: what the patterns set its quota by
+	{
+		kKind_Trait,
+		kKind_Caves,
+		kKind_Natural,
+		kKind_OverlayA,
+		kKind_OverlayB,  // traits to here: the firm part
+		kKind_Biomes,
+		kKind_Dungeons,
+		kKind_Human,     // the game's own human places
+		kKind_Sites,     // ours: work places
+		kKind_Settlers,  // ours
+	};
+	enum Habitability : std::uint8_t
+	{
+		kHabit_Low,
+		kHabit_Medium,
+		kHabit_High,
+		kHabitCount
+	};
+	struct Branch
+	{
+		std::uint32_t form;     // of Starfield.esm; of our file where `ours`
+		bool          ours;
+		Kind          kind;
+		std::uint8_t  vanilla;  // its quota in the plugin file
+		std::uint32_t trait;    // kKind_Trait: the keyword of the trait
+	};
+	struct Pattern  // the three steps of a kind of world
+	{
+		std::uint8_t total[3], firm[3], perTrait[3], biomes[3], dungeons[3], human[3], sites[3];
+	};
+	struct Record  // whose conditions are edited
+	{
+		std::uint32_t form;
+		bool          ours, node;  // of our file; a branch node, else a condition form
+	};
+	struct ClosedSystem
+	{
+		const char*   name;
+		std::uint32_t keyword;
+	};
+	struct SiteBranch  // of our file, with its content nodes at firstLeaf, firstLeaf + 1, ...
+	{
+		std::uint32_t form, gate, firstLeaf, leaves;
+	};
+'''
+
+
+def presence():
+    p, ids = read(os.path.join(HERE, 'presence.toml')), read(os.path.join(ESM, 'ids.toml'))
+    leaves = read(os.path.join(HERE, 'site_leaves.toml'))['leaf']
+    ours = {b['edid']: b for b in ids['branch']}
+    where = 'presence.toml: '
+    steps = p['bands']['sparse'] + p['bands']['settled']
+    if steps != [1, 2, 3, 4, 5, 6]:
+        fail(where + 'the steps are 1 to 6')
+
+    def pattern(row):
+        name = ' '.join(str(row[k]) for k in ('world', 'traits', 'class') if k in row)
+        keys = ('total', 'firm', 'per_trait', 'biomes', 'D', 'V', 'W')
+        if any(len(row[k]) != 3 or min(row[k]) < 1 for k in keys):
+            fail(f'{where}{name}: three numbers above 0 in every row (0 means "no limit" to the game)')
+        settlers = p['settlers']['settled'][row['class']] if 'class' in row else 0
+        for i in range(3):
+            if sum(row[k][i] for k in keys[1:] if k != 'per_trait') + settlers != row['total'][i]:
+                fail(f'{where}{name}: the numbers of step {i + 1} do not add up to {row["total"][i]}')
+        return '{ ' + ', '.join('{ %s }' % ', '.join(map(str, row[k])) for k in keys) + ' }'
+
+    def the(**want):
+        rows = [r for r in p['pattern'] if {k: r.get(k) for k in ('world', 'traits', 'class')} == {'world': None, 'traits': None, 'class': None, **want}]
+        if len(rows) != 1:
+            fail(f'{where}{len(rows)} patterns for {want}')
+        return pattern(rows[0])
+
+    if len(p['pattern']) != 11:
+        fail(where + 'eleven patterns')
+    if not re.fullmatch('[CNAB]+', p['deal']['first']) or not re.fullmatch('[CNAB]+', p['deal']['then']):
+        fail(where + 'the deal is made of C, N, A and B')
+    game = [b for b in p['branch'] if 'form' in b]
+    mine = [b for b in p['branch'] if 'ours' in b]
+    traits = p['traits']['branches']
+    if len({b[0] for b in traits}) != 27 or len({b[1] for b in traits}) != 27 or [b['kind'] for b in p['branch']] != list(KINDS):
+        fail(where + '27 trait branches with a keyword each, and one branch of each kind')
+
+    out = ['\tinline constexpr std::uint32_t kSettledLowSites = %d, kFloorSites = %d, kTestedMaxSites = %d;\n\n' % (p['settled_low_sites'], p['floor_sites'], p['tested_max_sites']),
+           PATTERN_TYPES, '\n\tinline constexpr Branch kBranches[] = {\n']
+    out += ['\t\t{ 0x%06X, false, kKind_%s, %d, 0 },\n' % (b['form'], KINDS[b['kind']], b['vanilla']) for b in game]
+    out += ['\t\t{ 0x%06X, false, kKind_Trait, %d, 0x%06X },\n' % (b[0], p['traits']['vanilla'], b[1]) for b in traits]
+    out += ['\t\t{ 0x%06X, true, kKind_%s, %d, 0 },\n' % (ours[b['ours']]['id'], KINDS[b['kind']], b['vanilla']) for b in mine]
+    out += ['\t};\n\tinline constexpr std::size_t kBranchCount = sizeof(kBranches) / sizeof(kBranches[0]);\n',
+            '\tinline constexpr std::size_t kBranch_Sites = %d, kBranch_Settlers = %d;\n\n' % (len(game) + 27, len(game) + 28),
+            '\t// Steps 1 to 3 on sparse worlds, 4 to 6 on settled ones. kSettled by traits (none, one, two or more) and habitability.\n',
+            '\tinline constexpr Pattern kSparse = %s;\n' % the(world='sparse'), '\tinline constexpr Pattern kSettledClosed = %s;\n' % the(world='settled, closed'),
+            '\tinline constexpr Pattern kSettled[3][kHabitCount] = {\n']
+    out += ['\t\t{\n' + ''.join('\t\t\t%s,  // %s\n' % (the(world='settled', traits=t, **{'class': c}), c) for c in CLASSES) + '\t\t},\n' for t in range(3)]
+    settlers = p['settlers']
+    out += ['\t};\n\tinline constexpr std::uint8_t kSettlers_Sparse[kHabitCount] = { %s }, kSettlers_Settled[kHabitCount] = { %s };\n' % tuple(
+                ', '.join(str(settlers[w][c]) for c in CLASSES) for w in ('sparse', 'settled')),
+            '\tinline constexpr std::uint8_t kContestedStep = %d, kMilitaryStep = %d;  // no slider yet\n' % (p['bands']['contested_step'], p['bands']['military_step']),
+            '\n\t// What the traits leave of the firm part, one letter each: caves, natural, overlay A, overlay B. First the one, then the other over and over.\n',
+            '\tinline constexpr char kDealFirst[] = "%s", kDealThen[] = "%s";\n' % (p['deal']['first'], p['deal']['then'])]
+
+    words = p['habitability']
+    if set(words) != set(HABITAT):
+        fail(where + 'the keys of [habitability]')
+    names = [''.join(x.capitalize() for x in k.split('_')) for k in HABITAT]
+    out += ['\n\t// Keywords of a body that its habitability is read from (ClassOf).\n\tenum HabitatFlag : std::uint32_t\n\t{\n']
+    out += ['\t\tkIs_%s = %d,\n' % (n, 1 << i) for i, n in enumerate(names)]
+    out += ['\t};\n\tstruct HabitatKeyword\n\t{\n\t\tstd::uint32_t form;\n\t\tHabitatFlag   flag;\n\t};\n\tinline constexpr HabitatKeyword kHabitat[] = {\n']
+    out += ['\t\t{ 0x%06X, kIs_%s },\n' % (w, n) for k, n in zip(HABITAT, names) for w in words[k]]
+
+    def record(r, own=False):
+        return '\t\t{ 0x%06X, %s, %s },\n' % (r['form'], str(own).lower(), str(r['type'] == 'PCBN').lower())
+    closed_form, = ids['cndf']
+    out += ['\t};\n\n\tinline constexpr std::uint32_t kKeyword_NoHumans = 0x%06X;  // LocTypeNoHumanPresence\n' % p['gate']['no_humans'],
+            '\t// "Not in a system with that keyword" becomes "not in a system that is closed to people".\n\tinline constexpr Record kSystemTests[] = {\n']
+    out += [record(r) for r in p['gate']['system_tests']]
+    out += ['\t};\n\t// Their test of the body is open while a landing area is made on a body whose mission is done.\n\tinline constexpr Record kBodyTests[] = {\n']
+    out += [record(r) for r in p['gate']['body_tests']]
+    out += [record({'form': ours[b['ours']]['id'], 'type': 'PCBN'}, True) for b in mine]
+    out += ['\t};\n\tinline constexpr std::size_t kBodyTestCount = sizeof(kBodyTests) / sizeof(kBodyTests[0]);\n',
+            '\n\t// The condition form of our file (esm/ids.toml): one item per row, in this order.\n\tinline constexpr std::uint32_t kClosedForm = 0x%06X;\n' % closed_form['id'],
+            '\tinline constexpr ClosedSystem kClosedSystems[] = {\n']
+    out += ['\t\t{ "%s", 0x%06X },\n' % (r['name'], r['keyword']) for r in p['closed_system']]
+    out += ['\t};\n\tinline constexpr std::size_t kClosedSystemCount = sizeof(kClosedSystems) / sizeof(kClosedSystems[0]);\n\n']
+    for b, name in zip(mine, ('kSiteBranch', 'kSettlerBranch')):
+        row = ours[b['ours']]
+        out += ['\tinline constexpr SiteBranch %s = { 0x%06X, 0x%06X, 0x%06X, %d };\n' % (name, row['id'], row['gate'], row['leaves'][0], row['leaves'][1] - row['leaves'][0] + 1)]
+    settler = [r['leaf'] for r in leaves if r.get('kind') == 'settler']
+    out += ['\n\t// The settler layouts under the game\'s human branch.\n\tinline constexpr std::uint32_t kSettlerLeaves[] = {\n']
+    out += ['\t\t%s,\n' % ', '.join('0x%06X' % x for x in settler[i:i + 8]) for i in range(0, len(settler), 8)]
+    out += ['\t};\n']
+    return ('#pragma once\n#include <cstddef>\n#include <cstdint>\n\n// Made by native/data/tables.py from presence.toml, site_leaves.toml and esm/ids.toml: change those, not this.\n'
+            '// Form ids are Starfield.esm\'s (load index 0) or local ids of our file.\nnamespace ls::presence\n{\n' + ''.join(out) + '}\n')
+
+
 def main():
     args = sys.argv[1:]
-    faction_file = args[args.index('--factions') + 1] if '--factions' in args else os.path.join(HERE, 'factions.toml')
+    named = lambda flag, name: args[args.index(flag) + 1] if flag in args else os.path.join(HERE, name)
+    faction_file, body_file = named('--factions', 'factions.toml'), named('--bodies', 'mission_bodies.toml')
     text = ('#pragma once\n#include "Factions.h"\n\n// Made by native/data/tables.py from factions.toml and mission_bodies.toml: change those, not this.\n'
-            'namespace ls::spine\n{\n' + factions(faction_file) + '\n' + missions(os.path.join(HERE, 'mission_bodies.toml')) + '}\n')
+            'namespace ls::spine\n{\n' + factions(faction_file) + '\n' + missions(body_file) + '}\n')
     if '--check' in args:
-        with open(OUT, encoding='utf-8') as f:
-            if f.read() != text:
-                fail('src/spine/SpineTables.h is not what the two files give: run native/data/tables.py')
-        return
-    with open(OUT, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(text)
+        if '--game' not in args:
+            fail('--check needs --game and the Data folder of the game')
+        check_bodies(body_file, args[args.index('--game') + 1])
+    for path, want in ((OUT, text), (OUT_PRESENCE, presence())):
+        if '--check' in args:
+            with open(path, encoding='utf-8') as f:
+                if f.read() != want:
+                    fail(f'{os.path.relpath(path, os.path.join(HERE, ".."))} is not what the data files give: run native/data/tables.py')
+        else:
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(want)
 
 
 if __name__ == '__main__':

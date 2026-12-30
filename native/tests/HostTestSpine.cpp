@@ -26,7 +26,7 @@ namespace
 	// ---------------------------------------------------------------- the engine's galaxy
 
 	constexpr std::uint32_t kStarSystem = 0x00149F, kSettled = 0x061990, kTestType = 0x2235B6, kNoHumansWord = 0x1EF941;
-	constexpr std::uint32_t kEarth = 0x05DEB5, kMars = 0x03F59A, kLuna = 0x05DEB6, kVectera = 0x03F59E, kTauCeti = 0x05E0A0, kSuvorov = 0x05E235, kFreya = 0x05E2DD, kModBody = 0x05000800;
+	constexpr std::uint32_t kEarth = 0x05DEB5, kMars = 0x03F59A, kLuna = 0x05DEB6, kVectera = 0x03F59E, kTauCeti = 0x05E0A0, kSuvorov = 0x05E235, kFreya = 0x05E2DD, kPorrima = 0x05E3E6, kModBody = 0x05000800;
 	constexpr std::uint32_t kBandForm = 0x12000805;
 	constexpr double        kFar = std::numeric_limits<double>::max();
 
@@ -119,6 +119,7 @@ namespace
 			Planet(kSuvorov, 15, 15, 0x100005, true);
 			Planet(kFreya, 16, 16, 0x100006, true);
 			Planet(kModBody, 17, 17, 0x05000900);
+			Planet(kPorrima, 14, 14, 0x100004);  // the mark is on its location: the body carries none
 			Planet(0x200010, 0, 0, 0x100001);    // no star
 			Planet(0x200011, 11, 11, 0);         // no surface location
 			Planet(0x200012, 18, 18, 0x100007);  // of a test system
@@ -350,7 +351,7 @@ static void TestTables()
 		Run r;
 		r.Frame();
 		const Tables& t = r.spine.World();
-		bool          bodies = t.bodies.size() == 10 && t.systems.size() == 7 && t.missions.size() == 5 && r.g.borrowed == 0 && !r.g.badLock && std::is_sorted(t.bodies.begin(), t.bodies.end(), [](const Body& a, const Body& b) { return a.form < b.form; });
+		bool          bodies = t.bodies.size() == 11 && t.systems.size() == 7 && t.missions.size() == 5 && r.g.borrowed == 0 && !r.g.badLock && std::is_sorted(t.bodies.begin(), t.bodies.end(), [](const Body& a, const Body& b) { return a.form < b.form; });
 		const auto    body = [&](std::uint32_t id) { return t.bodies[t.BodyAt(id)]; };
 		bodies &= body(kEarth).parent == 0 && body(kLuna).parent == kEarth && body(kLuna).system == body(kEarth).system && body(kEarth).noHumans && !body(kMars).noHumans && body(kLuna).dayHours == 24 &&
 		          std::fabs(body(kMars).dayHours - 25) < 0.01f && body(0x200003).dayHours == 50 && body(kVectera).dayHours == 72 && body(kSuvorov).dayHours == 24 &&
@@ -359,7 +360,7 @@ static void TestTables()
 		const spine::System& sol = t.systems[body(kEarth).system];
 		bodies &= sol.owner == kFaction_UnitedColonies && sol.settled && t.systems[body(0x200003).system].owner == kFaction_Freestar && t.systems[body(kTauCeti).system].owner == kFaction_Nobody &&
 		          t.factionForms[kFaction_UnitedColonies] == 0x05BD93 && t.factionForms[kFaction_TerranArmada] == 0;
-		Check(bodies && Logged("LS spine bodies=10 systems=7 moons=2 no_humans=5") && Logged("LS spine: Earth to Mars 78341") && !Logged("!!!!"),
+		Check(bodies && Logged("LS spine bodies=11 systems=7 moons=2 no_humans=5 closed=6 lanes=") && Logged("LS spine: Earth to Mars 78341") && !Logged("!!!!"),
 			"world: planets, moons and systems of the game; records without a star, a place or a real system are left out; a faction of a missing plugin is inactive");
 
 		bool start = r.state.spine.bodies.empty() && r.state.spine.systems.empty(), five = true;
@@ -369,9 +370,10 @@ static void TestTables()
 			const auto&      s = t.systems[t.bodies[i].system];
 			start &= b.level == (s.settled ? kLevel_Settled : kLevel_Sparse) && b.holder == s.owner && b.flags == 0 && b.visits == 0;
 			closed += t.bodies[i].closed;
-			five &= t.bodies[i].closed == t.bodies[i].noHumans && r.spine.Records().HumanSitesOpen(i) != t.bodies[i].noHumans;
+			const bool shut = t.bodies[i].noHumans || t.bodies[i].form == kPorrima;
+			five &= t.bodies[i].closed == shut && r.spine.Records().HumanSitesOpen(i) != shut;
 		}
-		Check(start && five && closed == 5, "world: with no record yet every body has its start values: its system's holder, settled or sparse and never 0, the five of the missions closed");
+		Check(start && five && closed == 6, "world: with no record yet every body has its start values: its system's holder, settled or sparse and never 0, the five of the missions and Porrima II closed");
 	}
 	{
 		Run r({ kFreya, QuestOf("Vectera") });
@@ -446,31 +448,33 @@ static void TestMissions()
 	r.Pass(1);
 	Check(!r.Open(kTauCeti), "world: a quest that is gone completes nothing");
 
-	// Shattered Space: seven more marked bodies, their rows name no quest. One more with the mark and no row.
+	// Shattered Space: ten more bodies, seven of them marked, their rows name no quest. One more with the mark and no row.
 	constexpr std::uint32_t kUnlisted = 0x200020;
 	Run                     dlc;
 	dlc.g.dlcLoaded = true;
-	std::vector<std::uint32_t> seven;
+	std::vector<std::uint32_t> ten;
 	for (const MissionRow& m : kMissions) {
-		if (m.questCount == 0 && !m.open) dlc.g.Planet(seven.emplace_back(0x06000000 | m.body.local), 12, 12, 0x100002, true);
+		if (std::strcmp(m.body.plugin, "ShatteredSpace.esm") != 0) continue;
+		const bool marked = m.body.local >= 0x0026BF;  // not Va'ruun'kai, Kavnyk I and II: their system is closed
+		dlc.g.Planet(ten.emplace_back(0x06000000 | m.body.local), 12, 12, 0x100002, marked);
 	}
 	dlc.g.Planet(kUnlisted, 12, 12, 0x100002, true);
 	dlc.Frame();
 	for (const MissionRow& m : kMissions) {
 		for (std::uint32_t q = 0; q < m.questCount; ++q) dlc.g.Quest(m.quests[q].local, 0x02);
 	}
-	dlc.g.On(seven[0]);
+	dlc.g.On(ten[0]);
 	dlc.Pass(30);
-	bool shut = seven.size() == 7 && !dlc.Open(kUnlisted) && dlc.Open(kEarth) && dlc.Open(kMars) && dlc.Of(seven[0]).visits == 1 && dlc.state.spine.events.size() == 5;
-	for (const std::uint32_t body : seven) shut &= !dlc.Open(body);
-	Check(shut && dlc.spine.World().missions.size() == 5 && Logged("no_humans=13") && Logged("LS spine: 1 bodies carry the no-humans mark and have no row") && !Logged("!!!!"),
-		"world: the seven bodies of Shattered Space and one without a row stay closed, whatever is completed; they are not missed when the add-on is not there");
+	bool shut = ten.size() == 10 && !dlc.Open(kPorrima) && !dlc.Open(kUnlisted) && dlc.Open(kEarth) && dlc.Open(kMars) && dlc.Of(ten[0]).visits == 1 && dlc.state.spine.events.size() == 5;
+	for (const std::uint32_t body : ten) shut &= !dlc.Open(body);
+	Check(shut && dlc.spine.World().missions.size() == 5 && Logged("no_humans=13 closed=17 ") && Logged("LS spine: 1 bodies carry the no-humans mark and have no row") && !Logged("!!!!"),
+		"world: the ten bodies of Shattered Space, Porrima II and one without a row stay closed, whatever is completed; they are not missed when the add-on is not there");
 
 	// The table changes under a save: only what a mission has opened is in the records.
 	Tables table = dlc.spine.World();
 	State  saved = dlc.state;
 	Store  store;
-	const std::size_t kept = table.BodyAt(seven[0]), opened = table.BodyAt(kEarth), plain = table.BodyAt(kMars);
+	const std::size_t kept = table.BodyAt(ten[0]), opened = table.BodyAt(kEarth), plain = table.BodyAt(kMars);
 	table.bodies[kept].closed = false;
 	table.bodies[plain].closed = true;
 	store.Bind(table, saved);
@@ -851,7 +855,7 @@ static void TestLoadOrder()
 	r.spine.OnReset();
 	const std::uint32_t hour = r.hour;
 	r.Frame();
-	const bool gone = r.At(kModBody) == Tables::kNone && r.spine.World().bodies.size() == 9 && WorldOf(r.state) == before;
+	const bool gone = r.At(kModBody) == Tables::kNone && r.spine.World().bodies.size() == 10 && WorldOf(r.state) == before;
 	Loaded      l;
 	const char* why = "";
 	const Bytes file = save::Write(r.state, Moment{});

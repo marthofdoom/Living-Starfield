@@ -121,13 +121,24 @@ grep -c '^PASS' "$OUT/esmverify.txt" | sed 's/^/ok   esm checks passed: /'
 grep -A100 '== Overlap report' "$OUT/esmverify.txt" || true
 
 echo "== data tables"
-python3 -I "$HERE/data/tables.py" --check
-echo "ok   src/spine/SpineTables.h is what data/factions.toml and data/mission_bodies.toml give"
+DATA=$(dirname "$SF_ESM")
+tables() { python3 -I "$HERE/data/tables.py" --check --game "$DATA" "$@"; }
+tables
+echo "ok   src/spine/SpineTables.h and src/presence/PresenceTables.h are what the files in data/ give; the game closes every body that a row closes for good"
 { cat "$HERE/data/factions.toml"; printf '\n[[faction]]\nid = 64\nkey = "TooMany"\nname = "one too many"\n'; } > "$OUT/tmp/factions64.toml"
-if python3 -I "$HERE/data/tables.py" --check --factions "$OUT/tmp/factions64.toml" 2> "$OUT/tmp/factions64.txt" || ! grep -q 'above 63' "$OUT/tmp/factions64.txt"; then
+if tables --factions "$OUT/tmp/factions64.toml" 2> "$OUT/tmp/factions64.txt" || ! grep -q 'above 63' "$OUT/tmp/factions64.txt"; then
 	echo "FAIL a faction id of 64 is accepted"; exit 1
 fi
 echo "ok   a faction id of 64 is refused"
+{ cat "$HERE/data/mission_bodies.toml"; printf '\n[[body]]\nname = "Niira"\nplugin = "Starfield.esm"\nform = 0x05E555\nquests = []\n'; } > "$OUT/tmp/niira.toml"
+if tables --bodies "$OUT/tmp/niira.toml" 2> "$OUT/tmp/niira.txt" || ! grep -q 'Niira: the game does not close it' "$OUT/tmp/niira.txt"; then
+	echo "FAIL a row that closes Niira is accepted"; exit 1
+fi
+sed 's/^form = 0x05E3E6$/form = 0x05DEB5/' "$HERE/data/mission_bodies.toml" > "$OUT/tmp/porrima.toml"
+if tables --bodies "$OUT/tmp/porrima.toml" 2> "$OUT/tmp/porrima.txt" || ! grep -q '05e3e6): its location is closed to people' "$OUT/tmp/porrima.txt"; then
+	echo "FAIL the row of Porrima II can go"; exit 1
+fi
+echo "ok   a row that closes a body the game leaves open (Niira) is refused, and so is a missing row (Porrima II)"
 
 echo "== offline checks against the exe"
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -I"$HERE/src/core" -I"$HERE/src/frame" -I"$HERE/src/settings" -I"$HERE/src/dev" -I"$HERE/src/game" \

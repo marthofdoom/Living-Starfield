@@ -1,5 +1,5 @@
-# The bodies that carry LocTypeNoHumanPresence themselves: no human sites until every quest named here is completed
-# (Docs/PLAN-STARTER.md 7.7). tables.py compiles this file into src/spine/SpineTables.h. Forms by plugin file and the id
+# The bodies that are closed to people, by LocTypeNoHumanPresence on them or their location or by their system: no human sites
+# until every quest named here is completed (Docs/PLAN-STARTER.md 7.7, PLAN-ALPHA.md 5.1). tables.py compiles this file into src/spine/SpineTables.h. Forms by plugin file and the id
 # inside it.
 #
 # quests = [...]   closed until all of them are completed (at most two)
@@ -8,6 +8,7 @@
 #
 # A row can be added or changed at any time: a save holds only which bodies a mission has opened. A row with a missing quest
 # is inactive, its body is open; a row whose plugin is not loaded is skipped. A body with the mark and no row stays closed.
+# A row closes nothing that the game leaves open: tables.py refuses such a row.
 
 [[body]]
 name = "Vectera"
@@ -94,4 +95,31 @@ quests = []
 name = "Kavnyk II-e"
 plugin = "ShatteredSpace.esm"
 form = 0x0026C5
+quests = []
+
+# Three more of Shattered Space carry no mark: their system is closed (presence.toml, [[closed_system]]).
+
+[[body]]
+name = "Va'ruun'kai"
+plugin = "ShatteredSpace.esm"
+form = 0x000801
+quests = []
+
+[[body]]
+name = "Kavnyk I"
+plugin = "ShatteredSpace.esm"
+form = 0x0026BC
+quests = []
+
+[[body]]
+name = "Kavnyk II"
+plugin = "ShatteredSpace.esm"
+form = 0x0026BD
+quests = []
+
+[[body]]
+# closed: the mark is on its location. marth, 2026-12-30: stays closed in the alpha
+name = "Porrima II"
+plugin = "Starfield.esm"
+form = 0x05E3E6
 quests = []

@@ -107,7 +107,7 @@ namespace ls::spine
 			return s;
 		}
 
-		void Resolve(const Engine& engine, Tables& tables, std::uint32_t& active)
+		void Resolve(const Engine& engine, Tables& tables, std::uint32_t& active, std::uint32_t& closed)
 		{
 			std::uint32_t     id = 0;
 			void*             form = nullptr;
@@ -137,6 +137,9 @@ namespace ls::spine
 				}
 			}
 			std::uint32_t unlisted = 0;
+			for (const Body& b : tables.bodies) {
+				closed += b.closed;
+			}
 			for (std::size_t i = 0; i < tables.bodies.size(); ++i) {
 				unlisted += tables.bodies[i].noHumans && !listed[i];
 			}
@@ -290,12 +293,12 @@ namespace ls::spine
 			links += lanes[i].size();
 			tables.systems[i].lanes = std::move(lanes[i]);
 		}
-		std::uint32_t factions = 0;
+		std::uint32_t factions = 0, closed = 0;
 		if (count) {
-			Resolve(engine, tables, factions);
+			Resolve(engine, tables, factions, closed);
 		}
-		log::Line("LS spine bodies=%zu systems=%zu moons=%u no_humans=%u lanes=%zu missions=%zu factions=%u; left out: no star %u, no location %u, no system %u", tables.bodies.size(),
-			count, moons, noHumans, links / 2, tables.missions.size(), factions, noStar, noLocation, noSystem);
+		log::Line("LS spine bodies=%zu systems=%zu moons=%u no_humans=%u closed=%u lanes=%zu missions=%zu factions=%u; left out: no star %u, no location %u, no system %u", tables.bodies.size(),
+			count, moons, noHumans, closed, links / 2, tables.missions.size(), factions, noStar, noLocation, noSystem);
 		if (tables.BodyAt(kEarth) != Tables::kNone && tables.BodyAt(kMars) != Tables::kNone) {
 			const double apart = engine.distance(kEarth, kMars, 1);
 			const bool   good = apart >= 78000 && apart <= 78700;

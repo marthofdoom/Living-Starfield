@@ -48,7 +48,7 @@ namespace ls::spine
 		{ kFaction_Player, "the player's side", { "Starfield.esm", 0x01C21C }, 0x000000 },
 	};
 
-	inline constexpr MissionRow kMissions[12] = {
+	inline constexpr MissionRow kMissions[16] = {
 		{ "Vectera", { "Starfield.esm", 0x03F59E }, { { "Starfield.esm", 0x01638D } }, 1, false },
 		{ "Earth", { "Starfield.esm", 0x05DEB5 }, { { "Starfield.esm", 0x2A8001 } }, 1, false },
 		{ "Tau Ceti II", { "Starfield.esm", 0x05E0A0 }, { { "Starfield.esm", 0x2B1808 } }, 1, false },
@@ -61,5 +61,9 @@ namespace ls::spine
 		{ "Kavnyk II-c", { "ShatteredSpace.esm", 0x0026C3 }, {  }, 0, false },
 		{ "Kavnyk II-d", { "ShatteredSpace.esm", 0x0026C4 }, {  }, 0, false },
 		{ "Kavnyk II-e", { "ShatteredSpace.esm", 0x0026C5 }, {  }, 0, false },
+		{ "Va'ruun'kai", { "ShatteredSpace.esm", 0x000801 }, {  }, 0, false },
+		{ "Kavnyk I", { "ShatteredSpace.esm", 0x0026BC }, {  }, 0, false },
+		{ "Kavnyk II", { "ShatteredSpace.esm", 0x0026BD }, {  }, 0, false },
+		{ "Porrima II", { "Starfield.esm", 0x05E3E6 }, {  }, 0, false },
 	};
 }

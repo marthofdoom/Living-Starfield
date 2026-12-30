@@ -107,7 +107,7 @@ namespace
 	{
 		Check(StartWorld() && g_walks == 0, "world: installed; the engine is not asked before the first frame");
 		Frames(2);
-		Check(Logged("LS spine bodies=2 systems=2 moons=0 no_humans=1 lanes=1 missions=1") && g_walks == 1 && g_borrowed == 0 && Get<float>(g_band, 0x48) == 0, "world: the tables of the galaxy, made once; no body yet, the band global is left alone");
+		Check(Logged("LS spine bodies=2 systems=2 moons=0 no_humans=1 closed=1 lanes=1 missions=1") && g_walks == 1 && g_borrowed == 0 && Get<float>(g_band, 0x48) == 0, "world: the tables of the galaxy, made once; no body yet, the band global is left alone");
 		Put<std::uint32_t>(g_world, 0x80, kEarthForm);
 		Frames(1);
 		const bool band = Get<float>(g_band, 0x48) == 2;
