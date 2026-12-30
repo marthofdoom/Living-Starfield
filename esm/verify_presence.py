@@ -35,11 +35,30 @@ def toml(name):
 def own_records(T):
     """{our local id: (type, editor id)} of stage A's records, from ids.toml and site_leaves.toml"""
     out = {c['id']: ('CNDF', c['edid']) for c in T['cndf']}
-    leaves = sorted((r['world'], r['name'], r.get('kind')) for r in toml('site_leaves.toml')['leaf'])
     for b in T['branch']:
         out[b['id']] = ('PCBN', b['edid'])
-        out.update({b['leaves'][0] + i: ('PCCN', b['leaf'] + n) for i, n in enumerate(n for _, n, k in leaves if k == b['kind'])})
+        out.update({r['ours']: ('PCCN', b['leaf'] + r['name']) for r in toml('site_leaves.toml')['leaf'] if r.get('kind') == b['kind']})
     return out
+
+def ids_stay(T, listed):
+    """generate.py: a layout that a game update adds, sorting before all others, gets the id behind the last one of its branch, and no
+    other id moves."""
+    spec = importlib.util.spec_from_file_location('esm_generate_ids', os.path.join(HERE, 'generate.py'))
+    G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
+    good = True
+    for b in T['branch']:
+        bare = [{k: v for k, v in r.items() if k != 'ours'} for r in listed]
+        rows = G.give_ids([{'leaf': 1, 'world': 1, 'name': 'New', 'branch': HUMAN, 'kind': b['kind']}] + bare, listed, T['branch'])
+        good &= rows[0]['ours'] == b['leaves'][1] + 1 and rows[1:] == listed
+    return good
+
+def like_model(node, model, count):
+    """Are the bytes of our branch those of the game's outside EDID, NAM9, the conditions and PRVN? The second CITC counts the
+    conditions: 0x23408A has three, ours `count`."""
+    rest = lambda subs: [(s, bytes(d)) for s, d in subs if s not in ('EDID', 'NAM9', 'CTDA', 'PRVN')]
+    want, last = rest(model), max(i for i, (s, _) in enumerate(rest(model)) if s == 'CITC')
+    want[last] = ('CITC', struct.pack('<I', count))
+    return rest(node) == want
 
 # ------------------------------------------------------------------ conditions
 def ctda(d):
@@ -148,6 +167,7 @@ def verify(check, ours, T, data):
     check(overridden == {s['world'] for s in p['skipped_world']} == {0x206942, 0x095668},
           'exactly the two layouts whose worldspace another official file overrides are skipped: %s' % ', '.join('%06X' % w for w in sorted(overridden)))
     check([(r['leaf'], r['world'], r['name'], r['branch'], r.get('kind', 'skipped')) for r in listed] == found, 'native/data/site_leaves.toml is what Starfield.esm gives: %d layouts' % len(found))
+    check(ids_stay(T, listed), 'generate.py: a new layout gets the id behind the last one of its branch, every other layout keeps its id')
 
     # Our condition form: the closed systems, byte for byte on the game's own item.
     human = [d for d in base.win(sf(0x1C3FB6)).get('CTDA')]
@@ -170,11 +190,10 @@ def verify(check, ours, T, data):
         check(b['kind'] == kind and [ctda(d) for d in got] == [(74, mine(b['gate']), 0, 1.0), (861, 0x0C21AD, 0x40, 4000.0), (837, mine(closed_id), 0, 0.0), (858, NO_HUMANS, 0, 0.0)]
               and got[1] == next(d for s, d in model if s == 'CTDA') and got[3] == human[1] and all(len(d) == 32 and d[16:] == bytes(12) + b'\xff' * 4 for d in got),
               '%s: its conditions: the gate %06X == 1, 4 km from people, no closed system, no marked body; nothing on habitability' % (name, b['gate']))
-        rest = lambda subs, tests: [(s, struct.pack('<I', len(tests)) if s == 'CITC' and i + 1 < len(subs) and subs[i + 1][0] == 'CTDA' else d)
-                                    for i, (s, d) in enumerate(subs) if s not in ('EDID', 'NAM9', 'CTDA', 'PRVN')]
-        check(rest(node['subs'], got) == rest(model, got) and [s for s, _ in node['subs'] if s != 'CTDA'] == [s for s, _ in model if s not in ('CTDA', 'PRVN')]
+        wrong = [(s, struct.pack('<I', 3) if s == 'CITC' and u32(d) == 4 else d) for s, d in node['subs']]
+        check(like_model(node['subs'], model, 4) and wrong != node['subs'] and not like_model(wrong, model, 4) and [u32(d) for d in sub(node, 'CITC')] == [0, len(got)] and [s for s, _ in node['subs'] if s != 'CTDA'] == [s for s, _ in model if s not in ('CTDA', 'PRVN')]
               and sub(node, 'NAM9') == [struct.pack('<I', 1)] and sub(node, 'PRTN') == [struct.pack('<I', PARENT)] and node['flags'] == 0,
-              '%s: every other byte is that of 0x23408A, quota 1, under 0x2CCF39' % name)
+              '%s: every other byte is that of 0x23408A, quota 1, under 0x2CCF39; it counts its four conditions, and a count of three would be refused' % name)
         lo, hi = b['leaves']
         leaves = [own.get(i) for i in range(lo, hi + 1)]
         good, worlds = len(leaves) == count and None not in leaves, []
@@ -185,8 +204,9 @@ def verify(check, ours, T, data):
             good &= not i or u32(sub(r, 'PRVN')[0]) == mine(lo + i - 1)
             good &= sf(world) in base and base.win(sf(world)).sig == 'WRLD' and kinds.get(world) == kind
         used.update(worlds)
-        check(good and worlds == sorted(w for w, k in kinds.items() if k == kind),
-              '%s: its %d content nodes are the %s layouts of Starfield.esm, each once, in the order of their form ids' % (name, count, kind))
+        given = {r['ours']: r['world'] for r in listed if r.get('kind') == kind}
+        check(good and sorted(worlds) == sorted(w for w, k in kinds.items() if k == kind) and worlds == [given.get(i) for i in range(lo, hi + 1)],
+              '%s: its %d content nodes are the %s layouts of Starfield.esm, each once, under the ids of site_leaves.toml' % (name, count, kind))
     check(len(used) == 119 and max(used.values()) == 1 and [r['sig'] for r in own.values()].count('PCCN') == 119, 'no worldspace is under two of our content nodes')
     check(not [r for r in ours if r['fid'] >> 24 == 0 and r['sig'] not in ('GMST', 'GLOB', 'CNDF')]
           and not {(r['fid']) for r in ours if r['fid'] >> 24 == 0} & {g['form'] for k in ('system_tests', 'body_tests') for g in p['gate'][k]},

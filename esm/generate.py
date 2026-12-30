@@ -188,13 +188,28 @@ def leaf_rows(game, p):
         sys.exit('STOP: presence.toml: a skipped worldspace is not under the two branches')
     return rows
 
+def give_ids(rows, old, branches):
+    """Gives every layout that gets a content node of ours its id, `ours`: the one it has in the rows `old`; a new layout gets the next one
+    behind all of its branch, wherever its worldspace sorts. So no id ever moves to another layout."""
+    for b in branches:
+        have = {r['world']: r['ours'] for r in old if r.get('kind') == b['kind'] and 'ours' in r}
+        last = max(have.values(), default=b['leaves'][0] - 1)
+        for r in sorted((r for r in rows if r.get('kind') == b['kind']), key=lambda r: r['world']):
+            if r['world'] not in have:
+                last = have[r['world']] = last + 1
+            r['ours'] = have[r['world']]
+    return rows
+
 def leaves_text(rows):
     out = ('# Every layout of Starfield.esm under the game\'s two site branches (0x23408A human places, 0x061914 dungeons): its content\n'
-           '# node, its worldspace and its kind by [kinds] of presence.toml. Made by esm/generate.py --write-leaves: change those, not\n'
-           '# this. esm/verify_presence.py holds it against the plugin; tables.py takes the settler leaves from it.\n')
+           '# node, its worldspace, its kind by [kinds] of presence.toml, and the id of our own content node for it. Made by\n'
+           '# esm/generate.py --write-leaves, which keeps the ids that are here and gives a new layout the next one: never edit or sort\n'
+           '# them. esm/verify_presence.py holds this file against the plugin; tables.py takes the settler leaves from it.\n')
     for r in rows:
         last = 'skipped = "%s"' % r['skipped'] if 'skipped' in r else 'kind = "%s"' % r['kind']
         out += '\n[[leaf]]\nleaf = 0x%06X\nworld = 0x%06X\nname = "%s"\nbranch = 0x%06X\n%s\n' % (r['leaf'], r['world'], r['name'], r['branch'], last)
+        if 'ours' in r:
+            out += 'ours = 0x%06X\n' % r['ours']
     return out
 
 def condition(template, function=None, form=None, value=None, flags=None):
@@ -232,14 +247,14 @@ def presence_records(t, game, rows, p):
                 continue
             subs.append((s.encode(), bytes(d)))
         out.append(('PCBN', record('PCBN', own(b['id']), 0, subs)))
-        worlds = sorted((r['world'], r['name']) for r in rows if r.get('kind') == b['kind'])
+        mine = sorted((r['ours'], r['world'], r['name']) for r in rows if r.get('kind') == b['kind'])
         lo, hi = b['leaves']
-        if len(worlds) != hi - lo + 1:
-            sys.exit('STOP: %d layouts of kind %s, ids.toml has %d ids for them: a person has to look at it' % (len(worlds), b['kind'], hi - lo + 1))
-        for i, (world, name) in enumerate(worlds):
+        if [i for i, _, _ in mine] != list(range(lo, hi + 1)):
+            sys.exit('STOP: %d layouts of kind %s, ids.toml has the ids %06X to %06X for them: a person has to look at it' % (len(mine), b['kind'], lo, hi))
+        for i, world, name in mine:
             subs = [(b'EDID', z(b['leaf'] + name)), (b'PCCC', struct.pack('<I', world)), (b'PRTN', struct.pack('<I', own(b['id'])))]
-            if i: subs.append((b'PRVN', struct.pack('<I', own(lo + i - 1))))
-            out.append(('PCCN', record('PCCN', own(lo + i), 0, subs)))
+            if i != lo: subs.append((b'PRVN', struct.pack('<I', own(i - 1))))
+            out.append(('PCCN', record('PCCN', own(i), 0, subs)))
     return out
 
 def build(stage, starfield=None, write_leaves=False):
@@ -258,7 +273,7 @@ def build(stage, starfield=None, write_leaves=False):
     if stage_on('A', stage):
         p = presence()
         game = GF.Game([starfield or DG.DEFAULT_STARFIELD], ('PCBN', 'PCCN', 'WRLD', 'LCTN', 'KYWD', 'CNDF'))
-        rows = leaf_rows(game, p)
+        rows = give_ids(leaf_rows(game, p), toml(LEAVES)['leaf'], t['branch'])
         if write_leaves:
             with open(LEAVES, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(leaves_text(rows))
@@ -297,10 +312,10 @@ def id_rows(t):
     rows = [(g['id'], 'GLOB', g['edid'], '-', g['stage']) for g in t['glob']] + [(t['group']['id'], 'GPOG', t['group']['edid'], '-', t['group']['stage'])]
     rows += [(o['id'], 'GPOF', o['edid'], o['kind'], o['stage']) for o in t['option']]
     rows += [(c['id'], 'CNDF', c['edid'], '-', c['stage']) for c in t['cndf']]
-    leaves = sorted((r['world'], r['name'], r.get('kind')) for r in toml(LEAVES)['leaf'])
+    leaves = toml(LEAVES)['leaf']
     for b in t['branch']:
         rows.append((b['id'], 'PCBN', b['edid'], '-', b['stage']))
-        rows += [(b['leaves'][0] + i, 'PCCN', b['leaf'] + name, '-', b['stage']) for i, name in enumerate(n for _, n, kind in leaves if kind == b['kind'])]
+        rows += [(r['ours'], 'PCCN', b['leaf'] + r['name'], '-', b['stage']) for r in leaves if r.get('kind') == b['kind']]
     return rows
 
 def main():

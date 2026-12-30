@@ -1,6 +1,7 @@
 # Every layout of Starfield.esm under the game's two site branches (0x23408A human places, 0x061914 dungeons): its content
-# node, its worldspace and its kind by [kinds] of presence.toml. Made by esm/generate.py --write-leaves: change those, not
-# this. esm/verify_presence.py holds it against the plugin; tables.py takes the settler leaves from it.
+# node, its worldspace, its kind by [kinds] of presence.toml, and the id of our own content node for it. Made by
+# esm/generate.py --write-leaves, which keeps the ids that are here and gives a new layout the next one: never edit or sort
+# them. esm/verify_presence.py holds this file against the plugin; tables.py takes the settler leaves from it.
 
 [[leaf]]
 leaf = 0x03B7C1
@@ -8,6 +9,7 @@ world = 0x161608
 name = "OESD018World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00512B
 
 [[leaf]]
 leaf = 0x0D0F49
@@ -15,6 +17,7 @@ world = 0x08E067
 name = "OEAF026World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x00518B
 
 [[leaf]]
 leaf = 0x175035
@@ -22,6 +25,7 @@ world = 0x0B1394
 name = "OEOB001World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005191
 
 [[leaf]]
 leaf = 0x1BD314
@@ -29,6 +33,7 @@ world = 0x09B614
 name = "OEKMK002SupplyMissionWorld"
 branch = 0x23408A
 kind = "work"
+ours = 0x005122
 
 [[leaf]]
 leaf = 0x281DF9
@@ -43,6 +48,7 @@ world = 0x0979CD
 name = "OEAF016World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00511E
 
 [[leaf]]
 leaf = 0x281DFC
@@ -50,6 +56,7 @@ world = 0x0979CB
 name = "OEAF017World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00511D
 
 [[leaf]]
 leaf = 0x281DFE
@@ -57,6 +64,7 @@ world = 0x0979C9
 name = "OEAF018World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x00518F
 
 [[leaf]]
 leaf = 0x281DFF
@@ -71,6 +79,7 @@ world = 0x094D19
 name = "OEAF020World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00511A
 
 [[leaf]]
 leaf = 0x281E02
@@ -78,6 +87,7 @@ world = 0x094D18
 name = "OEAF021World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005119
 
 [[leaf]]
 leaf = 0x281E04
@@ -85,6 +95,7 @@ world = 0x094D1A
 name = "OEAF022World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00511B
 
 [[leaf]]
 leaf = 0x281E05
@@ -92,6 +103,7 @@ world = 0x094D17
 name = "OEAF023World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005118
 
 [[leaf]]
 leaf = 0x281E08
@@ -99,6 +111,7 @@ world = 0x092FE4
 name = "OEAF024World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005117
 
 [[leaf]]
 leaf = 0x281E09
@@ -106,6 +119,7 @@ world = 0x092FE3
 name = "OEAF025World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005116
 
 [[leaf]]
 leaf = 0x281E0B
@@ -127,6 +141,7 @@ world = 0x238896
 name = "OEBB001World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005144
 
 [[leaf]]
 leaf = 0x281E0F
@@ -141,6 +156,7 @@ world = 0x238151
 name = "OEBB003World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005142
 
 [[leaf]]
 leaf = 0x281E12
@@ -148,6 +164,7 @@ world = 0x237BE5
 name = "OEBB004World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005141
 
 [[leaf]]
 leaf = 0x281E14
@@ -155,6 +172,7 @@ world = 0x2374ED
 name = "OEBB005World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00513F
 
 [[leaf]]
 leaf = 0x281E15
@@ -162,6 +180,7 @@ world = 0x236DF7
 name = "OEBB007World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005199
 
 [[leaf]]
 leaf = 0x281E17
@@ -169,6 +188,7 @@ world = 0x236392
 name = "OEBB008World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005198
 
 [[leaf]]
 leaf = 0x281E18
@@ -176,6 +196,7 @@ world = 0x235A8D
 name = "OEBB009World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005197
 
 [[leaf]]
 leaf = 0x281E1A
@@ -183,6 +204,7 @@ world = 0x23481B
 name = "OEBB010World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00513E
 
 [[leaf]]
 leaf = 0x281E1B
@@ -190,6 +212,7 @@ world = 0x234201
 name = "OEBB011World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00513C
 
 [[leaf]]
 leaf = 0x281E1D
@@ -211,6 +234,7 @@ world = 0x0B3D4D
 name = "OEBB014World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005193
 
 [[leaf]]
 leaf = 0x281E20
@@ -218,6 +242,7 @@ world = 0x0B38BD
 name = "OEBB015World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005192
 
 [[leaf]]
 leaf = 0x281E22
@@ -225,6 +250,7 @@ world = 0x0B262B
 name = "OEBB016World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005128
 
 [[leaf]]
 leaf = 0x281E23
@@ -246,6 +272,7 @@ world = 0x0B0E9B
 name = "OEBB019World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005190
 
 [[leaf]]
 leaf = 0x281E27
@@ -253,6 +280,7 @@ world = 0x0A91FA
 name = "OEBB021World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005127
 
 [[leaf]]
 leaf = 0x281E28
@@ -260,6 +288,7 @@ world = 0x0A86D4
 name = "OEBB022World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005126
 
 [[leaf]]
 leaf = 0x281E29
@@ -267,6 +296,7 @@ world = 0x0A86D3
 name = "OEBB023World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005125
 
 [[leaf]]
 leaf = 0x281E2A
@@ -288,6 +318,7 @@ world = 0x09DB97
 name = "OEBB035World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005124
 
 [[leaf]]
 leaf = 0x281E2D
@@ -302,6 +333,7 @@ world = 0x145BEB
 name = "OEDB002World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00512A
 
 [[leaf]]
 leaf = 0x281E2F
@@ -309,6 +341,7 @@ world = 0x07DEB7
 name = "OEDB502World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005187
 
 [[leaf]]
 leaf = 0x281E30
@@ -316,6 +349,7 @@ world = 0x07CA13
 name = "OEDB503World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005186
 
 [[leaf]]
 leaf = 0x281E31
@@ -323,6 +357,7 @@ world = 0x076159
 name = "OEDB505World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005185
 
 [[leaf]]
 leaf = 0x281E32
@@ -330,6 +365,7 @@ world = 0x05B992
 name = "OEDB506World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005184
 
 [[leaf]]
 leaf = 0x281E33
@@ -337,6 +373,7 @@ world = 0x058F60
 name = "OEDB507World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005183
 
 [[leaf]]
 leaf = 0x281E34
@@ -344,6 +381,7 @@ world = 0x0515E0
 name = "OEDB508World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005102
 
 [[leaf]]
 leaf = 0x281E35
@@ -358,6 +396,7 @@ world = 0x0485D5
 name = "OEDB510World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005182
 
 [[leaf]]
 leaf = 0x281E37
@@ -365,6 +404,7 @@ world = 0x046056
 name = "OEDB511World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005101
 
 [[leaf]]
 leaf = 0x281E38
@@ -372,6 +412,7 @@ world = 0x235737
 name = "OEJM001World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005196
 
 [[leaf]]
 leaf = 0x281E39
@@ -379,6 +420,7 @@ world = 0x232206
 name = "OEJM002World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00513B
 
 [[leaf]]
 leaf = 0x281E3A
@@ -386,6 +428,7 @@ world = 0x2316D3
 name = "OEJM003World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00513A
 
 [[leaf]]
 leaf = 0x281E3B
@@ -393,6 +436,7 @@ world = 0x231322
 name = "OEJM004World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005139
 
 [[leaf]]
 leaf = 0x281E3C
@@ -400,6 +444,7 @@ world = 0x226294
 name = "OEJM005World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005137
 
 [[leaf]]
 leaf = 0x281E3D
@@ -414,6 +459,7 @@ world = 0x098E7C
 name = "OEJM007World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005120
 
 [[leaf]]
 leaf = 0x281E3F
@@ -421,6 +467,7 @@ world = 0x098E7D
 name = "OEJM008World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005121
 
 [[leaf]]
 leaf = 0x281E40
@@ -428,6 +475,7 @@ world = 0x096422
 name = "OEJM009World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x00518E
 
 [[leaf]]
 leaf = 0x281E41
@@ -435,6 +483,7 @@ world = 0x094C33
 name = "OEJM010World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x00518D
 
 [[leaf]]
 leaf = 0x281E42
@@ -442,6 +491,7 @@ world = 0x0868D1
 name = "OEJM012World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00510B
 
 [[leaf]]
 leaf = 0x281E43
@@ -449,6 +499,7 @@ world = 0x082C98
 name = "OEJM013World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005109
 
 [[leaf]]
 leaf = 0x281E44
@@ -456,6 +507,7 @@ world = 0x140C0C
 name = "OEJM015World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005129
 
 [[leaf]]
 leaf = 0x281E45
@@ -463,6 +515,7 @@ world = 0x091052
 name = "OEJP017World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005111
 
 [[leaf]]
 leaf = 0x281E46
@@ -470,6 +523,7 @@ world = 0x091053
 name = "OEJP018World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005112
 
 [[leaf]]
 leaf = 0x281E47
@@ -477,6 +531,7 @@ world = 0x091051
 name = "OEJP019World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005110
 
 [[leaf]]
 leaf = 0x281E48
@@ -484,6 +539,7 @@ world = 0x091054
 name = "OEJP020World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005113
 
 [[leaf]]
 leaf = 0x281E49
@@ -491,6 +547,7 @@ world = 0x091050
 name = "OEJP021World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00510F
 
 [[leaf]]
 leaf = 0x281E4A
@@ -498,6 +555,7 @@ world = 0x091055
 name = "OEJP022World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005114
 
 [[leaf]]
 leaf = 0x281E4B
@@ -505,6 +563,7 @@ world = 0x09104F
 name = "OEJP023World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00510E
 
 [[leaf]]
 leaf = 0x281E4D
@@ -512,6 +571,7 @@ world = 0x091056
 name = "OEJP024World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005115
 
 [[leaf]]
 leaf = 0x281E4E
@@ -519,6 +579,7 @@ world = 0x09104E
 name = "OEJP025World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00510D
 
 [[leaf]]
 leaf = 0x281E4F
@@ -533,6 +594,7 @@ world = 0x09104D
 name = "OEJP027World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00510C
 
 [[leaf]]
 leaf = 0x281E51
@@ -540,6 +602,7 @@ world = 0x080FC9
 name = "OEJP029World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005188
 
 [[leaf]]
 leaf = 0x281E52
@@ -547,6 +610,7 @@ world = 0x080FC7
 name = "OEJP030World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005108
 
 [[leaf]]
 leaf = 0x281E54
@@ -554,6 +618,7 @@ world = 0x080FC3
 name = "OEJP031World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005106
 
 [[leaf]]
 leaf = 0x281E55
@@ -561,6 +626,7 @@ world = 0x080FC5
 name = "OEJP032World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005107
 
 [[leaf]]
 leaf = 0x281E56
@@ -568,6 +634,7 @@ world = 0x080FC1
 name = "OEJP033World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005105
 
 [[leaf]]
 leaf = 0x281E57
@@ -575,6 +642,7 @@ world = 0x1F28FC
 name = "OESC001World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00512E
 
 [[leaf]]
 leaf = 0x281E58
@@ -582,6 +650,7 @@ world = 0x1F420B
 name = "OESC002World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00512F
 
 [[leaf]]
 leaf = 0x281E59
@@ -589,6 +658,7 @@ world = 0x1F0BCD
 name = "OESC003World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00512D
 
 [[leaf]]
 leaf = 0x281E5A
@@ -596,6 +666,7 @@ world = 0x212E11
 name = "OESD002World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005135
 
 [[leaf]]
 leaf = 0x281E5B
@@ -603,6 +674,7 @@ world = 0x20EC30
 name = "OESD004World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005134
 
 [[leaf]]
 leaf = 0x281E5C
@@ -610,6 +682,7 @@ world = 0x20EC2F
 name = "OESD005World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005195
 
 [[leaf]]
 leaf = 0x281E5D
@@ -617,6 +690,7 @@ world = 0x20D6AC
 name = "OESD006World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005133
 
 [[leaf]]
 leaf = 0x281E5F
@@ -631,6 +705,7 @@ world = 0x206667
 name = "OESD009World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005132
 
 [[leaf]]
 leaf = 0x281E61
@@ -638,6 +713,7 @@ world = 0x09590A
 name = "OESD012World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00511C
 
 [[leaf]]
 leaf = 0x281E62
@@ -645,6 +721,7 @@ world = 0x0937AD
 name = "OESD013World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x00518C
 
 [[leaf]]
 leaf = 0x281E63
@@ -652,6 +729,7 @@ world = 0x08B158
 name = "OESD015World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x00518A
 
 [[leaf]]
 leaf = 0x281E64
@@ -659,6 +737,7 @@ world = 0x08645F
 name = "OESD016World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00510A
 
 [[leaf]]
 leaf = 0x281E65
@@ -666,6 +745,7 @@ world = 0x08546C
 name = "OESD017World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005189
 
 [[leaf]]
 leaf = 0x281E66
@@ -680,6 +760,7 @@ world = 0x069D74
 name = "OESF003World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005104
 
 [[leaf]]
 leaf = 0x281E68
@@ -687,6 +768,7 @@ world = 0x042C1B
 name = "OESF004World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005181
 
 [[leaf]]
 leaf = 0x281E69
@@ -694,6 +776,7 @@ world = 0x03CA99
 name = "OESF005World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005100
 
 [[leaf]]
 leaf = 0x281E6A
@@ -715,6 +798,7 @@ world = 0x017BD8
 name = "OESF008World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005180
 
 [[leaf]]
 leaf = 0x281E6E
@@ -722,6 +806,7 @@ world = 0x09BC45
 name = "OEZW009World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005123
 
 [[leaf]]
 leaf = 0x281E6F
@@ -729,6 +814,7 @@ world = 0x238222
 name = "OEJP002World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005143
 
 [[leaf]]
 leaf = 0x281E70
@@ -736,6 +822,7 @@ world = 0x2376E1
 name = "POIJP003World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005140
 
 [[leaf]]
 leaf = 0x281E71
@@ -743,6 +830,7 @@ world = 0x23478C
 name = "POIJP007World"
 branch = 0x23408A
 kind = "work"
+ours = 0x00513D
 
 [[leaf]]
 leaf = 0x281E72
@@ -750,6 +838,7 @@ world = 0x22C2E1
 name = "POIJP009World"
 branch = 0x23408A
 kind = "work"
+ours = 0x005138
 
 [[leaf]]
 leaf = 0x28E7BF
@@ -757,6 +846,7 @@ world = 0x1B1D47
 name = "DR009World"
 branch = 0x23408A
 kind = "settler"
+ours = 0x005194
 
 [[leaf]]
 leaf = 0x061915
@@ -764,6 +854,7 @@ world = 0x2B4620
 name = "DR001World"
 branch = 0x061914
 kind = "work"
+ours = 0x00514F
 
 [[leaf]]
 leaf = 0x061917
@@ -771,6 +862,7 @@ world = 0x2C8674
 name = "DR007World"
 branch = 0x061914
 kind = "work"
+ours = 0x005154
 
 [[leaf]]
 leaf = 0x061919
@@ -778,6 +870,7 @@ world = 0x2CE257
 name = "DR017World"
 branch = 0x061914
 kind = "work"
+ours = 0x005159
 
 [[leaf]]
 leaf = 0x06191B
@@ -785,6 +878,7 @@ world = 0x203E38
 name = "RL090World"
 branch = 0x061914
 kind = "work"
+ours = 0x005131
 
 [[leaf]]
 leaf = 0x0C47F7
@@ -799,6 +893,7 @@ world = 0x1FA842
 name = "DR006World03"
 branch = 0x061914
 kind = "work"
+ours = 0x005130
 
 [[leaf]]
 leaf = 0x0FF78B
@@ -806,6 +901,7 @@ world = 0x2BE6A9
 name = "DR011World"
 branch = 0x061914
 kind = "work"
+ours = 0x005152
 
 [[leaf]]
 leaf = 0x0FF78C
@@ -813,6 +909,7 @@ world = 0x2CE2CA
 name = "DR012World"
 branch = 0x061914
 kind = "work"
+ours = 0x00515C
 
 [[leaf]]
 leaf = 0x0FF78D
@@ -820,6 +917,7 @@ world = 0x2907E6
 name = "DR014GarageWorldB"
 branch = 0x061914
 kind = "work"
+ours = 0x005149
 
 [[leaf]]
 leaf = 0x0FF78E
@@ -827,6 +925,7 @@ world = 0x2C8788
 name = "DR015World"
 branch = 0x061914
 kind = "work"
+ours = 0x005155
 
 [[leaf]]
 leaf = 0x0FF78F
@@ -834,6 +933,7 @@ world = 0x2CAAD5
 name = "DR016World"
 branch = 0x061914
 kind = "work"
+ours = 0x005157
 
 [[leaf]]
 leaf = 0x0FF790
@@ -841,6 +941,7 @@ world = 0x2A82D5
 name = "DR018World01"
 branch = 0x061914
 kind = "work"
+ours = 0x00514C
 
 [[leaf]]
 leaf = 0x0FF791
@@ -848,6 +949,7 @@ world = 0x2C5346
 name = "DR020WorldNew"
 branch = 0x061914
 kind = "work"
+ours = 0x005153
 
 [[leaf]]
 leaf = 0x0FF792
@@ -855,6 +957,7 @@ world = 0x2C8E91
 name = "DR021World"
 branch = 0x061914
 kind = "work"
+ours = 0x005156
 
 [[leaf]]
 leaf = 0x0FF793
@@ -862,6 +965,7 @@ world = 0x23C348
 name = "DR022World"
 branch = 0x061914
 kind = "work"
+ours = 0x005145
 
 [[leaf]]
 leaf = 0x0FF794
@@ -869,6 +973,7 @@ world = 0x2B2B2F
 name = "DR023World"
 branch = 0x061914
 kind = "work"
+ours = 0x00514E
 
 [[leaf]]
 leaf = 0x0FF795
@@ -890,6 +995,7 @@ world = 0x1E80A1
 name = "DR027World"
 branch = 0x061914
 kind = "work"
+ours = 0x00512C
 
 [[leaf]]
 leaf = 0x0FF79A
@@ -897,6 +1003,7 @@ world = 0x23C6FF
 name = "DR034World"
 branch = 0x061914
 kind = "work"
+ours = 0x005146
 
 [[leaf]]
 leaf = 0x0FF79B
@@ -904,6 +1011,7 @@ world = 0x21ED59
 name = "DR035World"
 branch = 0x061914
 kind = "work"
+ours = 0x005136
 
 [[leaf]]
 leaf = 0x0FF7E0
@@ -918,6 +1026,7 @@ world = 0x098D3A
 name = "RL005MuybridgeWorld"
 branch = 0x061914
 kind = "work"
+ours = 0x00511F
 
 [[leaf]]
 leaf = 0x0FF7E3
@@ -925,6 +1034,7 @@ world = 0x23F71A
 name = "RL010World"
 branch = 0x061914
 kind = "work"
+ours = 0x005147
 
 [[leaf]]
 leaf = 0x0FF7E6
@@ -932,6 +1042,7 @@ world = 0x2B061A
 name = "RL012World"
 branch = 0x061914
 kind = "work"
+ours = 0x00514D
 
 [[leaf]]
 leaf = 0x0FF7E8
@@ -939,6 +1050,7 @@ world = 0x27E3BA
 name = "RL018Worlda"
 branch = 0x061914
 kind = "work"
+ours = 0x005148
 
 [[leaf]]
 leaf = 0x0FF7E9
@@ -953,6 +1065,7 @@ world = 0x29ADFC
 name = "RL036World"
 branch = 0x061914
 kind = "work"
+ours = 0x00514B
 
 [[leaf]]
 leaf = 0x0FF7EB
@@ -967,6 +1080,7 @@ world = 0x2BA5C5
 name = "RL039World"
 branch = 0x061914
 kind = "work"
+ours = 0x005151
 
 [[leaf]]
 leaf = 0x0FF7ED
@@ -974,6 +1088,7 @@ world = 0x2CE29E
 name = "RL040World"
 branch = 0x061914
 kind = "work"
+ours = 0x00515A
 
 [[leaf]]
 leaf = 0x0FF7EE
@@ -981,6 +1096,7 @@ world = 0x2CC26F
 name = "RL064World"
 branch = 0x061914
 kind = "work"
+ours = 0x005158
 
 [[leaf]]
 leaf = 0x0FF7F6
@@ -988,6 +1104,7 @@ world = 0x2CE2C9
 name = "RL067World"
 branch = 0x061914
 kind = "work"
+ours = 0x00515B
 
 [[leaf]]
 leaf = 0x0FF7F7
@@ -995,6 +1112,7 @@ world = 0x290FC5
 name = "RL089WorldNEW"
 branch = 0x061914
 kind = "work"
+ours = 0x00514A
 
 [[leaf]]
 leaf = 0x1258A7
@@ -1002,6 +1120,7 @@ world = 0x05260F
 name = "DR029World"
 branch = 0x061914
 kind = "work"
+ours = 0x005103
 
 [[leaf]]
 leaf = 0x1258AA
@@ -1023,6 +1142,7 @@ world = 0x2B633E
 name = "DR024World"
 branch = 0x061914
 kind = "work"
+ours = 0x005150
 
 [[leaf]]
 leaf = 0x220368

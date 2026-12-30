@@ -125,7 +125,7 @@ namespace ls::presence
 			d.place.level = current ? row.level : row.base;
 			d.place.step = StepOf(d.place.level, sparse_.load(std::memory_order_relaxed), settled_.load(std::memory_order_relaxed));
 			if (d.place.step == 0) {
-				d.place.level = 0;  // no level of ours (a damaged record): the quotas stay as they are
+				d.place.level = 0;  // no level of ours (a damaged record): the load order's quotas
 			}
 			d.place.nature = row.nature;
 			d.place.open = !row.closed || opened;
@@ -149,13 +149,13 @@ namespace ls::presence
 			}
 			d.base += quota.loaded;
 			d.scaled |= OfGame(branch.kind) && quota.loaded != branch.vanilla ? bit : 0;
-			if (d.place.level == 0) {
-				continue;  // the quotas stay as they are
-			}
 			const std::uint32_t want = Want(branch, d.place, quota.loaded);
 			if (want != 0 && want != value) {
 				quota.ours.Add(want);
 				d.store[i] = want;
+			}
+			if (d.place.level == 0) {
+				continue;  // the load order's: none of ours is in the sum
 			}
 			if (branch.kind == kKind_Trait) {
 				trait = trait == 0 || want < trait ? want : trait;

@@ -56,6 +56,7 @@ namespace ls
 		}
 		void After()  // seat R2, behind its original
 		{
+			epoch_.fetch_or(1, std::memory_order_seq_cst);  // R1 set it; if it never ran, the subscribers see the number that comes too
 			const std::uint8_t index = find_ ? find_() : kNotActive;
 			SetEsmIndex(index);
 			for (const Entry& entry : entries_) {

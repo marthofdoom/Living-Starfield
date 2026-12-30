@@ -718,6 +718,14 @@ namespace
 			World      fresh;
 			const bool harmless = Block(s, fresh, kMars).place.level == 0;
 			Check(harmless && fresh.quota[0] == 4, "state: a level that is none of ours changes nothing");
+			s.Publish(Rows(), s.Generation());
+			(void)Block(s, w, kEnlil);
+			const bool sparse = QuotaOf(w, kKind_Human) != 4;
+			s.Publish({ bad }, s.Generation());
+			const Decision none = Block(s, w, kMars), twice = Block(s, w, kMars);
+			bool           all = true;
+			for (std::size_t i = 0; i < kBranchCount; ++i) all &= w.quota[i] == kBranches[i].vanilla;
+			Check(sparse && all && none.sum == 0 && none.gate[0] == 0 && none.gate[1] == 0 && !Wrote(twice) && twice.changed == 0 && twice.base == 186, "state: behind a sparse landing it gets the load order's quotas back, once");
 		}
 		{
 			DataEpoch  data;
@@ -873,6 +881,13 @@ namespace
 		Check(late, "reload: a call that copied its pointers before the reload decides nothing behind it");
 		Check(!fresh.stale && fresh.base == 187 && fresh.changed == 0 && fresh.scaled == 1 && g_loads == 2, "reload: the new data's quotas are learned anew, as at the first landing");
 
+		// The game has loaded its plugins again, but R1 was never seen: whatever that means, the forms are the new ones.
+		World third;
+		g_newWorld = &third;
+		data.After();
+		const Decision alone = Block(s, third, kEnlil);
+		Check(!data.Loading() && !g_usedInside && s.Copy(forms) && forms.nodes[3] == &third.quota[3] && !alone.stale && alone.base == 186 && alone.sum == 26, "reload: the end of a data load without its begin: the new forms are used from then on");
+
 		// The same, seen from the data load at start-up and from a call that was running.
 		{
 			const State::Call running(s);
@@ -881,7 +896,7 @@ namespace
 		(void)Block(s, second, kMars);  // stale
 		Forms use;
 		const State::Loaded report = s.Load(second.forms, kExe);
-		Check(report.dropBusy && report.load == 3 && s.Copy(use) && !s.Load(second.forms, kExe).dropBusy, "reload: a block that was being made while the forms went is reported, once");
+		Check(report.dropBusy && report.load == 4 && s.Copy(use) && !s.Load(second.forms, kExe).dropBusy, "reload: a block that was being made while the forms went is reported, once");
 	}
 
 	void TestBodyTests()

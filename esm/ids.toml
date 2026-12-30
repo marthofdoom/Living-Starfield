@@ -79,7 +79,7 @@ stage = "A"
 
 # Our two site branches (PLAN-ALPHA.md 2.5), copies of the game's human branch 0x23408A with conditions of their own. `kind`:
 # which layouts of Starfield.esm hang under it, one content node each, named `leaf` + the worldspace's editor id; their ids
-# are `leaves`, in the order of the worldspaces' form ids (native/data/site_leaves.toml).
+# are `leaves`; which layout has which is in native/data/site_leaves.toml and never changes.
 [[branch]]
 id = 0x005000
 edid = "LS_BlockCreation_Sites"
