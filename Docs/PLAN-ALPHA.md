@@ -858,6 +858,17 @@ A normal new game with the release build, no settings changed.
 
 Review: each stage by a fresh Opus. A2 also gets the independent re-derivation of section 6's rows (`STATIC-RE-METHODS.md` M12).
 
+A1 as built (30 December 2026). Where it differs from the text above:
+
+- `state.epoch` has no 0 for "none": `DataEpoch` starts at 0. "None" is 0xFFFFFFFF, odd, so no data load ever has it. Every call carries the epoch of the pointers it copied, and step 5 compares that one: a call that copied before a reload and decides behind it writes nothing, although the state is current again.
+- Our branches differ from 0x23408A in one more place than section 4 says: the second `CITC` (the number of conditions, 3 there, 4 here).
+- A group (`GPOG`) has no description field. What the page says about density per band is in the texts of the two options.
+- `esm/generate.py` writes `native/data/site_leaves.toml` only with `--write-leaves`; else a list that differs stops the build. Kinds are read from Starfield.esm's own location records: four locations are overridden by records that hold no keywords.
+- 0.5 counts conditions, not records: the 11 `QUST` of 0x19B983 are 11 conditions in 8 quests of Starfield.esm (RAD05 has four). `verify.py` counts conditions.
+- The requests are written when any option of ours is found; without our file nothing is, as before.
+- `native/data/tables.py --check` needs `--game <Data folder>`. New shared reader of the plugin files: `esm/gamefiles.py`; stage A's checks: `esm/verify_presence.py`; the facts for `HostTest`: `native/tests/presence_facts.py`.
+- Left to A2, because nothing in A1 calls it: traits and class per body in `spine::Tables` (`presence::NatureOf` is there and tested), the option poll to `State::SetStep`, `Publish` and `Forget` at their places, "Linked" and the leaves (vtable slots), `kPresenceSet`. `HostTestPresence.cpp` holds the rows that the constants of `Gate.h` stand on until then.
+
 ---
 
 ## 11. Questions for marth
