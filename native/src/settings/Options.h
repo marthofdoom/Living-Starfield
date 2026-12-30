@@ -6,15 +6,14 @@
 #include <cstdint>
 
 // The engine side of the settings (Docs/PLAN-DENSITY-CHANCES.md 4.2): our option forms, the target globals and the
-// setting objects, each looked up or checked at every poll and never cached (whether a game reset rebuilds plugin forms
-// was not read). Main thread only (the frame job).
+// setting objects, each looked up or checked at every poll and never cached: a full game reset makes every form anew
+// (core/DataEpoch.h). Main thread only (the frame job).
 namespace ls::options
 {
 	struct Engine
 	{
 		std::uintptr_t     base = 0;
 		game::LookupFormFn lookupForm = nullptr;
-		std::uint8_t       index = game::kNotLoaded;  // our file's compile index
 	};
 	extern Engine g_engine;
 

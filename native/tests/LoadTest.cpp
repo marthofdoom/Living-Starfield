@@ -196,8 +196,13 @@ namespace
 	alignas(16) std::uint8_t g_masterFile[0x300];
 	void* g_planetForm = nullptr;  // what LookupFormByID gives for the land spots' PNDT form
 
+	bool (*g_ownForms)(std::uint32_t id, void*& form) = nullptr;  // LoadTestReset.h: our file's forms behind a full reset. False: as before
+
 	void* FakeLookupForm(std::uint32_t id)
 	{
+		if (void* form = nullptr; g_ownForms && g_ownForms(id, form)) {
+			return form;
+		}
 		if (id == kPlanetForm) {
 			return g_planetForm;
 		}
@@ -249,6 +254,7 @@ namespace
 		}
 	}
 
+	std::uint8_t* g_campaign[5] = { g_globals[11], g_globals[12], g_globals[13], g_globals[14], g_globals[15] };  // the campaign globals of now
 	float& Option(int i) { return *reinterpret_cast<float*>(g_options[i] + 0x74); }
 	float  Global(int i) { return Get<float>(g_globals[i], 0x48); }
 

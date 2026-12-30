@@ -1,5 +1,6 @@
 #include "SaveSeats.h"
 
+#include "DataEpoch.h"
 #include "Log.h"
 #include "Notice.h"
 #include "Ring.h"
@@ -39,7 +40,6 @@ namespace ls::save
 		Ring<Event, 256>     g_events;
 		std::uint64_t        g_dropsLogged = 0;
 		game::LookupFormFn   g_lookup = nullptr;
-		std::uint8_t         g_fileIndex = 0;
 		const void* const*   g_calendar = nullptr;
 		bool                 g_cellsLogged = false;
 #ifdef LS_DEV_DENSITYTEST
@@ -108,7 +108,7 @@ namespace ls::save
 		}
 	}
 
-	bool Start(std::uintptr_t base, game::LookupFormFn lookup, std::uint8_t fileIndex, sites::Ledger* ledger, spine::Spine* spine, sites::Traveler* trips, sites::MapSource* map,
+	bool Start(std::uintptr_t base, game::LookupFormFn lookup, sites::Ledger* ledger, spine::Spine* spine, sites::Traveler* trips, sites::MapSource* map,
 		const char*& why)
 	{
 		Session::Outside outside;
@@ -127,11 +127,10 @@ namespace ls::save
 		g_dropsLogged = 0;
 		g_cellsLogged = false;
 		g_lookup = lookup;
-		g_fileIndex = fileIndex;
 		g_calendar = reinterpret_cast<const void* const*>(base + kSaveRows[kData_Calendar].At());
 		g_files.SetFolder(reinterpret_cast<const char*>(base + kSaveRows[kData_MyGamesFolder].At()),
 			reinterpret_cast<const char* const*>(base + kSaveRows[kData_LocalSavePath].At()));
-		return g_session.cells.Refresh(lookup, fileIndex, why);
+		return g_session.cells.Refresh(lookup, g_dataEpoch.EsmIndex(), why);
 	}
 
 	void Open()
@@ -271,7 +270,7 @@ namespace ls::save
 	void Frame()
 	{
 		const char* why = "";
-		if (!g_session.cells.Refresh(g_lookup, g_fileIndex, why)) {
+		if (!g_session.cells.Refresh(g_lookup, g_dataEpoch.EsmIndex(), why)) {
 			if (!g_cellsLogged) {
 				g_cellsLogged = true;
 				log::Line("LS !!!! %s is gone: no per-save file until it is back", why);

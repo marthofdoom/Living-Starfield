@@ -12,7 +12,7 @@ namespace ls::spine
 		Spine g_spine;
 	}
 
-	Spine* Start(std::uintptr_t base, void* dataHandler, std::uint8_t fileIndex, bool works)
+	Spine* Start(std::uintptr_t base, void* dataHandler, bool works)
 	{
 		if (!works || !dataHandler) {
 			g_spine.Start(nullptr);
@@ -38,7 +38,7 @@ namespace ls::spine
 		e.galaxy = reinterpret_cast<void* const*>(at(kData_Galaxy));
 		e.planetState = reinterpret_cast<void* const*>(at(kData_SpinePlanetState));
 		e.calendar = reinterpret_cast<void* const*>(at(kData_SpineCalendar));
-		e.band = std::uint32_t{ fileIndex } << 24 | kBandLocal;
+		e.band = kBandLocal;
 		g_spine.Start(&e);
 		return &g_spine;
 	}

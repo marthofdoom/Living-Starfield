@@ -11,11 +11,11 @@ namespace
 	constexpr std::uint32_t  kCalendar = 0x5FDCDF8, kResetState = 0x5FB5608, kWaitSlot = 0x3A3F1C8;
 	constexpr std::uint32_t  kMakeString = 0x28CBA80, kNoticeSource = 0x14915A0, kSendEvent = 0x22C9300, kReleaseString = 0x28CAEA0, kNoticeVtable = 0x4C7E350;
 
-	Kept Campaign() { return { Global(11), Global(12), Global(13), Global(14), Global(15) }; }
+	Kept Campaign() { return { Get<float>(g_campaign[0], 0x48), Get<float>(g_campaign[1], 0x48), Get<float>(g_campaign[2], 0x48), Get<float>(g_campaign[3], 0x48), Get<float>(g_campaign[4], 0x48) }; }
 	void SetCampaign(const Kept& v)
 	{
 		for (int i = 0; i < 5; ++i) {
-			Put<float>(g_globals[11 + i], 0x48, v[static_cast<std::size_t>(i)]);
+			Put<float>(g_campaign[i], 0x48, v[static_cast<std::size_t>(i)]);
 		}
 	}
 
@@ -860,6 +860,7 @@ namespace
 #include "LoadTestWorld.h"
 #include "LoadTestAbsent.h"
 #include "LoadTestMap.h"
+#include "LoadTestReset.h"
 #ifdef LS_DEV_DENSITYTEST
 #include "LoadTestW6.h"
 #endif
@@ -878,6 +879,7 @@ namespace
 		{ L"files", ScenarioFiles },
 		{ L"retention", ScenarioRetention },
 		{ L"reset", ScenarioReset },
+		{ L"noreset", ScenarioNoReset },
 		{ L"noglobals", ScenarioNoGlobals },
 		{ L"noroute", ScenarioNoRoute },
 		{ L"sites", ScenarioSites },

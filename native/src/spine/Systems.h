@@ -29,7 +29,7 @@ namespace ls::spine
 		void* const* galaxy = nullptr;
 		void* const* planetState = nullptr;
 		void* const* calendar = nullptr;
-		std::uint32_t band = 0;  // form id of the global LS_PresenceBand
+		std::uint32_t band = 0;  // local id of the global LS_PresenceBand in our file, 0 = none
 	};
 
 	struct FormKey  // a form by its plugin's file name (an index into Tables::plugins) and the id inside it

@@ -3,6 +3,7 @@
 #include "HostTest.h"
 
 #include "DataEpoch.h"
+#include "JobGate.h"
 
 #include <atomic>
 #include <string>
@@ -129,7 +130,37 @@ namespace
 	}
 }
 
+namespace
+{
+	void TestGate()
+	{
+		using Step = JobGate::Step;
+		constexpr std::uint8_t kIndex = 0x12;
+		JobGate                gate;
+		gate.Start(4);
+		Check(gate.Next(false, 0, 4, kIndex) == Step::Run && gate.Next(false, 0, 4, kIndex) == Step::Run, "gate: no reset: every frame runs, the first one too");
+		Check(gate.Next(false, 0, 5, kIndex) == Step::Wait && gate.Next(false, 0, 5, kIndex) == Step::Wait && gate.Next(false, 0, 6, kIndex) == Step::RunAfterReset && gate.Reloaded() &&
+		          gate.Next(false, 0, 6, kIndex) == Step::Run,
+			"gate: while the epoch is odd nothing runs; the first run behind it asks everything again, once");
+		Check(gate.Next(false, 0, 10, kIndex) == Step::RunAfterReset && gate.Reloaded() && gate.Next(false, 0, 10, kIndex) == Step::Run,
+			"gate: two whole resets between two runs, nothing of them seen: the epoch alone says so");
+		// New Game Plus: the engine's main thread runs it inside a frame. The plugins are loaded, the galaxy is not there yet.
+		bool held = true;
+		for (const std::uint8_t request : { 0x86, 0x85, 0x82, 0x01 }) {
+			held &= gate.Next(false, request, 12, kIndex) == Step::Wait;
+		}
+		Check(held && gate.Next(false, 0, 12, kIndex) == Step::RunAfterReset && gate.Reloaded(), "gate: the reset's request byte holds the job back until the reset is over, also with the epoch even and moved");
+		Check(gate.Next(false, 0x01, 12, kIndex) == Step::Wait && gate.Next(false, 0, 12, kIndex) == Step::Run, "gate: the byte only holds back: whether there was a reset it does not say");
+		Check(gate.Next(true, 0x01, 12, kIndex) == Step::Wait && gate.Next(false, 0, 12, kIndex) == Step::RunAfterReset && !gate.Reloaded() && gate.Next(false, 0, 12, kIndex) == Step::Run,
+			"gate: a posted reset that keeps the forms: the engine's answer alone, and the forms are the old ones");
+		Check(gate.Next(true, 0x82, 14, DataEpoch::kNotActive) == Step::Wait && gate.Next(false, 0x82, 14, DataEpoch::kNotActive) == Step::Wait &&
+		          gate.Next(false, 0, 14, DataEpoch::kNotActive) == Step::GiveUp,
+			"gate: our file is not in the new plugin list: the job gives up, and not before the reset is over");
+	}
+}
+
 void TestReset()
 {
 	TestEpoch();
+	TestGate();
 }

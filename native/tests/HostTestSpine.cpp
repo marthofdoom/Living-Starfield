@@ -4,6 +4,7 @@
 #include "HostTestCampaign.h"
 
 #include "Clock.h"
+#include "DataEpoch.h"
 #include "SpineTables.h"
 #include "Tunables.h"
 
@@ -235,7 +236,8 @@ namespace
 		e.galaxy = &pGalaxy;
 		e.planetState = &pPlanetState;
 		e.calendar = &pCalendar;
-		e.band = kBandForm;
+		e.band = kBandForm & 0xFFFFFF;
+		g_dataEpoch.SetEsmIndex(kBandForm >> 24);
 		return e;
 	}
 

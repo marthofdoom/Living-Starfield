@@ -1,5 +1,7 @@
 #include "CampaignId.h"
 
+#include "DataEpoch.h"
+
 #include "Log.h"
 
 #include <cstdio>
@@ -75,7 +77,8 @@ namespace ls::save
 	{
 		static constexpr const char* kNames[5] = { "LS_CampaignA", "LS_CampaignB", "LS_CampaignC", "LS_SaveSeq", "LS_SaveKey" };
 		for (std::uint32_t i = 0; i < 5; ++i) {
-			auto* const form = static_cast<std::uint8_t*>(lookup((std::uint32_t{ fileIndex } << 24) | (0x800 + i)));
+			const std::uint32_t id = std::uint32_t{ fileIndex } << 24 | (0x800 + i);
+			auto* const         form = fileIndex == DataEpoch::kNotActive ? nullptr : static_cast<std::uint8_t*>(lookup(id));
 			// Constant or not a global: the save would not carry it.
 			if (!form || game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_Global || (game::At<std::uint32_t>(form, game::kForm_Flags) & game::kFlag_Constant)) {
 				why = kNames[i];

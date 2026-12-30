@@ -25,6 +25,7 @@
 #include "DataEpoch.h"
 #include "FrameGate.h"
 #include "Game.h"
+#include "JobGate.h"
 #include "LandSeats.h"
 #include "LoadWatch.h"
 #include "Log.h"
@@ -150,7 +151,7 @@ namespace
 	std::uint64_t  g_runs = 0;
 	std::uint64_t  g_lastRunMs = 0;
 	bool           g_stopped = false;
-	bool           g_resetSeen = false;
+	JobGate        g_jobGate;
 	std::uint32_t  g_watchLoads = 0;      // loads LoadWatch has seen: a player message is said again after each
 	std::uint32_t  g_seatLoads = 0;       // loads the seat LD2 has counted, up to the last run
 	std::int32_t   g_loadBalance = 0;     // runs in which only LoadWatch saw a load (above 0) or only LD2 (below 0)
@@ -173,24 +174,40 @@ namespace
 		}
 	}
 
+	// The frame job does not run again: the guards would go on with a list of kept sites that no longer grows, and nobody would tell
+	// the player any more that the game's saves are held back.
+	void StopJob()
+	{
+		g_stopped = true;
+		save::GiveUp();
+		travel::GiveUp();
+	}
+
 	void Job()
 	{
-		// While a load is open the state belongs to the load worker. While a posted reset runs, a worker takes the calendar,
-		// the galaxy and the site tables apart; the engine asks the same function before its own frame work (0x1885D77).
+		// While a load is open the state belongs to the load worker. While a reset runs, the calendar, the galaxy and the site tables are
+		// taken apart, and in a full one every form; the engine asks the same function before its own frame work (0x1885D77).
 		// Before anything else, the options poll included (Docs/PLAN-STARTER.md 4.3 step 1).
 		if (save::LoadOpen()) {
 			return;
 		}
-		if (reinterpret_cast<game::ResetRunningFn>(Base() + kChecks[kFn_ResetRunning].At())()) {
-			g_resetSeen = true;
+		const bool running = reinterpret_cast<game::ResetRunningFn>(Base() + kChecks[kFn_ResetRunning].At())();
+		switch (g_jobGate.Next(running, game::ResetRequest(Global<const std::uint8_t* const volatile>(kData_MainObject)), g_dataEpoch.Epoch(), g_dataEpoch.EsmIndex())) {
+		case JobGate::Step::Wait: return;
+		case JobGate::Step::GiveUp:
+			StopJob();
+			log::Line("LS !!!! %s is not active after the game loaded its data again: nothing more is applied until the game restarts", kEsmName);
 			return;
-		}
-		if (g_resetSeen) {
-			g_resetSeen = false;
+		case JobGate::Step::RunAfterReset:
 			g_lastRunMs = GetTickCount64();  // the pause was the reset's: no gap for the load watch
+			if (g_jobGate.Reloaded()) {
+				log::Line("LS the game has loaded its data again: %s index=%02X", kEsmName, g_dataEpoch.EsmIndex());
+			}
 			spine::OnReset();
 			travel::OnReset();
 			log::Line("LS a game reset has ended");
+			break;
+		case JobGate::Step::Run: break;
 		}
 		++g_runs;
 		const std::uint64_t now = GetTickCount64();
@@ -239,7 +256,10 @@ namespace
 #endif
 		if (g_runs == 1 || forced || g_runs % 15 == 0) {
 			const apply::Reason reason = g_runs == 1 ? apply::Reason::DataLoad : (forced ? apply::Reason::Load : apply::Reason::Poll);
-			const bool          onTarget = apply::Poll(reason, g_runs, now, g_watch.armed, override_, logFound);
+			if (!seats::Installed(seats::kGroup_Reset)) {
+				g_dataEpoch.SetEsmIndex(FindEsmIndex());  // nobody else would see that the game has loaded its data again
+			}
+			const bool onTarget = apply::Poll(reason, g_runs, now, g_watch.armed, override_, logFound);
 			(void)onTarget;
 			save::SetOptions(apply::OptionsText());
 #ifdef LS_DEV_DENSITYTEST
@@ -263,9 +283,7 @@ namespace
 			try {
 				Job();
 			} catch (...) {
-				g_stopped = true;
-				save::GiveUp();  // the guards would go on with a list of kept sites that no longer grows
-				travel::GiveUp();  // nobody would tell the player any more that the game's saves are held back
+				StopJob();
 				log::Line("LS !!!! the frame job failed (C++ exception): no more settings are applied until the game restarts, and every site is kept; mode=amnesty backfill=1");
 			}
 		}
@@ -343,9 +361,9 @@ namespace
 				log::Line("LS !!!! no travel time in this session: %s", seats::WithoutRefused(line));
 			}
 		});
-		spine::Spine* const spine = spine::Start(Base(), dataHandler, index, world);
+		spine::Spine* const spine = spine::Start(Base(), dataHandler, world);
 		sites::Ledger* const sites = sites::Start(Base(), dataHandler, ledger, count, markers);
-		if (!save::Start(Base(), options::g_engine.lookupForm, index, sites, spine, travel::SiteTrips(), &sites::Map(), why)) {
+		if (!save::Start(Base(), options::g_engine.lookupForm, sites, spine, travel::SiteTrips(), &sites::Map(), why)) {
 			seats::Refuse(seats::kGroup_Save, (std::string("the global ") + why + " of " + kEsmName + " is not there").c_str());
 		}
 		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
@@ -367,7 +385,6 @@ namespace
 			dev::Disarm("a dev check failed at data load (see the line above)");  // no seat, and no console line from the automated run
 		}
 #endif
-		options::g_engine.index = index;
 		std::uint32_t options = 0;
 		for (std::uint32_t i = 0; i < limits::kOptionCount; ++i) {
 			float v = 0;
@@ -376,6 +393,7 @@ namespace
 		bool yes = false;
 		options += options::ReadYesNo(limits::kTravelTimeOption, yes) == options::Read::Ok;
 		save::LogCampaign();
+		g_jobGate.Start(g_dataEpoch.Epoch());
 		g_state.tasks->AddTaskPermanent(&g_task);
 		log::Line("LS READY version=%s game=%u.%u.%u.%u checks=%u/%u patches=%u esm=%s index=%02X options=%u main.tid=%u", LS_VERSION_TEXT, kGameVersion[0],
 			kGameVersion[1], kGameVersion[2], kGameVersion[3], g_state.checks, g_state.checks, g_state.patches, kEsmName, index, options,

@@ -44,7 +44,7 @@ fi
 echo "ok   only core/PatchMemory.cpp names VirtualProtect; only core/Seats.cpp calls ReplaceBytes"
 # MIT only: the one third-party header is SFSE's PluginAPI.h.
 if grep -rhoE '#include *[<"][^>"]+[>"]' "$HERE/src" --include='*.cpp' --include='*.h' | sort -u \
-	| grep -vE '"(AddressLibrary|Apply|CampaignId|Charge|Checks|Clock|ConsolePeek|CoSave|DataEpoch|Dev|DevInternal|DevTable|Factions|Files|FormDisk|FormRef|FrameGate|Game|GroupRows|Identity|LandSeats|Landing|Ledger|LoadGuard|LoadWatch|Log|MapView|Notice|Options|PairWrite|Patch|PluginAPI|ProtectedSet|Records|Ring|Rules|SaveFiles|SaveSeats|SeatTable|Seats|Session|SettingLimits|SiteSeats|Spine|SpineSeats|SpineTables|Store|Systems|Thunks|Tick|Travel|TravelSeats|Tunables|Version|Watcher|WorldRecords)\.h"' \
+	| grep -vE '"(AddressLibrary|Apply|CampaignId|Charge|Checks|Clock|ConsolePeek|CoSave|DataEpoch|Dev|DevInternal|DevTable|Factions|Files|FormDisk|FormRef|FrameGate|Game|GroupRows|Identity|JobGate|LandSeats|Landing|Ledger|LoadGuard|LoadWatch|Log|MapView|Notice|Options|PairWrite|Patch|PluginAPI|ProtectedSet|Records|Ring|Rules|SaveFiles|SaveSeats|SeatTable|Seats|Session|SettingLimits|SiteSeats|Spine|SpineSeats|SpineTables|Store|Systems|Thunks|Tick|Travel|TravelSeats|Tunables|Version|Watcher|WorldRecords)\.h"' \
 	| grep -vE '<[a-z_]+>|<(Windows|ShlObj|Psapi|bcrypt|intrin)\.h>'; then
 	echo "FAIL an include that is not ours, SFSE's PluginAPI.h, Windows or the C++ library"; exit 1
 fi

@@ -1,5 +1,7 @@
 #include "Options.h"
 
+#include "DataEpoch.h"
+
 #include <cstring>
 
 namespace ls::options
@@ -11,7 +13,8 @@ namespace ls::options
 		// The kind byte is read every poll: an option of the other kind reads garbage (plan 4.6).
 		Read FindOption(std::uint32_t local, std::int8_t kind, std::uint8_t*& form)
 		{
-			form = g_engine.index == game::kNotLoaded ? nullptr : static_cast<std::uint8_t*>(g_engine.lookupForm((std::uint32_t{ g_engine.index } << 24) | local));
+			const std::uint8_t index = g_dataEpoch.EsmIndex();
+			form = index == DataEpoch::kNotActive ? nullptr : static_cast<std::uint8_t*>(g_engine.lookupForm((std::uint32_t{ index } << 24) | local));
 			if (!form) {
 				return Read::Missing;
 			}

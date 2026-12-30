@@ -1,5 +1,6 @@
 #include "Spine.h"
 
+#include "DataEpoch.h"
 #include "Log.h"
 
 #include <algorithm>
@@ -153,7 +154,8 @@ namespace ls::spine
 
 	void Spine::StoreBand(std::uint8_t level, const Book& book)
 	{
-		void* const global = engine_.band ? engine_.forms.lookupForm(engine_.band) : nullptr;
+		const std::uint8_t index = g_dataEpoch.EsmIndex();
+		void* const        global = engine_.band && index != DataEpoch::kNotActive ? engine_.forms.lookupForm(std::uint32_t{ index } << 24 | engine_.band) : nullptr;
 		if (global && At<std::uint8_t>(global, game::kForm_Type) == game::kType_Global) {
 			void* const value = static_cast<std::uint8_t*>(global) + game::kGlobal_Value;
 			bandCell_.store(value, std::memory_order_release);
