@@ -74,6 +74,8 @@ off for exploring and visiting, whichever side they are on.
    war; the story layer remembers it.
 5. **Leads** (approved): logs, charts and talk at a place point to other places; facility logs and routes sell like
    survey data.
+   Any place a lead points to is a **denser, high-value location** (marth): a hub core, not a lone site, so following a
+   lead always pays off.
 
 ## 5. Roles to fill (research in progress)
 
