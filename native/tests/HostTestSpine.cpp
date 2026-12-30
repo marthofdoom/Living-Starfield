@@ -405,11 +405,8 @@ static void TestTables()
 		r.spine.OnReset();
 		r.Frame();
 		const bool again = r.g.walks == 2;
-		Form other;
-		r.g.pCalendar = &other;
 		r.Frame();
-		r.Frame();
-		Check(none && still && once && kept && again && r.g.walks == 3, "world: a null galaxy or calendar: nothing asked; made once, and again after a game reset or with another calendar; a null planet state is no body");
+		Check(none && still && once && kept && again && r.g.walks == 2, "world: a null galaxy or calendar: nothing asked; made once, and again after a game reset; a null planet state is no body");
 	}
 	{
 		Spine s;
@@ -620,6 +617,60 @@ static void TestBand()
 	c.s.GiveUp();
 	Check(failed && again && raced && found && reset && none && back && g.Band() == 0 && !g.badLock,
 		"world: the band after a failed load, a load that begins while it is stored, a game reset, without a calendar, and when the frame job ends");
+}
+
+// A full reset: the band global is released and made anew, here under another index of our file.
+static void TestBandReset()
+{
+	Run                 r;
+	static spine::Spine* s_spine;
+	static std::uint8_t  s_index;
+	s_spine = &r.spine;
+	s_index = kBandForm >> 24;
+	g_dataEpoch.Start([]() -> std::uint8_t { return s_index; });
+	g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Save, nullptr, nullptr);
+	g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Spine, [] { s_spine->DropBand(); }, nullptr);
+	r.g.On(kMars);
+	r.Frame();
+	const bool before = r.g.Band() == 2;
+	const auto old = std::move(r.g.forms[kBandForm]);
+	r.g.forms.erase(kBandForm);
+	const auto untouched = [&] { return std::all_of(std::begin(old->b), std::end(old->b), [](std::uint8_t x) { return x == 0xDD; }); };
+	g_dataEpoch.Before();
+	std::memset(old->b, 0xDD, sizeof(old->b));
+	r.spine.ForgetBand();  // a load, or the frame job's end
+	r.spine.OnReset();
+	r.Frame();
+	const bool   away = untouched();
+	constexpr std::uint32_t kNew = 0x15000805;
+	Form* const  now = r.g.Make(kNew, game::kType_Global);
+	Form* const  foreign = r.g.Make(kBandForm, game::kType_Global);
+	SetLe(foreign->b + game::kGlobal_Value, 7.0f);
+	s_index = 0x15;
+	g_dataEpoch.After();
+	const auto value = [](const Form* f) { return game::At<float>(f->b, game::kGlobal_Value); };
+	r.spine.OnReset();
+	const bool unknown = value(now) == 0;
+	r.Frame();
+	Check(before && away && unknown && value(now) == 2 && value(foreign) == 7 && untouched(),
+		"world: a full reset: the released band global is not written to again; the next frame finds the new one, not another file's global under our old index");
+	// The forms go between the lookup and the store.
+	r.g.On(kLuna);
+	bool gone = false;
+	r.g.onLookup = [&](std::uint32_t id) {
+		if (id == kNew && !gone) {
+			gone = true;
+			g_dataEpoch.Before();
+		}
+	};
+	r.Frame();
+	r.g.onLookup = nullptr;
+	const float left = value(now);
+	r.spine.ForgetBand();
+	Check(gone && left == 2 && value(now) == 2, "world: the band global goes while the frame looks it up: nothing is written to it");
+	g_dataEpoch.After();
+	s_index = kBandForm >> 24;
+	g_dataEpoch.Start([]() -> std::uint8_t { return s_index; });
 }
 
 // ---------------------------------------------------------------- ticks through whole campaigns
@@ -836,6 +887,7 @@ void TestSpine()
 	TestPlayer();
 	TestReturn();
 	TestBand();
+	TestBandReset();
 	TestTicks();
 	TestEventOrder();
 	TestLoadOrder();

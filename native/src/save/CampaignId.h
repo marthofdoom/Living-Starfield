@@ -27,14 +27,17 @@ namespace ls::save
 	bool          ParseFileName(const std::string& name, std::uint32_t& seq, std::uint32_t& key);  // exactly that form
 	std::uint64_t Fnv1a64(const std::uint8_t* data, std::size_t size);
 
-	// The value cells of the five globals. The frame job looks the forms up again at every run (a game reset reads the
-	// records again in place); the save and load threads use the cells it left, because they may not call the engine.
+	// The value cells of the five globals. The frame job looks the forms up again at every run; the save and load threads use the
+	// cells it left, because they may not call the engine. A full game reset releases the forms and makes new ones: its seats have
+	// the cells forgotten before, and found again behind it (core/DataEpoch.h), since a load may follow before any frame.
 	class Cells
 	{
 	public:
-		// `why` names the first global that is not there or is not one.
+		// The frame job and data load. `why` names the first global that is not there or is not one; empty when the forms went away
+		// meanwhile: then nothing is kept, and the next run asks again.
 		bool Refresh(game::LookupFormFn lookup, std::uint8_t fileIndex, const char*& why);
-		void Forget();
+		void Renew(game::LookupFormFn lookup, std::uint8_t fileIndex);  // DataEpoch::LoadFn: behind the plugin loader
+		void Forget();                                                  // DataEpoch::DropFn
 		bool Ready() const { return ready_.load(std::memory_order_acquire); }
 
 		using Raw = float[5];
@@ -44,6 +47,9 @@ namespace ls::save
 		void Write(const Ids& ids) const;
 
 	private:
+		static bool Find(game::LookupFormFn lookup, std::uint8_t fileIndex, std::uint8_t* (&cells)[5], const char*& why);
+		void        Store(std::uint8_t* const (&cells)[5]);
+
 		std::atomic<std::uint8_t*> cell_[5] = {};
 		std::atomic<bool>          ready_{ false };
 	};

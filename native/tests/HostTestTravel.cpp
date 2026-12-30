@@ -467,10 +467,8 @@ static void TestStarted()
 		Check(Near(r.Moved(kNeon), 20 + 10) && Logged("kind=route ly=30.000"), "travel: a jump to a station, then a flight to a planet there: the jump's legs, once");
 	}
 	{
-		// What moves the player without a trip: a load, a new game, a New Game Plus start (a new campaign, a game reset, or
-		// a galaxy and a calendar that are others).
+		// What moves the player without a trip: a load, a new game, a New Game Plus start (a new campaign, a game reset).
 		Run        r;
-		int        other = 0;
 		const auto still = [&](const char* what, auto&& change) {
 			r.Moved(kEarth);
 			r.g.calls.clear();
@@ -482,11 +480,6 @@ static void TestStarted()
 		still("travel: a load places the player: nothing", [&] { ++r.world.loads; });
 		still("travel: a new game or New Game Plus start (a new campaign) places the player: nothing", [&] { ++r.world.states; });
 		still("travel: the same after a game reset", [&] { r.watcher.OnReset(); });
-		still("travel: the same when the galaxy is another one", [&] { r.g.pGalaxy = &other; });
-		still("travel: the same when the calendar is another one", [&] {
-			static Game g2;
-			r.g.pCalendar = g2.pCalendar;
-		});
 	}
 	{
 		Run r(true, Charged::StarMapOnly);

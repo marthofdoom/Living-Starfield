@@ -1,13 +1,19 @@
 // A full game reset on Linux: the data epoch, and what keeps a form pointer across the release of all forms and the plugin loader
 // (Docs/PLAN-STARTER.md 4.3).
 #include "HostTest.h"
+#include "HostTestCampaign.h"
 
 #include "DataEpoch.h"
 #include "JobGate.h"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstring>
+#include <map>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace ls;
 
@@ -159,8 +165,154 @@ namespace
 	}
 }
 
+// ---------------------------------------------------------------- the campaign globals
+
+namespace
+{
+	using hosttest::Campaigns;
+	using hosttest::What;
+	using save::SaveReport;
+	using save::SetLe;
+
+	// The game's forms by id. A released one keeps its memory here, filled with 0xDD: whoever writes to it is seen.
+	struct Forms
+	{
+		std::map<std::uint32_t, hosttest::Globals*> files;  // by the index of the file: its five globals
+		std::vector<std::uint32_t>                  asked;
+		bool                                        away = false;
+	};
+	Forms                g_world;
+	hosttest::Campaigns* g_campaigns = nullptr;
+	std::uint8_t         g_ourIndex = 0x12;
+	void*                Lookup(std::uint32_t id)
+	{
+		g_world.asked.push_back(id);
+		const auto at = g_world.files.find(id >> 24);
+		return g_world.away || at == g_world.files.end() || (id & 0xFFFFFF) - 0x800 > 4 ? nullptr : at->second->form[(id & 0xFFFFFF) - 0x800];
+	}
+	void Release(hosttest::Globals& forms)
+	{
+		std::memset(forms.form, 0xDD, sizeof(forms.form));
+		g_world.away = true;
+	}
+	bool Untouched(const hosttest::Globals& forms)
+	{
+		const auto* const b = &forms.form[0][0];
+		return std::all_of(b, b + sizeof(forms.form), [](std::uint8_t x) { return x == 0xDD; });
+	}
+	// What the frame job does first.
+	bool Refresh(Campaigns& c, const char*& why) { return c.s.cells.Refresh(&Lookup, g_dataEpoch.EsmIndex(), why); }
+
+	void TestGlobals()
+	{
+		using hosttest::Globals;
+		Campaigns c;
+		g_campaigns = &c;
+		static Globals first, second, third, foreign;
+		first.Init(0x12);
+		g_world = Forms{};
+		g_world.files = { { 0x12, &first } };
+		g_ourIndex = 0x12;
+		g_dataEpoch.Start([]() -> std::uint8_t { return g_ourIndex; });
+		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Save, [] { g_campaigns->s.cells.Forget(); }, [](std::uint8_t index) { g_campaigns->s.cells.Renew(&Lookup, index); });
+		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Spine, nullptr, nullptr);
+		const char* why = "";
+		bool        ok = Refresh(c, why);
+		c.Frame();
+		SaveReport r = c.s.PreSave(c.Now());
+		const auto kept = first.All();
+		ok &= r.what == What::Written && kept[3] == 1 && c.files.writes == 1;
+
+		// Quit to the main menu, then a load before the job has run once.
+		g_dataEpoch.Before();
+		Release(first);
+		c.s.PreLoad();
+		const bool notZeroed = Untouched(first);  // a failed load would put back what it read there
+		c.s.EndFailedLoad();
+		r = c.s.PreSave(c.Now());
+		const bool away = notZeroed && !c.s.cells.Ready() && !Refresh(c, why) && !*why && Untouched(first) && r.what == What::NotInStep && c.files.writes == 1;
+		second.Init(0x12);
+		second.Set({ 9, 9, 9, 9, 9 });  // so that the zeros below are seen to be written
+		g_world.files = { { 0x12, &second } };
+		g_world.away = false;
+		g_dataEpoch.After();
+		c.s.PreLoad();
+		const bool zeroed = second.All() == hosttest::kNoGlobals && Untouched(first);
+		second.Set(kept);
+		c.s.LoadDone();
+		const bool frame = Refresh(c, why);
+		c.Frame();
+		r = c.s.PreSave(c.Now());
+		Check(ok && away && zeroed && frame && r.what == What::Written && r.seq == 2 && c.files.writes == 2 && second.Get(3) == 2 && Untouched(first),
+			"globals: while the forms are away nothing is written and nothing asked for; a load right behind the reset zeroes the new globals; nobody touches the released ones");
+
+		// Another plugin list: ours is at 0x15 now, and at 0x12 is a file that has globals with the same local ids.
+		g_dataEpoch.Before();
+		Release(second);
+		third.Init(0x15);
+		foreign.Init(0x12);
+		foreign.Set({ 41, 42, 43, 44, 45 });
+		g_world.files = { { 0x12, &foreign }, { 0x15, &third } };
+		g_world.away = false;
+		g_world.asked.clear();
+		g_ourIndex = 0x15;
+		g_dataEpoch.After();
+		c.s.PreLoad();
+		third.Set(kept);
+		c.s.LoadDone();
+		const bool found = Refresh(c, why);
+		c.Frame();
+		r = c.s.PreSave(c.Now());
+		Check(found && r.what == What::Written && third.Get(3) == 2 && foreign.All() == std::array<float, 5>{ 41, 42, 43, 44, 45 } && Untouched(second) && !g_world.asked.empty() &&
+		          std::all_of(g_world.asked.begin(), g_world.asked.end(), [](std::uint32_t id) { return id >> 24 == 0x15; }),
+			"globals: with another plugin list ours are found under the new index, and another file's globals under the old one are left alone");
+
+		// A form with another id than the one asked for is not ours.
+		SetLe(third.form[2] + game::kForm_Id, std::uint32_t{ 0x12000802 });
+		const bool other = !Refresh(c, why) && std::strcmp(why, "LS_CampaignC") == 0 && !c.s.cells.Ready();
+		SetLe(third.form[2] + game::kForm_Id, std::uint32_t{ 0x15000802 });
+		Check(other && Refresh(c, why), "globals: a form that carries another id than the one asked for is refused");
+
+		// The reset begins while the job looks the globals up.
+		const auto racing = [](std::uint32_t id) -> void* {
+			void* const form = Lookup(id);
+			if ((id & 0xFFFFFF) == 0x804) {
+				g_dataEpoch.Before();
+				Release(third);
+			}
+			return form;
+		};
+		const bool raced = !c.s.cells.Refresh(racing, 0x15, why) && !*why && !c.s.cells.Ready();
+		c.s.PreLoad();
+		const bool noZeros = Untouched(third);
+		c.s.EndFailedLoad();
+		Check(raced && noZeros && Untouched(third), "globals: the forms go while the job looks them up: none is kept, and it is not called missing");
+
+		// The new plugin list has not got our file.
+		g_world.files = { { 0x12, &foreign } };
+		g_world.away = false;
+		g_world.asked.clear();
+		g_ourIndex = DataEpoch::kNotActive;
+		const int writes = c.files.writes;
+		g_dataEpoch.After();
+		JobGate gate;
+		gate.Start(g_dataEpoch.Epoch() - 2);
+		const bool gives = gate.Next(false, 0, g_dataEpoch.Epoch(), g_dataEpoch.EsmIndex()) == JobGate::Step::GiveUp;
+		c.s.PreLoad();
+		c.s.LoadDone();
+		c.s.GiveUp();
+		r = c.s.PreSave(c.Now());
+		Check(gives && !c.s.cells.Ready() && !Refresh(c, why) && r.what == What::NotInStep && c.files.writes == writes && g_world.asked.empty() && Untouched(third) &&
+		          foreign.All() == std::array<float, 5>{ 41, 42, 43, 44, 45 },
+			"globals: without our file no form is asked for, no save gets a file, and the job gives up");
+		g_ourIndex = 0x12;
+		g_dataEpoch.Start([]() -> std::uint8_t { return g_ourIndex; });
+	}
+}
+
 void TestReset()
 {
 	TestEpoch();
 	TestGate();
+	TestGlobals();
 }

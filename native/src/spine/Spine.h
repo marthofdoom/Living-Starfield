@@ -10,7 +10,7 @@
 // reset, the ticks up to the clock's hour, the body the player is on, the band global. No OS call; the engine is reached
 // through the pointers of Engine only. SpineSeats.cpp puts it into the DLL.
 //
-// Threads: the frame job only, except ForgetBand. The engine is asked with no lock of ours held; every change of the state
+// Threads: the frame job only, except ForgetBand and DropBand. The engine is asked with no lock of ours held; every change of the state
 // with the state lock.
 //
 // The band global is the level of the body whose surface is loaded, or 0: not known. It is 0 from the begin of a load or the
@@ -45,6 +45,8 @@ namespace ls::spine
 		// No level is known until the next frame: a load begins (the load worker, after the count of loads begun has gone up),
 		// or the frame job will not run again.
 		void ForgetBand() { BandUnknown(); }
+		// DataEpoch::DropFn: the global is about to be released. The next frame that knows a level finds the new one; that starts at 0.
+		void DropBand() { bandCell_.store(nullptr, std::memory_order_seq_cst); }
 		void Frame(Book& book);
 
 		const Tables& World() const { return tables_; }
@@ -65,10 +67,8 @@ namespace ls::spine
 		Tables      tables_;
 		Store       store_;
 		bool        due_ = true;          // the tables are to be made
-		const void* galaxy_ = nullptr;    // compared only: another one, or another calendar, is a reset this job did not see
-		const void* calendar_ = nullptr;
 
-		std::atomic<void*> bandCell_{ nullptr };  // the value of the global, as the last frame that stored it found it
+		std::atomic<void*> bandCell_{ nullptr };  // the value of the global, as the last frame that stored it found it (DataEpoch::Keep)
 
 		// The body whose surface is loaded. In orbit there is none: the last one stays.
 		bool          onBody_ = false;           // now

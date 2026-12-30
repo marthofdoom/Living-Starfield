@@ -21,6 +21,10 @@ namespace ls::save
 	void OnLoadFailed();  // seat LD2, the original answered false or was left by an exception
 	void OnLoadDone();    // seat LD1, after the original
 
+	// --- the thunks of group S-reset, for DataEpoch: the campaign globals ---
+	void DropForms();
+	void RenewForms(std::uint8_t fileIndex);
+
 	// --- the site thunks and event sinks, any thread ---
 	bool Amnesty();  // also while a load is open
 

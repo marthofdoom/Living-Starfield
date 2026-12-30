@@ -211,6 +211,9 @@ namespace ls::save
 		PushLoad(Event::Kind::LoadEnd);
 	}
 
+	void DropForms() { g_session.cells.Forget(); }
+	void RenewForms(std::uint8_t fileIndex) { g_session.cells.Renew(g_lookup, fileIndex); }
+
 	// ---------------------------------------------------------------- the frame job
 
 	bool          Amnesty() { return g_session.CurrentMode() == Mode::Amnesty; }
@@ -271,7 +274,7 @@ namespace ls::save
 	{
 		const char* why = "";
 		if (!g_session.cells.Refresh(g_lookup, g_dataEpoch.EsmIndex(), why)) {
-			if (!g_cellsLogged) {
+			if (*why && !g_cellsLogged) {
 				g_cellsLogged = true;
 				log::Line("LS !!!! %s is gone: no per-save file until it is back", why);
 			}

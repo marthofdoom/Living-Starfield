@@ -73,29 +73,69 @@ namespace ls::save
 		return h;
 	}
 
-	bool Cells::Refresh(game::LookupFormFn lookup, std::uint8_t fileIndex, const char*& why)
+	bool Cells::Find(game::LookupFormFn lookup, std::uint8_t fileIndex, std::uint8_t* (&cells)[5], const char*& why)
 	{
 		static constexpr const char* kNames[5] = { "LS_CampaignA", "LS_CampaignB", "LS_CampaignC", "LS_SaveSeq", "LS_SaveKey" };
 		for (std::uint32_t i = 0; i < 5; ++i) {
 			const std::uint32_t id = std::uint32_t{ fileIndex } << 24 | (0x800 + i);
 			auto* const         form = fileIndex == DataEpoch::kNotActive ? nullptr : static_cast<std::uint8_t*>(lookup(id));
 			// Constant or not a global: the save would not carry it.
-			if (!form || game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_Global || (game::At<std::uint32_t>(form, game::kForm_Flags) & game::kFlag_Constant)) {
+			if (!form || game::At<std::uint8_t>(form, game::kForm_Type) != game::kType_Global || game::At<std::uint32_t>(form, game::kForm_Id) != id ||
+				(game::At<std::uint32_t>(form, game::kForm_Flags) & game::kFlag_Constant)) {
 				why = kNames[i];
-				ready_.store(false, std::memory_order_release);
 				return false;
 			}
-			cell_[i].store(form + game::kGlobal_Value, std::memory_order_relaxed);
+			cells[i] = form + game::kGlobal_Value;
 		}
-		ready_.store(true, std::memory_order_release);
 		return true;
+	}
+
+	void Cells::Store(std::uint8_t* const (&cells)[5])
+	{
+		for (std::uint32_t i = 0; i < 5; ++i) {
+			cell_[i].store(cells[i], std::memory_order_seq_cst);
+		}
+		ready_.store(true, std::memory_order_seq_cst);
+	}
+
+	bool Cells::Refresh(game::LookupFormFn lookup, std::uint8_t fileIndex, const char*& why)
+	{
+		std::uint8_t* cells[5] = {};
+		bool          all = false;
+		const auto    find = [&] {
+			all = Find(lookup, fileIndex, cells, why);
+			return true;
+		};
+		const auto store = [&] {
+			if (all) {
+				Store(cells);
+			} else {
+				ready_.store(false, std::memory_order_seq_cst);
+			}
+		};
+		if (!g_dataEpoch.Keep(find, store, [&] { Forget(); })) {
+			why = "";
+			return false;
+		}
+		return all;
+	}
+
+	void Cells::Renew(game::LookupFormFn lookup, std::uint8_t fileIndex)
+	{
+		std::uint8_t* cells[5] = {};
+		const char*   why = "";
+		if (Find(lookup, fileIndex, cells, why)) {
+			Store(cells);
+		} else {
+			Forget();
+		}
 	}
 
 	void Cells::Forget()
 	{
-		ready_.store(false, std::memory_order_release);
+		ready_.store(false, std::memory_order_seq_cst);
 		for (auto& cell : cell_) {
-			cell.store(nullptr, std::memory_order_relaxed);
+			cell.store(nullptr, std::memory_order_seq_cst);
 		}
 	}
 

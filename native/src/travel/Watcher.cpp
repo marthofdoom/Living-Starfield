@@ -144,10 +144,8 @@ namespace ls::travel
 		std::uint32_t body = 0;
 		engine_.body(&body);
 		Notice(now.on);  // after the body: a flight is marked before it arrives
-		if (now.world != world_ || *engine_.galaxy != galaxy_ || calendar != calendar_) {
+		if (now.world != world_) {
 			world_ = now.world;
-			galaxy_ = *engine_.galaxy;
-			calendar_ = calendar;
 			have_ = false;
 			candidate_ = 0;
 		}

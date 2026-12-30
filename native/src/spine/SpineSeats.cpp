@@ -44,5 +44,6 @@ namespace ls::spine
 	}
 
 	void OnReset() { g_spine.OnReset(); }
+	void DropForms() { g_spine.DropBand(); }
 	bool HasTables() { return !g_spine.World().systems.empty(); }
 }

@@ -880,6 +880,7 @@ namespace
 		{ L"retention", ScenarioRetention },
 		{ L"reset", ScenarioReset },
 		{ L"noreset", ScenarioNoReset },
+		{ L"reload", ScenarioReload },
 		{ L"noglobals", ScenarioNoGlobals },
 		{ L"noroute", ScenarioNoRoute },
 		{ L"sites", ScenarioSites },

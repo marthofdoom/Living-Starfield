@@ -22,7 +22,6 @@ namespace ls::spine
 		rules_ = rules;
 		tables_ = Tables{};
 		due_ = true;
-		galaxy_ = calendar_ = nullptr;
 		bandCell_.store(nullptr, std::memory_order_relaxed);
 		Renew();
 	}
@@ -39,12 +38,10 @@ namespace ls::spine
 	// Null while the game resets (4.3): then nothing is asked and nothing runs in this frame.
 	bool Spine::TablesReady(const Book& book)
 	{
-		const void* const galaxy = Pointer(engine_.galaxy);
-		const void* const calendar = Pointer(engine_.calendar);
-		if (!galaxy || !calendar) {
+		if (!Pointer(engine_.galaxy) || !Pointer(engine_.calendar)) {
 			return false;
 		}
-		if (due_ || galaxy != galaxy_ || calendar != calendar_) {
+		if (due_) {
 			Renew();
 			const std::uint64_t begun = book.micros();
 			Build(engine_, tables_);
@@ -53,8 +50,6 @@ namespace ls::spine
 				log::Line("LS !!!! spine tables empty: no world state in this session, its hours wait; saves and sites are not affected");
 			}
 			due_ = false;
-			galaxy_ = galaxy;
-			calendar_ = calendar;
 		}
 		return !tables_.systems.empty();
 	}
@@ -154,11 +149,16 @@ namespace ls::spine
 
 	void Spine::StoreBand(std::uint8_t level, const Book& book)
 	{
-		const std::uint8_t index = g_dataEpoch.EsmIndex();
-		void* const        global = engine_.band && index != DataEpoch::kNotActive ? engine_.forms.lookupForm(std::uint32_t{ index } << 24 | engine_.band) : nullptr;
-		if (global && At<std::uint8_t>(global, game::kForm_Type) == game::kType_Global) {
-			void* const value = static_cast<std::uint8_t*>(global) + game::kGlobal_Value;
-			bandCell_.store(value, std::memory_order_release);
+		void*      value = nullptr;
+		const auto find = [&] {
+			const std::uint8_t  index = g_dataEpoch.EsmIndex();
+			const std::uint32_t id = std::uint32_t{ index } << 24 | engine_.band;
+			void* const         global = engine_.band && index != DataEpoch::kNotActive ? engine_.forms.lookupForm(id) : nullptr;
+			const bool          good = global && At<std::uint8_t>(global, game::kForm_Type) == game::kType_Global && At<std::uint32_t>(global, game::kForm_Id) == id;
+			value = good ? static_cast<std::uint8_t*>(global) + game::kGlobal_Value : nullptr;
+			return good;
+		};
+		if (g_dataEpoch.Keep(find, [&] { bandCell_.store(value, std::memory_order_seq_cst); }, [&] { DropBand(); })) {
 			if (game::LoadF(value) != level) {
 				game::StoreF(value, level);
 				log::Line("LS presence band %u (body %08X)", unsigned{ level }, body_);

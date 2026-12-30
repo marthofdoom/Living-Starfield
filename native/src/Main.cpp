@@ -201,11 +201,14 @@ namespace
 		case JobGate::Step::RunAfterReset:
 			g_lastRunMs = GetTickCount64();  // the pause was the reset's: no gap for the load watch
 			if (g_jobGate.Reloaded()) {
-				log::Line("LS the game has loaded its data again: %s index=%02X", kEsmName, g_dataEpoch.EsmIndex());
+				log::Line("LS data loaded again index=%02X", g_dataEpoch.EsmIndex());
 			}
 			spine::OnReset();
 			travel::OnReset();
 			log::Line("LS a game reset has ended");
+#ifdef LS_DEV_DENSITYTEST
+			dev::LogForm();
+#endif
 			break;
 		case JobGate::Step::Run: break;
 		}
@@ -217,6 +220,11 @@ namespace
 		const std::uint32_t mainThread = *Global<std::uint32_t>(kData_EngineMainThread);
 		seats::LogObserved(mainThread);
 		save::LogEvents(mainThread);
+#ifdef LS_DEV_DENSITYTEST
+		if (g_runs == 1) {
+			dev::LogForm();
+		}
+#endif
 		const bool  saving = seats::Installed(seats::kGroup_Save) && !seats::Observing();
 		bool        forced = false;
 		auto* const manager = *Global<std::uint8_t*>(kData_SaveLoadManager);
@@ -366,6 +374,8 @@ namespace
 		if (!save::Start(Base(), options::g_engine.lookupForm, sites, spine, travel::SiteTrips(), &sites::Map(), why)) {
 			seats::Refuse(seats::kGroup_Save, (std::string("the global ") + why + " of " + kEsmName + " is not there").c_str());
 		}
+		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Save, &save::DropForms, &save::RenewForms);
+		g_dataEpoch.Subscribe(DataEpoch::kSubscriber_Spine, &spine::DropForms, nullptr);
 		g_state.patches = seats::Install(g_state.library, g_state.library_image);  // before the task: its first run finds them
 		if (seats::Installed(seats::kGroup_Save)) {
 			save::Open();

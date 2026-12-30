@@ -32,6 +32,9 @@ namespace ls::dev
 	// The frame job, every gated run, before the poll: drains the ring into DT lines, frame and memory windows, steps,
 	// and the automated run (AutoRun.cpp).
 	void OnFrame(std::uint64_t runs, std::uint64_t ms, std::uint32_t mainTid);
+	// The first run, and the first one behind each reset (Docs/PLAN-STARTER.md 12.4, step R2): `LS dev form 800`, where our first
+	// campaign global lies now, and what is at the place it had before.
+	void LogForm();
 	void OnLoadSeen(swl::LoadSeen seen, std::uint64_t ms);
 	// The current step's density targets, or null (no ini, or no step started yet: then the sliders apply).
 	const apply::DensityOverride* Override();

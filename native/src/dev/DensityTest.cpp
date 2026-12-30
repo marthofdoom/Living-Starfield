@@ -1,5 +1,6 @@
 // Dev build only (LS_DEV_DENSITYTEST): the measurement side of the density breaking-point test
 // (Docs/PLAN-DENSITY-CHANCES.md 6.2 and 6.3). Main thread only: everything here runs in the gated frame job.
+#include "DataEpoch.h"
 #include "Dev.h"
 #include "DevInternal.h"
 #include "Game.h"
@@ -274,6 +275,23 @@ namespace ls::dev
 			AutoTick(ms, g_ready, g_step, static_cast<std::uint32_t>(g_steps.size()));
 		}
 		W6Tick(ms, mainTid);
+	}
+
+	void LogForm()
+	{
+		static const std::uint8_t* before = nullptr;  // never dereferenced: it may be released memory
+		const std::uint8_t         index = g_dataEpoch.EsmIndex();
+		const auto* const form = index == DataEpoch::kNotActive ? nullptr : static_cast<const std::uint8_t*>(options::g_engine.lookupForm(std::uint32_t{ index } << 24 | 0x800));
+		if (!before) {
+			log::Line("LS dev form 800 at=%llX", static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(form)));
+		} else {
+			std::uint32_t id = 0;
+			SIZE_T        read = 0;
+			const bool    there = ReadProcessMemory(GetCurrentProcess(), before + game::kForm_Id, &id, sizeof(id), &read) && read == sizeof(id);
+			log::Line("LS dev form 800 at=%llX before=%llX its.page=%s its.form.id=%08X", static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(form)),
+				static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(before)), there ? "readable" : "gone", id);
+		}
+		before = form;
 	}
 
 	void AfterPoll(bool onTarget, std::uint64_t)

@@ -87,10 +87,13 @@ namespace hosttest
 	{
 		alignas(8) std::uint8_t form[5][0x60] = {};
 		using Values = Cells::Raw;
-		void Init()
+		void Init(std::uint8_t index = 0x12)
 		{
 			std::memset(form, 0, sizeof(form));
-			for (auto& f : form) f[game::kForm_Type] = game::kType_Global;
+			for (std::uint32_t i = 0; i < 5; ++i) {
+				form[i][game::kForm_Type] = game::kType_Global;
+				SetLe(form[i] + game::kForm_Id, std::uint32_t{ index } << 24 | (0x800 + i));
+			}
 		}
 		float Get(int i) const { return game::At<float>(form[i], game::kGlobal_Value); }
 		void  Set(const std::array<float, 5>& v)
