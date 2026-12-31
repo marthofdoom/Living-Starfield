@@ -24,7 +24,7 @@ are part of this plan word for word unless changed here) and marth's decisions o
 | A | **One heart:** KreetBase01/18 (lab hall, four labs, all joined to it). Lent walls, seal test, navmesh of hall and labs. Reserve: DR018ScienceBuilding01/1 | neither seals and joins: windows made solid, no heart, back to marth |
 | B | **Cards:** `fill` by the material flag, `solid` proven by rays, story hooks (R1 finding 5), beds, seats and work spots by keyword, idle spots | |
 | C | **Assembler 2:** purpose "studying", the heart group, a way, living block, glass rule, gates and keys, residents and guards (0.2 to 0.5) | medium under 80% of 1,000 seeds after one fix round: report the failing step |
-| D | **Checks and sheet:** D1 to D6 corrected, G1 to G6 (0.6). First fault to be caught: site file session-1, unchanged | |
+| D | **Checks and sheet:** D1 to D6 corrected, G1 to G7 (0.6). First fault to be caught: site file session-1, unchanged | |
 | E | **Site for the game:** writer (gates, keys, links, markers, location, loot, texts), navmesh, sheet, session list | |
 | F | The machine for all: `groups.py` over all halls, `relations.py`, names, other purposes, corridor grammar, repeats over a batch, large sites | |
 
@@ -92,6 +92,11 @@ work rooms, read from a table `workers` per holder. In a science site held by a 
 **Occupied means looted** (marth: "Factions without scientists occupying these places are looting"). The occupiers' work is searching, taking apart and
 packing: idle spots at containers and machines, crates stacked at the entrance, some containers already emptied where a crate of the same goods stands packed
 (so an empty one has a visible reason, and the loot waits at the entrance or in the high security area). A fully populated site is run by its owner instead.
+
+**Which state for whom** (marth: the Fleet "will never fully populate for the hell of it, only in strategic locations will they hole up, otherwise its loot
+and move"). A holder may fully populate a site only when it can use it: it has the people who do the work, or the site is marked strategic (military base,
+staryard, command, a hub on its supply line). Otherwise the state is `occupied`, later `squatters` or empty. Table `[[holder]]` with `works = [uses]`,
+`holes_up = "strategic"`; check G7 fails when a holder fully populates a site it cannot use (planted fault: the Fleet at home in a lab).
 
 ### 0.6 Checks added to D1 to D6 (each with a planted fault)
 

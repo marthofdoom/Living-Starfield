@@ -91,6 +91,8 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
 
 - **Factions without scientists that sit in a lab or works are looting it.** They don't run it.
 - **Crimson Fleet:** looting is most of its supply line. Every place it occupies is a source that runs dry, so it has to move on or lose reach.
+  **Loot and move:** at a production site it stays only as long as there is something to take. It never settles there in full strength; it holes up only in
+  strategic locations.
 - **House Va'ruun:** supplies from home, and looting.
 
 ### 5.2 Fighting
