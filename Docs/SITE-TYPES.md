@@ -135,6 +135,23 @@ start as a hybrid: it can become one, for a reason that happened in the campaign
 - **What was there stays:** the old half keeps its layout, and what the player did or left in it.
 - **Examples:** a cave with squatters gets a sealed door, then a building on top; a mining camp grows a refinery; a relay
   wrecked in the war is rebuilt stacked on its ruin; a stop on a busy lane becomes a village.
+- **It goes both ways** (marth): an attack can collapse a tunnel, bring down a wing, breach a wall or cut a line. A join can
+  be lost, and the halves become two places again or one is buried. A lost way through always leaves another way to
+  everything that is still in use, and nobody is sealed in with no way out.
+
+**Limits on growth** (marth). Size is indoor and yard floor area, counted against the site **as it was first made**, over the
+whole campaign:
+
+| Total growth | How often |
+|---|---|
+| up to 50% | the usual limit |
+| over 50%, up to 100% | seldom |
+| over 100% (more than double) | never |
+
+- The total may come from several small steps or one large one; every step is checked against the same total.
+- Losses do not raise the limit: rebuilding what was destroyed is not growth, and the first size stays the measure (proposed).
+- **The largest size:** whether one can double is unknown. Until a game test shows what the engine carries (frame time, memory,
+  navmesh, load time), the largest size does not grow; it can still be damaged, rebuilt and change hands (proposed).
 
 Open engine question: whether a place that already exists in a save can be given new parts. If not, a site changes between
 visits only where the game makes it anew, or the generator reserves the ground and doors for the later part at creation.
