@@ -450,10 +450,14 @@ namespace
 		r.blocks.AfterReset(kIndex);
 		Check(still && Logged("LS gate system ours=0 vanilla=9 other=0 rewritten=9") && Logged("LS temple rule ours=0 vanilla=1 other=0 rewritten=1") && again.GeneralAsksUs() && Logged("LS presence settler leaves back=26 again=26") && again.SystemTests(837) == 9 && again.Children(PresenceForms::kHuman).size() == 90,
 			"reset without a reload: the edits are counted; what it has undone is done again");
-		PresenceForms::Put<float>(again.ItemOf(PresenceForms::kGeneral, 837), 0x10, 1);
+		auto* const item = again.ItemOf(PresenceForms::kGeneral, 837);
+		if (!item) {
+			return;  // the check above has failed
+		}
+		PresenceForms::Put<float>(item, 0x10, 1);
 		g_log.clear();
 		r.blocks.AfterReset(kIndex);
-		const bool other = Logged("LS temple rule ours=0 vanilla=0 other=1 rewritten=0") && PresenceForms::Get<float>(again.ItemOf(PresenceForms::kGeneral, 837), 0x10) == 1;
+		const bool other = Logged("LS temple rule ours=0 vanilla=0 other=1 rewritten=0") && PresenceForms::Get<float>(item, 0x10) == 1;
 		again.Remove(again.Ours(PresenceForms::kClear));
 		g_log.clear();
 		r.blocks.AfterReset(kIndex);
