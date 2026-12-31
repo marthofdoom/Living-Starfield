@@ -150,8 +150,10 @@ whole campaign:
 
 - The total may come from several small steps or one large one; every step is checked against the same total.
 - Losses do not raise the limit: rebuilding what was destroyed is not growth, and the first size stays the measure (proposed).
-- **The largest size:** whether one can double is unknown. Until a game test shows what the engine carries (frame time, memory,
-  navmesh, load time), the largest size does not grow; it can still be damaged, rebuilt and change hands (proposed).
+- **The largest size** can grow through a lift or a loading door (marth): the new part is its own interior, so the game never
+  holds both at once and the first part need not change. The limits above still count both parts together.
+  A lift ride or a sealed door needs a reason and a place that suit the join list, and it is a good moment for a reveal
+  (PLAN-PROCGEN R5, B1 to B8). To test in the game: adding such an interior to a site that already exists in a save.
 
 Open engine question: whether a place that already exists in a save can be given new parts. If not, a site changes between
 visits only where the game makes it anew, or the generator reserves the ground and doors for the later part at creation.

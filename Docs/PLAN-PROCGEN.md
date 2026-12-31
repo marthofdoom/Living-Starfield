@@ -273,6 +273,27 @@ Taken on the walk model, from the primary entrance to the goal. Measured on all 
 | F11 | Backtrack | share of the required walk (keys included) covered twice | score; rule at the 95th percentile |
 | F12 | Optional share | rooms and loot value off the main path | score |
 
+### Reveals and big spaces (added 30 December 2026)
+
+marth: "we'll need to be able to spot, and replicate the style of vanillas set piece reveals, and big space feel for the
+largest sizes". Taken on the walk along the main path: what a standing player sees, cast on the wall meshes, every 2 m.
+
+| Id | Measure | Definition | Becomes |
+|---|---|---|---|
+| B1 | Reveal | a point on the walk where the visible floor and height jump: the space seen in the next 4 m against the 20 m before it; the threshold is set on vanilla's own distribution, not typed | found by the extractor; count and place along the path per size |
+| B2 | Compression before it | height, width and light of the last 10 to 20 m before a reveal against the space revealed | score |
+| B3 | Frame | what the player stands in at the reveal: doorway, ledge, balcony, stair head, lift door, window; height above the revealed floor | catalogue of frames; the generator draws from it |
+| B4 | Focus | the largest unique object or the brightest place in view at the reveal, its distance and angle; whether it lies on the way on, or is the goal | rule: a reveal has a focus |
+| B5 | Seen before reached | walk distance from first sight of the big space or goal to standing in it | score |
+| B6 | Big space | clear height, span without supports, volume, longest line of sight, and share of the volume left open; storeys joined by one void; bridges and galleries across it | rule per size class; carving keeps such rooms whole |
+| B7 | Scale cues | known-size things in view (doors, rails, people, vehicles, lamps) near and far; repeated structure; depth of light and haze | dressing rule |
+| B8 | Return | how often the path comes back to the same big space at another level or side | score; the largest sizes are laid out around such a space |
+
+Spotting: the finder's list is checked against sites where the reveal is plain to a person, picked before it runs, with plain
+sites mixed in. Replicating: a set piece keeps vanilla's **proportions and order** (narrow, frame, focus, way on), never a copy of
+one vanilla room. Blind check: marth or a reviewer sees first-person shots at vanilla and generated reveals, unlabeled.
+Limit: geometry finds the reveals; whether one feels right stays a person's call.
+
 ### Entrances
 
 | Id | Measure | Definition | Becomes |
