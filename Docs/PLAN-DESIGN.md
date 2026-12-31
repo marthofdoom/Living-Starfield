@@ -53,9 +53,16 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 ### 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules)
 
 **Beds can be shared in shifts** (marth: "Beds can be used in shifts too"). People = min(target, sleeping places). **Target for the whole site,
-guards and person in charge included: small 4 to 7, medium 7 to 12, large 12 to 18**, never more (marth: "seems like more than normal"). Measured: the
-20 generic vanilla interiors with hostile people hold 0 to 18, middle half 5 to 12, median 10; people per room falls with size (0.67 at 15 rooms,
-0.3 at 59), so rooms times a factor is wrong. This replaces the 0.45 to 0.8 of R1 finding 8. Shifts save beds; they never add people. The people are
+person in charge included, by state and size:**
+
+| State | Small | Medium | Large | Measured on |
+|---|--:|--:|--:|---|
+| squatters: a few people in an empty place | 4 to 7 | 7 to 12 | 12 to 18 | 20 generic interiors: 0 to 18, middle half 5 to 12, median 10 |
+| occupied: taken over by force, the dead of the former crew lie there | 6 to 10 | 12 to 20 | 20 to 30 | Nova Galactic Staryard: 21 Ecliptic, 8 Spacers they fight, 6 dead. Groundpounder (Research Station U3-09): 4 Spacers from the start, 33 more by quest steps, 55 dead |
+| fully populated: the holder's home | 8 to 12 | 15 to 24 | 25 to 40 | Vulture's Roost: 26, and 9 that come later. The Key, hostile: 30, with 4 robots and 2 turrets; at peace about 40 crew |
+
+marth named these four places as the measure for populated and occupied. They are all big; the small and medium columns are scaled (about one person
+per room when full, as in U3-09 with 27 rooms) and are ours, not measured. A state is drawn per site and fits its history. Shifts save beds; they never add people. The people are
 split over the areas. Own beds are used first; when they run short, two people share one in different shifts, three at most (8 hours of sleep each). The person
 in charge never shares. Each resident: role, shift (0 to 2 = which 8 hours they sleep), bed, work spot, seat to eat. Nobody shares a bed or a work
 spot within the same hours; seats are shared freely as long as a third of an area's people can sit at once. Everybody placed inside is a resident, guards and the person in charge too. Robots, turrets and attackers are not.
@@ -81,12 +88,12 @@ markers. Entrance: people who warn (reaction area with warning); inside: attack 
 | G2 areas | a path or a navmesh link crosses a gate; a route has points in two areas | the navmesh joined at a gate |
 | G3 residents | a resident lacks bed, work or seat; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
-| G6 number | more or fewer people than the size allows (robots and turrets: at most a third on top) | five guards added |
+| G6 number | more or fewer people than state and size allow (robots and turrets: at most a third on top) | five guards added |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
 
 ### 0.7 Site file, format 2, additions
 
-`purpose, heart, groups, views` as in 2.3, and
+`purpose, heart, groups, views` as in 2.3, `state`, and
 `areas: [{n, rooms}]`, `gates: [{joint, color, panel}]`, `keys: [{color, room, holder | pos}]`,
 `residents: [{n, role, shift, room, bed, work, eat}]`, `guards: [{resident, job, points, pose}]`,
 `loot: [{room, kind, pos}]`, `texts: [{id, room, pos, kind}]`. The game writer and the web demo read the same file.
