@@ -99,8 +99,10 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
   infrastructure and stolen resources, in quick strikes, and argue among themselves whether to hold what they take. It mines with its own platforms.
   So: it hits robotics, power, research and mining sites and moves on (its officers disagree on holding), and it holds only what builds or repairs robots.
   **No supply line** (marth: "they essentially need no supply line, but scavenge along the way"): the rules for stocks, cut lanes and convoys (T2, T4) and
-  the supply part of a siege (T5) don't apply to it. It can strike far from home, and nobody can starve it. Proposal for the other side of that, not yet
-  decided: its losses come back only through what it scavenges and its robot factories, so it is beaten by denying it targets and taking the factories.
+  the supply part of a siege (T5) don't apply to it. It can strike far from home, and nobody can starve it. **Its weakness** (marth: "significantly more limited on combatants, single goal driven, and likely
+  cannot hold a front"): few fighters, all of them spent on one goal at a time, and no line it can hold. So its war is a chain of strikes toward that goal, not a
+  front: it takes no systems, strikes, scavenges and is gone, and a place it did stay in falls to a serious attack. This narrows the earlier "own front"
+  (31 December): the Armada stays a war faction of its own, shown on the map by its strikes and its goal, not by territory.
 
 ### 5.2 Fighting
 | Rule | Numbers |
