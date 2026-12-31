@@ -667,7 +667,7 @@ Growth, in order:
    - **Off the main line:** the key room is on a branch, at the end of a cycle arm or in a guarded room (class combat or special), at least 2 rooms off the route between the entrance and its gate, never in a corridor and never in the entrance room.
    - Colours may chain (the red key lies behind a blue door) but never in a circle. At most one chain step on a facility, two on a complex.
    - Keys are never in secret rooms: secrets stay optional.
-   - The card is carried by a named guard or lies in its `key` slot in plain sight; a gate shows its colour from 10 m (light strip and sign), and the same colour marks the card's holder.
+   - The card is carried by a named guard or lies in its `key` slot in plain sight; a gate shows its color from 10 m (light strip and sign). **The holder is not marked in an obvious way** (marth, 2026-12-31); a helper leads the player to the card instead (open, to be designed).
 
 Graph rules (rejected at once if broken): connected; boss not adjacent to an entrance; no secret on the critical path or on any cycle; V4 on the graph; a `oneway` edge never cuts the way back to an entrance; **no entrance inside a gated region** (the rooms that can only be reached through a gate): J2's extra entrances lie outside every gate, and a back door inside a gated wing is exit-only (a `oneway` edge leading out, barred from inside), so no entrance lets the player skip a gate.
 
