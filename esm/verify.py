@@ -35,7 +35,7 @@ RESERVED = {0x90D: ('LS_SettledBoost', 'bool'), 0x90E: ('LS_WarPace', 'numeric')
             0x90F: ('LS_PlayerImpact', 'numeric'), 0x910: ('LS_PresencePace', 'numeric'), 0x911: ('LS_MaxWarHoursPerRest', 'numeric'),
             0x912: ('LS_KeepWarOverUnity', 'bool'), 0x913: ('LS_HomeHubRaids', 'bool'),
             0x922: ('LS_Density_Contested', 'numeric'), 0x923: ('LS_Density_Military', 'numeric')}
-RESERVED_BLOCKS = [(0x809, 0x8FF), (0x915, 0x91F), (0x924, 0x92F), (0x1000, 0x1FFF), (0x2000, 0x3FFF), (0x5002, 0x50FF), (0x515D, 0x517F),
+RESERVED_BLOCKS = [(0x80A, 0x8FF), (0x915, 0x91F), (0x924, 0x92F), (0x1000, 0x1FFF), (0x2000, 0x3FFF), (0x5002, 0x50FF), (0x515D, 0x517F),
                    (0x519A, 0x5FFF),
                    (0x6000, 0xFFFF), (0x10000, 0xFFFFF)]
 POI_COOLDOWN = 'POI Cooldown/POICooldown.esm'
@@ -126,9 +126,9 @@ def verify(stage, use_list):
     ovr = [r for r in recs if r['fid'] >> 24 == 0]
     check(len(own) + len(ovr) == len(recs), 'every form id is Starfield.esm (index 0) or ours (index 1)')
 
-    # counts: D 5 + 1 + 3 + 6, R + 9 + 18, W + 1 global + 1 option, A + 2 globals + 2 options, our condition, branches and leaves
+    # counts: D 5 + 1 + 3 + 6, R + 9 + 18, W + 1 global + 1 option, A + 2 globals + 2 options, our two conditions, branches and leaves
     n_glob = sum(on(g['stage'], stage) for g in T['glob']); n_opt = sum(on(o['stage'], stage) for o in T['option'])
-    want = {'D': (5, 1, 3, 0, 0, 0, 6), 'R': (5, 1, 12, 0, 0, 0, 24), 'W': (6, 1, 13, 0, 0, 0, 24), 'A': (8, 1, 15, 1, 2, 119, 24)}[stage]
+    want = {'D': (5, 1, 3, 0, 0, 0, 6), 'R': (5, 1, 12, 0, 0, 0, 24), 'W': (6, 1, 13, 0, 0, 0, 24), 'A': (8, 1, 15, 2, 2, 119, 24)}[stage]
     got = tuple(sum(r['sig'] == s for r in own) for s in ('GLOB', 'GPOG', 'GPOF', 'CNDF', 'PCBN', 'PCCN')) + (len(ovr),)
     check(got == want and (n_glob, 1, n_opt) == want[:3], 'record counts (our globals, group, options, conditions, branches, content nodes, overrides) %s == %s' % (got, want))
 

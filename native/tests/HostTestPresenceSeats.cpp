@@ -143,6 +143,43 @@ namespace
 			r.Open();
 			Check(Logged("children=108->82 load=1"), "data load: without the add-on's leaves 82 are left");
 		}
+		// The empty ground around temples.
+		{
+			Rig        r;
+			const bool before = r.game.General();
+			r.Open();
+			Check(before && r.game.GeneralAsksUs() && Logged("LS temple rule written=1 r=1500 load=1"), "temples: the game's branch for ordinary sites asks for our form of the clear ground");
+			g_log.clear();
+			r.blocks.Drop();
+			r.blocks.Load(kIndex);
+			r.blocks.Log();
+			Check(r.game.GeneralAsksUs() && Logged("LS temple rule written=0 r=1500 load=2"), "temples: what is done already is left");
+		}
+		const auto left = [](const char* line, const std::function<void(PresenceForms&)>& change) {
+			Rig                       r;
+			std::uint8_t* const       item = r.game.ItemOf(PresenceForms::kGeneral, 861);
+			std::vector<std::uint8_t> bytes;
+			change(r.game);
+			bytes.assign(item, item + 0x40);
+			r.Open();
+			const auto lines = std::count_if(g_log.begin(), g_log.end(), [](const std::string& l) { return l.find("LS temple rule") == 0; });
+			const bool good = Logged(line) && lines == 1 && std::equal(bytes.begin(), bytes.end(), item) && r.game.SystemTests(837) == 9 && r.game.takes == 26;
+			if (!good) std::printf("     %s\n", line);
+			return good;
+		};
+		bool off = left("LS temple rule skip why=the condition has another", [](PresenceForms& g) { PresenceForms::Put<float>(g.ItemOf(PresenceForms::kGeneral, 861), 0x10, 3999); });
+		off &= left("LS temple rule skip why=vtable differs", [](PresenceForms& g) { PresenceForms::Put<std::uintptr_t>(g.Form(PresenceForms::kGeneral), 0, 0x1234); });
+		off &= left("LS temple rule off why=a forced result", [](PresenceForms& g) { PresenceForms::Put<std::uint32_t>(g.Form(g.Ours(PresenceForms::kClear)), 0x58, 1); });
+		off &= left("LS temple rule off why=the condition has another", [](PresenceForms& g) { PresenceForms::Put<float>(g.ItemOf(g.Ours(PresenceForms::kClear), 861), 0x10, 1500); });
+		off &= left("LS temple rule off why=form not found", [](PresenceForms& g) { g.Remove(g.Ours(PresenceForms::kClear)); });
+		off &= left("LS temple rule off why=form not found", [](PresenceForms& g) { g.Remove(PresenceForms::kTemple); });
+		{
+			Rig r;
+			r.game.Remove(PresenceForms::kGeneral);
+			r.Open();
+			off &= Logged("LS temple rule skip why=form not found") && r.game.takes == 26;
+		}
+		Check(off, "temples: another shape of the branch or of our form: one line, the branch keeps every condition, all else goes on");
 		// Leaves.
 		{
 			Rig r;
@@ -239,7 +276,7 @@ namespace
 		{
 			Rig r;
 			r.blocks.Load(kIndex);
-			const bool off = r.lookups == 0 && g_log.empty() && r.Land(kMars) == 0x5555 && r.game.reads == 0;
+			const bool off = r.lookups == 0 && g_log.empty() && r.game.General() && r.Land(kMars) == 0x5555 && r.game.reads == 0;
 			r.Open();
 			g_log.clear();
 			const int asked = r.lookups;
@@ -378,10 +415,10 @@ namespace
 		const bool quiet = g_log.empty();  // the reset's thread writes no line
 		PresenceForms::Put<std::uint32_t>(r.planets, 0x80, kMars);
 		(void)r.blocks.Run([](std::uintptr_t, std::uintptr_t) -> std::uintptr_t { return 0; }, 0, 0);  // before the frame job has run once
-		const bool landed = again.Quotas() == r.Want({ 2, 4, { 2, kHabit_Low }, true }) && again.Gate(false) == 1 && again.Gate(true) == 1 && again.SystemTests(837) == 9 && again.Children(PresenceForms::kHuman).size() == 90;
+		const bool landed = again.Quotas() == r.Want({ 2, 4, { 2, kHabit_Low }, true }) && again.Gate(false) == 1 && again.Gate(true) == 1 && again.SystemTests(837) == 9 && again.GeneralAsksUs() && again.Children(PresenceForms::kHuman).size() == 90;
 		r.blocks.Log();
 		Check(inside && r.game.Gone() && quiet, "reload: from the release of the forms to the end of the plugin loader a landing area gets the engine's call and nothing else; the old memory is never touched, no line is written");
-		Check(landed && again.wrong == 0 && again.reads == again.releases && Logged("LS gate system written=9 param=pointer load=2") && Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=2") &&
+		Check(landed && again.wrong == 0 && again.reads == again.releases && Logged("LS gate system written=9 param=pointer load=2") && Logged("LS temple rule written=1 r=1500 load=2") && Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=2") &&
 		          Logged("LS presence data load=2 index=4A") && Logged("base=186 gate=1/1") && Logged("LS presence stale=1") && !Logged("!!!!"),
 			"reload: the new forms, under our file's new index: edited, linked, the leaves taken out and the quotas written, base 186 again");
 
@@ -404,15 +441,115 @@ namespace
 	{
 		Rig r;
 		r.Open();
-		g_log.clear();
-		r.blocks.AfterReset(kIndex);
-		const bool still = Logged("LS gate system ours=9 vanilla=0 other=0 rewritten=0") && Logged("LS presence settler leaves back=0") && r.game.takes == 26;
+		const auto reset = [&] {  // the frame behind it, and one more
+			g_log.clear();
+			r.blocks.AfterReset(kIndex);
+			r.blocks.Rewrite(kIndex);
+			r.blocks.Log();
+			r.blocks.Rewrite(kIndex);
+		};
+		const auto lines = [](const char* start) { return std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(start) == 0; }); };
+		reset();
+		const bool still = Logged("LS gate system ours=9 vanilla=0 other=0 rewritten=0") && Logged("LS temple rule ours=1 vanilla=0 other=0 rewritten=0") && Logged("LS presence settler leaves back=0") && !Logged("gate system left=") && r.game.takes == 26;
 		std::vector<std::uint8_t> memory(PresenceForms::kSize);
 		PresenceForms             again(memory.data(), Exe(), kIndex);  // the lists made anew
-		g_log.clear();
-		r.blocks.AfterReset(kIndex);
-		Check(still && Logged("LS gate system ours=0 vanilla=9 other=0 rewritten=9") && Logged("LS presence settler leaves back=26 again=26") && again.SystemTests(837) == 9 && again.Children(PresenceForms::kHuman).size() == 90,
-			"reset without a reload: the edits are counted; what it has undone is done again");
+		reset();
+		bool parted = true;  // what only block creation reads is written again
+		for (const Record& test : kSystemTests) parted &= (again.ItemOf(test.form, 837) != nullptr) == (test.form == 0x05B14F || test.form == 0x05FF72 || test.form == 0x103CA3);
+		Check(still && Logged("LS gate system ours=0 vanilla=9 other=0 rewritten=3") && Logged("LS temple rule ours=0 vanilla=1 other=0 rewritten=1") && again.GeneralAsksUs() && Logged("LS presence settler leaves back=26 again=26") && again.Children(PresenceForms::kHuman).size() == 90 &&
+		          lines("LS temple rule") == 1 && lines("LS gate system ours=") == 1,
+			"reset without a reload: the edits are counted; what it has undone is done again, once");
+		Check(parted && again.SystemTests(860) == 6 && Logged("LS !!!! gate system left=6"), "reset without a reload: a test that quests and scans read too is not written while they may run, and the log says so");
+		auto* const item = again.ItemOf(PresenceForms::kGeneral, 837);
+		if (!item) {
+			return;  // the check above has failed
+		}
+		PresenceForms::Put<float>(item, 0x10, 1);
+		reset();
+		const bool other = Logged("LS temple rule ours=0 vanilla=0 other=1 rewritten=0") && PresenceForms::Get<float>(item, 0x10) == 1;
+		again.Remove(again.Ours(PresenceForms::kClear));
+		reset();
+		const bool gone = Logged("LS temple rule off why=form not found") && lines("LS temple rule") == 1;
+		PresenceForms next(memory.data(), Exe(), kIndex);
+		PresenceForms::Put<std::uint32_t>(next.Form(next.Ours(PresenceForms::kClear)), 0x58, 1);
+		reset();
+		Check(other, "reset without a reload: a temple test in another shape is counted and left");
+		Check(gone && Logged("LS temple rule off why=a forced result") && lines("LS temple rule") == 1 && next.General(), "reset without a reload: our form of the clear ground is refused: one line with the reason, as at a data load");
+	}
+
+	void TestRewriteWaits()  // the reset has undone the edits, and a landing area is being made
+	{
+		const auto lines = [](const char* start) { return std::count_if(g_log.begin(), g_log.end(), [&](const std::string& l) { return l.find(start) == 0; }); };
+		{
+			Rig r;
+			r.Open();
+			std::vector<std::uint8_t> memory(PresenceForms::kSize);
+			PresenceForms             again(memory.data(), Exe(), kIndex);
+			const auto                asLoaded = [&] { return again.General() && again.SystemTests(860) == 9 && again.SystemTests(837) == 0; };
+			g_log.clear();
+			bool held = false, said = false;
+			r.inside = [&] {
+				r.blocks.AfterReset(kIndex);
+				for (int frame = 0; frame < 5; ++frame) r.blocks.Rewrite(kIndex);
+				held = asLoaded() && lines("LS presence rewrite waits") == 1 && g_log.size() == 2;  // and the leaves
+				r.ms += 9'999;
+				r.blocks.Rewrite(kIndex);
+				held &= g_log.size() == 2;
+				for (int more = 0; more < 2; ++more) {
+					r.ms += 10'000;
+					r.blocks.Rewrite(kIndex);
+					r.blocks.Rewrite(kIndex);
+				}
+				said = lines("LS !!!! presence rewrite still waits") == 2 && g_log.size() == 4 && asLoaded();
+			};
+			(void)r.Land(kMars);
+			Check(held && asLoaded(), "rewrite: refused while a landing area is being made: every condition stays as the game has it");
+			Check(said, "rewrite: it does not wait in silence: at once, then every ten seconds");
+			r.blocks.Rewrite(kIndex);
+			const bool then = again.GeneralAsksUs() && again.SystemTests(837) == 3 && Logged("LS temple rule ours=0 vanilla=1 other=0 rewritten=1");
+			if (auto* const item = again.ItemOf(PresenceForms::kGeneral, 837)) {
+				PresenceForms::Put<std::uint8_t>(item, 0x38, 0);  // would be counted as another shape
+			}
+			for (int frame = 0; frame < 5; ++frame) r.blocks.Rewrite(kIndex);
+			Check(then && lines("LS temple rule") == 1 && lines("LS gate system ours=") == 1, "rewrite: done in the first frame without a landing area in the making, and only once");
+		}
+		{
+			// The data is loaded again in between: its edits are the load's.
+			Rig r;
+			r.Open();
+			r.inside = [&] {
+				r.blocks.AfterReset(kIndex);
+				r.blocks.Rewrite(kIndex);
+			};
+			(void)r.Land(kMars);
+			r.blocks.Drop();
+			r.blocks.Load(kIndex);
+			r.blocks.Log();
+			g_log.clear();
+			r.blocks.Rewrite(kIndex);
+			Check(g_log.empty(), "rewrite: a data load takes the place of one that waits");
+		}
+		{
+			// A landing area that begins while the stores are made waits before the engine reads anything.
+			Rig r;
+			r.Open();
+			std::thread other;
+			bool        waits = false;
+			{
+				const State::Alone hold(r.blocks.state);
+				waits = static_cast<bool>(hold);
+				other = std::thread([&] { (void)r.Land(kMars); });
+				for (int i = 0; i < 2000 && r.blocks.state.Calls() == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				std::this_thread::sleep_for(std::chrono::milliseconds(50));
+				waits &= r.blocks.state.Calls() == 1 && r.game.reads == 0 && r.originals == 0;
+			}
+			other.join();
+			bool busy = false;
+			r.inside = [&] { busy = !State::Alone(r.blocks.state); };
+			(void)r.Land(kMars);
+			r.blocks.Drop();
+			Check(waits && r.originals == 2 && busy && !State::Alone(r.blocks.state), "rewrite: a landing area that begins during the stores waits for their end; while one is made, or the forms are gone, nobody is alone");
+		}
 	}
 
 	void TestNoWorld()  // the check rows of the world state fit, and then the galaxy gives no system
@@ -443,6 +580,7 @@ namespace
 			Check(landed && r.gates[0] == 1 && r.gates[1] == 0 && r.quotas == r.Want({ 2, 4, { 2, kHabit_Low }, true }), "no world: a landing area is the game's own; a world state that comes later opens the work places, not a second branch of settlers");
 			g_log.clear();
 			r.blocks.AfterReset(kIndex);
+			r.blocks.Rewrite(kIndex);
 			Check(r.game.Children(PresenceForms::kHuman).size() == 115 && !Logged("settler leaves"), "no world: a reset without a reload leaves them where they are");
 			// The next data load begins anew.
 			r.blocks.state.SetNoWorld();
@@ -570,6 +708,7 @@ void TestPresenceSeats()
 	TestOpened();
 	TestReload();
 	TestKeptForms();
+	TestRewriteWaits();
 	TestNoWorld();
 	TestLocks();
 	TestSlots();

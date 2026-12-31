@@ -122,7 +122,7 @@ namespace
 	bool Untouched()  // the forms are as the game has made them
 	{
 		return g_presence->SystemTests(860) == 9 && g_presence->SystemTests(837) == 0 && g_presence->takes == 0 && g_presence->adds == 0 && g_presence->reads == 0 && g_presence->Gate(false) == 0 && g_presence->Gate(true) == 0 &&
-		       Vanilla(g_presence->Quotas());
+		       g_presence->General() && Vanilla(g_presence->Quotas());
 	}
 
 	void ScenarioPresence()
@@ -131,8 +131,9 @@ namespace
 		const bool started = StartWorld();
 		Check(started && Logged("LS installed T1 ") && Logged("LS presence forms found=45 load=1") && Logged("LS presence data load=1 index=42 thread=main") && Logged("LS gate found records=9 system=9 body=6") &&
 		          Logged("LS gate system written=9 param=pointer load=1") && Logged("LS presence linked branch=sites engine=94 ours=0 missing=0") && Logged("LS presence linked branch=settlers engine=27 ours=0 missing=0") &&
-		          Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=1") && g_presence->SystemTests(837) == 9 && g_presence->wrong == 0 && !Logged("LS !!!! presence"),
-			"presence: at the data load: 45 forms, nine tests changed, our branches linked, 26 leaves taken out through the game's own function");
+		          Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=1") && g_presence->SystemTests(837) == 9 && g_presence->wrong == 0 && !Logged("LS !!!! presence") &&
+		          g_presence->GeneralAsksUs() && Logged("LS temple rule written=1 r=1500 load=1"),
+			"presence: at the data load: ordinary sites stay 1,500 m away from temples, 45 forms, nine tests changed, our branches linked, 26 leaves taken out through the game's own function");
 		const bool early = LandOn(kSecondBody) && Vanilla(g_landed.quotas) && g_landed.sites == 0 && g_landed.settlers == 0;
 		Frames(20);
 		const bool landed = LandOn(kSecondBody);
@@ -176,7 +177,7 @@ namespace
 		Put<std::uint32_t>(g_world, 0x80, kEarthForm);
 		Frames(20);
 		const Kept one = Save();
-		Check(started && Logged((std::string("LS !!!! seat group S-presence: not installed: ") + why).c_str()) && Untouched() && !Logged("LS presence forms") && !Logged("LS gate ") && Get<float>(g_band, 0x48) == 2 && GoodFile(one, 4) &&
+		Check(started && Logged((std::string("LS !!!! seat group S-presence: not installed: ") + why).c_str()) && Untouched() && !Logged("LS presence forms") && !Logged("LS gate ") && !Logged("LS temple rule") && Get<float>(g_band, 0x48) == 2 && GoodFile(one, 4) &&
 		          g_messages.size() == 1 && g_messages[0].find("the number of sites on a world is the game's") != std::string::npos && !Logged("LS REFUSED"),
 			what);
 	}
@@ -185,6 +186,36 @@ namespace
 		Image()[kRelease[22].at + 2] ^= 1;
 		NoPresence("T1 ", "nopresence: a changed byte at T1: no form is touched, both gates stay shut, one message; saves and the world go on");
 	}
+#ifdef LS_DEV_DENSITYTEST
+	void ScenarioTempleOff()  // the test ini switches the empty ground around temples off
+	{
+		PresenceModel();
+		g_startIni = "bTempleClear=0\r\n";
+		const bool started = StartWorld();
+		Frames(1);
+		Check(started && g_presence->General() && Count("LS temple rule off (dev)") == 1 && Count("LS temple rule") == 1 && g_presence->SystemTests(837) == 9, "templeoff: dev: bTempleClear=0: the game's branch is as loaded, everything else is applied");
+	}
+	void ScenarioTempleWord()  // and asks for the distance to other places than temples
+	{
+		PresenceModel();
+		g_startIni = "uTempleKeyword=000C21AD\r\n";
+		const bool        started = StartWorld();
+		const auto* const clear = g_presence->ItemOf(g_presence->Ours(PresenceForms::kClear), 861);
+		const auto* const second = Get<const std::uint8_t*>(clear, 8);
+		Frames(1);
+		Check(started && g_presence->GeneralAsksUs() && Get<const void*>(clear, 0x28) == g_presence->Form(PresenceForms::kZone) && Get<const void*>(second, 0x28) == g_presence->Form(PresenceForms::kPlaces) && Get<float>(second, 0x10) == 1500 &&
+		          Logged("LS temple rule asks for keyword=000C21AD (dev)") && Logged("LS temple rule written=1 r=1500 load=1"),
+			"templeword: dev: uTempleKeyword stands in our form in the place of the temples' keyword, in memory");
+	}
+	void ScenarioTempleNoWord()
+	{
+		PresenceModel();
+		g_startIni = "uTempleKeyword=00ABCDEF\r\n";
+		const bool started = StartWorld();
+		Frames(1);
+		Check(started && g_presence->General() && Logged("LS temple rule off why=form not found"), "templenoword: dev: a keyword that does not exist: no rule, and the log says so");
+	}
+#endif
 	void ScenarioNoSlot()
 	{
 		Image()[0x4B41200 + 0x328] ^= 0x10;

@@ -221,3 +221,21 @@ why = "worldspace overridden by SFBGS00D.esm"
 [[skipped_world]]
 world = 0x095668
 why = "worldspace overridden by SFBGS00D.esm"
+
+# The empty ground around a Starborn temple (PLAN-ALPHA.md 15): marth, 2026-12-30: 1,500 m from center to center. esm/generate.py
+# makes the condition form LS_CND_ClearOfTemples from this table: farther than zone_m from `zone`, the test that the game's branch
+# `parent` has by itself; farther than clear_m from a location with `keyword`; farther than marker_m from the anomaly marker, where the
+# game puts the temple. The plugin puts the form in the place of that one test. The distances are written again in
+# esm/verify_presence.py: whoever changes one here has to change it there.
+[temple]
+parent = 0x05B627      # PCM_BlockCreation_General
+zone = 0x1984BD        # PCM_OverlayExclusionZone
+zone_m = 4000
+keyword = 0x20C59F     # PCM_StarbornTemple
+clear_m = 1500
+marker = 0x111EA6      # PCM_StarbornAnomalyLocationKeyword
+marker_m = 400
+worlds = [             # SB001TempleWorld to SB016TempleWorld
+    0x265AAA, 0x1730CD, 0x146C2B, 0x1730CB, 0x1730CE, 0x17147E, 0x023C8A, 0x0ED7A4, 0x0ED7A0, 0x0ED79B, 0x0ED79F, 0x0ED7A5,
+    0x0ED7A1, 0x0ED7A2, 0x0ED79C, 0x0ED7A3,
+]

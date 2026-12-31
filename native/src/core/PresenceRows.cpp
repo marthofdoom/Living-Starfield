@@ -97,6 +97,12 @@ namespace ls
 		constexpr std::uint8_t kFormParam[] = { 0x49, 0x8B, 0xF1, 0x48, 0x8B, 0xFA, 0x48, 0x85, 0xD2 };
 		// 0xC06E27: call 0x9E5A00
 		constexpr std::uint8_t kFormAsked[] = { 0xE8, 0xD4, 0xEB, 0xDD, 0xFF };
+		// 0xE17FA: mov dword [rsp + 0x12BA8], 0x135D: 0x1000 + 861
+		constexpr std::uint8_t kDistanceFunction[] = { 0xC7, 0x84, 0x24, 0xA8, 0x2B, 0x01, 0x00, 0x5D, 0x13, 0x00, 0x00 };
+		// 0xE1856: lea rax, 0xBF6620
+		constexpr std::uint8_t kDistanceHandler[] = { 0x48, 0x8D, 0x05, 0xC3, 0x4D, 0xB1, 0x00 };
+		// 0xBF6647: mov dword [r9], 0x7F7FFFFF: the highest float there is
+		constexpr std::uint8_t kDistanceNone[] = { 0x41, 0xC7, 0x01, 0xFF, 0xFF, 0x7F, 0x7F };
 	}
 
 	const Range kPresenceRanges[kPresenceRangeCount] = {
@@ -139,6 +145,9 @@ namespace ls
 		{ "with this handler", 7982, 0xBFD90, 0x2095A, sizeof(kFormHandler), kFormHandler },
 		{ "which takes the condition form from the first parameter", 65638, 0xC06E00, 0x16, sizeof(kFormParam), kFormParam },
 		{ "and evaluates it", 65638, 0xC06E00, 0x27, sizeof(kFormAsked), kFormAsked },
+		{ "function 861 is registered", 7982, 0xBFD90, 0x21A6A, sizeof(kDistanceFunction), kDistanceFunction },
+		{ "with its handler", 7982, 0xBFD90, 0x21AC6, sizeof(kDistanceHandler), kDistanceHandler },
+		{ "whose answer starts at the highest number", 65325, 0xBF6620, 0x27, sizeof(kDistanceNone), kDistanceNone },
 	};
 
 	const RowSet kPresenceSet{ kPresenceRows, kPresenceRowCount, kPresenceRanges, kPresenceRangeCount };

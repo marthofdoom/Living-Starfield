@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -292,6 +293,7 @@ namespace
         [](void* at, const void* value) { g_stores.emplace_back(static_cast<std::uint8_t*>(at) - g_item, reinterpret_cast<std::uint64_t>(value)); kStores.pointer(at, value); },
         [](void* at, std::uint16_t value) { g_stores.emplace_back(static_cast<std::uint8_t*>(at) - g_item, value); kStores.word(at, value); },
         [](void* at, std::uint8_t value) { g_stores.emplace_back(static_cast<std::uint8_t*>(at) - g_item, value); kStores.byte(at, value); },
+        [](void* at, float value) { g_stores.emplace_back(static_cast<std::uint8_t*>(at) - g_item, std::bit_cast<std::uint32_t>(value)); kStores.real(at, value); },
 	};
 
 	void TestGate()
@@ -389,6 +391,108 @@ namespace
 		Check(body, "gate: the body test is found as the game or as we left it and in no other shape; the comparison is stored, the flags stay");
 	}
 
+	// The empty ground around temples (15.2): the numbers are written here on their own.
+	void TestClear()
+	{
+		Keywords    k;
+		const void* zone = k[0x1984BD];
+		const void* temple = k[0x20C59F];
+		const void* marker = k[0x111EA6];
+		const void* clear = k[0x01000809];
+		const void* other = k[0x0CC6C3];
+		bool        done = true;
+		Check(kClearForm == 0x809 && kClearParent == 0x05B627 && kKeyword_Zone == 0x1984BD && kKeyword_Temple == 0x20C59F && kKeyword_Marker == 0x111EA6 && kZoneClear == 4000 && kTempleClear == 1500 && kMarkerClear == 400 &&
+		          std::set<std::uint32_t>(std::begin(kTempleWorlds), std::end(kTempleWorlds)).size() == 16,
+			"clear: 1,500 m around a temple, 400 m around the anomaly marker, the game's own 4,000 m; 16 temples");
+		{
+			List l(true);
+			l.Add(861, zone, 4000, 0x40);
+			Set<std::uint8_t>(l.items[0].b + kItem_Compare + 1, 0x7E);  // whatever else the game keeps there
+			l.Keep();
+			g_stores.clear();
+			g_item = l.items[0].b;
+			const bool edited = EditClearTest(l.form.b, kExe, zone, clear, done, kRecorded) == Fault::None && !done;
+			const std::vector<std::pair<std::size_t, std::uint64_t>> want = { { 0x28, reinterpret_cast<std::uint64_t>(clear) }, { 0x10, 0x3F000000 }, { 0x20, 837 } };
+			const bool order = g_stores == want;
+			std::memcpy(l.before[0].data() + 0x28, &clear, 8);
+			Set<float>(l.before[0].data() + 0x10, 0.5f);
+			Set<std::uint16_t>(l.before[0].data() + 0x20, 837);
+			const Item now = ReadItem(l.items[0].b);
+			const bool only = l.Same() && now.compare == 0x40;
+			const bool again = EditClearTest(l.form.b, kExe, zone, clear, done, kRecorded) == Fault::None && done && g_stores.size() == 3 && l.Same();
+			Check(edited && order && only, "clear: the game's test becomes a test of our form: the pointer, the value, then the function; not the comparison, nothing else");
+			Check(again, "clear: a second run finds it done and writes nothing");
+		}
+		const auto refused = [&](const char* what, Fault want, const std::function<void(List&)>& make) {
+			List l(true);
+			make(l);
+			l.Keep();
+			g_stores.clear();
+			const Fault got = EditClearTest(l.form.b, kExe, zone, clear, done, kRecorded);
+			const bool  good = got == want && !done && g_stores.empty() && l.Same();
+			if (!good) std::printf("     %s: %s\n", what, FaultText(got));
+			return good;
+		};
+		bool no = refused("two items", Fault::Count, [&](List& l) { l.Add(861, zone, 4000, 0x40).Add(861, other, 4000, 0x40); });
+		no &= refused("ours and another", Fault::Count, [&](List& l) { l.Add(837, clear, 0.5f, 0x40).Add(858, other); });
+		no &= refused("no item", Fault::NoItem, [](List&) {});
+		no &= refused("another function", Fault::NoItem, [&](List& l) { l.Add(860, zone, 4000, 0x40); });
+		no &= refused("another keyword", Fault::NoItem, [&](List& l) { l.Add(861, temple, 4000, 0x40); });
+		no &= refused("another form", Fault::NoItem, [&](List& l) { l.Add(837, other, 0.5f, 0x40); });
+		no &= refused("3999 m", Fault::Shape, [&](List& l) { l.Add(861, zone, 3999, 0x40); });
+		no &= refused("OR", Fault::Shape, [&](List& l) { l.Add(861, zone, 4000, 0x41); });
+		no &= refused("a global as value", Fault::Shape, [&](List& l) { l.Add(861, zone, 4000, 0x44); });
+		no &= refused(">=", Fault::Shape, [&](List& l) { l.Add(861, zone, 4000, 0x60); });
+		no &= refused("the id as parameter", Fault::ParamIsId, [&](List& l) { l.Add(861, reinterpret_cast<const void*>(std::uintptr_t{ 0x1984BD }), 4000, 0x40); });
+		no &= refused("no parameter", Fault::NoItem, [](List& l) { l.Add(861, nullptr, 4000, 0x40); });
+		no &= refused("ours == 1", Fault::Shape, [&](List& l) { l.Add(837, clear, 1, 0); });
+		no &= refused("ours, half done", Fault::NoItem, [&](List& l) { l.Add(861, clear, 0.5f, 0x40); });
+		no &= refused("a wrong vtable", Fault::Vtable, [&](List& l) { l.Add(861, zone, 4000, 0x40); Set<std::uintptr_t>(l.form.b, kExe + kFormVtableRva); });
+		{
+			List l(true);
+			l.Add(861, zone, 4000, 0x40);
+			no &= EditClearTest(nullptr, kExe, zone, clear, done) == Fault::NoForm && !done && EditClearTest(l.form.b, kExe, nullptr, clear, done) == Fault::NoForm && EditClearTest(l.form.b, kExe, zone, nullptr, done) == Fault::NoForm &&
+			      ReadItem(l.items[0].b).function == 861;
+		}
+		Check(no, "clear: a branch in any other shape is refused and keeps every byte: fifteen cases, and a form that is not there");
+
+		// Our own form.
+		struct Test
+		{
+			const void*  keyword;
+			float        meters;
+			std::uint8_t compare = 0x40;
+		};
+		const auto own = [&](const std::vector<Test>& tests, const std::function<void(List&)>& change = [](List&) {}) {
+			List l(false);
+			for (const Test& t : tests) l.Add(861, t.keyword, t.meters, t.compare);
+			change(l);
+			return CheckClearForm(l.form.b, kExe, zone, temple, marker);
+		};
+		const std::vector<Test> good = { { zone, 4000 }, { temple, 1500 }, { marker, 400 } };
+		bool                    mine = own(good) == Fault::None;
+		for (const float r : { 300.0f, 1499.0f, 1501.0f }) mine &= own({ { zone, 4000 }, { temple, r }, { marker, 400 } }) == Fault::Shape;
+		mine &= own({ { zone, 3999 }, { temple, 1500 }, { marker, 400 } }) == Fault::Shape && own({ { zone, 4000 }, { temple, 1500 }, { marker, 500 } }) == Fault::Shape;
+		mine &= own({ { temple, 1500 }, { zone, 4000 }, { marker, 400 } }) == Fault::NoItem && own({ { zone, 4000 }, { marker, 400 }, { temple, 1500 } }) == Fault::NoItem;
+		mine &= own({ { zone, 4000 }, { temple, 1500 } }) == Fault::Count && own({ { zone, 4000 }, { temple, 1500 }, { marker, 400 }, { other, 1 } }) == Fault::Count;
+		for (std::size_t i = 0; i < 3; ++i) {
+			for (const std::uint8_t compare : { 0x41, 0x44, 0x60, 0x80 }) {
+				auto tests = good;
+				tests[i].compare = compare;
+				mine &= own(tests) == Fault::Shape;
+			}
+		}
+		for (const std::uint32_t forced : { 1u, 2u }) mine &= own(good, [&](List& l) { Set<std::uint32_t>(l.form.b + kForm_Forced, forced); }) == Fault::Forced;
+		mine &= own(good, [](List& l) { Set<std::uint16_t>(l.items[1].b + kItem_Function, 858); }) == Fault::NoItem && own(good, [](List& l) { Set<std::uintptr_t>(l.form.b, kExe + kNodeVtableRva); }) == Fault::Vtable;
+		mine &= CheckClearForm(nullptr, kExe, zone, temple, marker) == Fault::NoForm;
+		{
+			List l(false);
+			l.Add(861, zone, 4000, 0x40).Add(861, nullptr, 1500, 0x40).Add(861, marker, 400, 0x40);
+			mine &= CheckClearForm(l.form.b, kExe, zone, nullptr, marker) == Fault::NoForm;
+		}
+		Check(mine, "clear: our form is taken only as generated: three distances in their order, joined by AND, no other radius, no forced result");
+	}
+
 	// ---------------------------------------------------------------- the game's code behind Gate.h: the bytes are the rows of core/PresenceRows.cpp
 
 	void TestRows()
@@ -473,6 +577,9 @@ namespace
 		const void*                      noHumans = k[kKeyword_NoHumans];
 		const void*                      closed = k[0x01000000 | kClosedForm];
 		std::map<std::uint32_t, int>     systems, bodies;
+		std::vector<std::string>         general;  // the bytes of its condition, a file each
+		std::string                      zoneTest;
+		bool                             clearForm = false, clearEdit = true;
 		bool                             system = true, body = true, branches = true, form = false;
 		each("list", [&](const Fact& f) {
 			const auto          l = ListOf(f, k);
@@ -498,6 +605,15 @@ namespace
 				for (std::size_t i = 0; i < kClosedSystemCount; ++i) keywords[i] = k[kClosedSystems[i].keyword];
 				form = CheckClosedForm(l->form.b, kExe, keywords) == Fault::None;
 			}
+			if (!own && id == kClearParent) {
+				bool done = true;
+				clearEdit &= l->node && EditClearTest(l->form.b, kExe, k[0x1984BD], k[0x01000809], done) == Fault::None && !done && ReadItem(l->items[0].b).function == 837;
+				general.push_back(f.words[4]);
+			}
+			if (own && id == kClearForm) {
+				clearForm = CheckClearForm(l->form.b, kExe, k[0x1984BD], k[0x20C59F], k[0x111EA6]) == Fault::None;
+				zoneTest = f.words[4];
+			}
 			for (const SiteBranch& b : { kSiteBranch, kSettlerBranch }) {
 				if (!own || id != b.form) continue;
 				const Item want[] = { { kFn_GlobalValue, k[0x01000000 | b.gate], 1, 0 }, { kFn_LocationDistance, k[0x0C21AD], 4000, WithComparison(0, kIs_Greater) }, { kFn_ConditionForm, closed, 0, 0 }, { kFn_BodyKeyword, noHumans, 0, 0 } };
@@ -507,6 +623,9 @@ namespace
 		Check(system && systems.size() == 9 && std::size(kSystemTests) == 9, "files: each of the nine records, in every official file that has it, has one system test that the edit takes");
 		Check(body && bodies.size() == 6 && kBodyTestCount == 6, "files: each of the six records has one body test, our two branches included");
 		Check(form && branches, "files: our condition form and the four conditions of our two branches are what the plugin asks for");
+
+		Check(clearEdit && clearForm && general.size() == 2 && general[0] == general[1] && general[0] == zoneTest,
+			"files: the game's branch for ordinary sites, in Starfield.esm and ShatteredSpace.esm, has the one test that the edit takes; our form of the clear ground is what the plugin asks for, and its first test is that one, byte for byte");
 
 		std::set<std::uint32_t> leaves;
 		each("leaf", [&](const Fact& f) {
@@ -1065,6 +1184,7 @@ void TestPresence(const char* factsPath)
 {
 	TestDensity();
 	TestGate();
+	TestClear();
 	TestRows();
 	TestFacts(factsPath);
 	TestWorldState();

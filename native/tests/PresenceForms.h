@@ -17,7 +17,8 @@ class PresenceForms
 public:
 	static constexpr std::size_t   kSize = 0x80000;
 	static constexpr std::uint32_t kNodeVtable = 0x4B41200, kFormVtable = 0x4B6E3E8;
-	static constexpr std::uint32_t kParent = 0x2CCF39, kHuman = 0x23408A, kPlaces = 0x0C21AD, kNoHumans = 0x1EF941, kOther = 0x300000;
+	static constexpr std::uint32_t kParent = 0x2CCF39, kHuman = 0x23408A, kPlaces = 0x0C21AD, kNoHumans = 0x1EF941, kOther = 0x300000,
+	                               kGeneral = 0x05B627, kZone = 0x1984BD, kTemple = 0x20C59F, kMarker = 0x111EA6, kClear = 0x809;
 	static inline PresenceForms*   now = nullptr;  // the stand-ins of the engine's functions work on these
 
 	// `memory`: kSize bytes, kept by the caller. `exe`: where the vtables are counted from. `index`: our file's. `addon`: with the eight
@@ -61,6 +62,13 @@ public:
 			Hang(kParent, Ours(b->form));
 			for (std::uint32_t i = 0; i < b->leaves; ++i) Leaf(Ours(b->form), Ours(b->firstLeaf + i));
 		}
+		// The game's branch for ordinary sites, and our form of the ground clear of temples.
+		void* const zone = Make(kZone, 0x04);
+		void* const clear = Make(Ours(kClear), 0x82, kFormVtable);
+		Condition(Node(kGeneral, 0xBD, 0), true, 861, zone, 4000, 0x40);
+		Condition(clear, false, 861, zone, 4000, 0x40);
+		Condition(clear, false, 861, Make(kTemple, 0x04), 1500, 0x40);
+		Condition(clear, false, 861, Make(kMarker, 0x04), 400, 0x40);
 		now = this;
 	}
 
@@ -117,6 +125,13 @@ public:
 		for (const auto& r : ls::presence::kSystemTests) n += ItemOf(r.form, function) != nullptr;
 		return n;
 	}
+	bool GeneralIs(std::uint16_t function, std::uint32_t param, float value) const  // the one condition of the game's branch
+	{
+		const auto* const item = ItemOf(kGeneral, function);
+		return item && Get<void*>(item, 0x28) == Form(param) && Get<float>(item, 0x10) == value && Get<std::uint8_t>(item, 0x38) == 0x40 && !Get<void*>(item, 8);
+	}
+	bool General() const { return GeneralIs(861, kZone, 4000); }                // as the game has it
+	bool GeneralAsksUs() const { return GeneralIs(837, Ours(kClear), 0.5f); }  // as the plugin leaves it
 	bool BodyTests(std::uint8_t compare) const
 	{
 		bool all = true;

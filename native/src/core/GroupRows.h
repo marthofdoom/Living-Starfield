@@ -209,7 +209,7 @@ namespace ls
 		kData_BlockPlanetState,
 		kPresenceRowCount
 	};
-	inline constexpr std::uint32_t kPresenceRangeCount = 39;
+	inline constexpr std::uint32_t kPresenceRangeCount = 42;
 	extern const Seat              kPresenceRows[kPresenceRowCount];
 	extern const Range             kPresenceRanges[kPresenceRangeCount];
 	extern const RowSet            kPresenceSet;

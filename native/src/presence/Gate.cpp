@@ -2,11 +2,15 @@
 
 #include "Game.h"
 
+#include <iterator>
+
 namespace ls::presence
 {
 	namespace
 	{
 		using game::At;
+
+		constexpr float kIsTrue = 0.5f;  // of a condition form, which answers 0 or 1: "> kIsTrue"
 
 		template <class T>
 		void Store(void* at, T value)
@@ -19,6 +23,7 @@ namespace ls::presence
 		[](void* at, const void* value) { Store<const void*>(at, value); },
 		[](void* at, std::uint16_t value) { Store(at, value); },
 		[](void* at, std::uint8_t value) { Store(at, value); },
+		[](void* at, float value) { Store(at, value); },
 	};
 
 	const char* FaultText(Fault fault)
@@ -95,6 +100,21 @@ namespace ls::presence
 		return fault == Fault::None && At<std::uint32_t>(form, kForm_Forced) != 0 ? Fault::Forced : fault;
 	}
 
+	Fault CheckClearForm(const void* form, std::uintptr_t base, const void* zone, const void* temple, const void* marker)
+	{
+		if (!zone || !temple || !marker) {
+			return Fault::NoForm;
+		}
+		constexpr std::uint8_t farther = WithComparison(0, kIs_Greater);
+		const Item             want[] = {
+            { kFn_LocationDistance, zone, kZoneClear, farther },
+            { kFn_LocationDistance, temple, kTempleClear, farther },
+            { kFn_LocationDistance, marker, kMarkerClear, farther },
+		};
+		const Fault fault = ListIs(form, false, base, want, std::size(want));
+		return fault == Fault::None && At<std::uint32_t>(form, kForm_Forced) != 0 ? Fault::Forced : fault;
+	}
+
 	Fault EditSystemTest(const void* form, bool node, std::uintptr_t base, const void* noHumans, const void* closed, bool& done, const Stores& stores)
 	{
 		done = false;
@@ -130,6 +150,45 @@ namespace ls::presence
 		if (!done) {
 			stores.pointer(found + kItem_Param, closed);  // first: in between it is a keyword test for a form no system has
 			stores.word(found + kItem_Function, kFn_ConditionForm);
+		}
+		return Fault::None;
+	}
+
+	Fault EditClearTest(const void* node, std::uintptr_t base, const void* zone, const void* clear, bool& done, const Stores& stores)
+	{
+		done = false;
+		if (!zone || !clear) {
+			return Fault::NoForm;
+		}
+		std::uint8_t* items[kMostItems];
+		std::size_t   count = 0;
+		if (const Fault fault = Items(node, true, base, items, count); fault != Fault::None) {
+			return fault;
+		}
+		if (count != 1) {
+			return count ? Fault::Count : Fault::NoItem;
+		}
+		const Item item = ReadItem(items[0]);
+		if (item.function == kFn_LocationDistance && reinterpret_cast<std::uintptr_t>(item.param) == At<std::uint32_t>(zone, game::kForm_Id)) {
+			return Fault::ParamIsId;
+		}
+		const bool ours = item.function == kFn_ConditionForm && item.param == clear;
+		if (!ours && !(item.function == kFn_LocationDistance && item.param == zone)) {
+			return Fault::NoItem;
+		}
+		if (item.value != (ours ? kIsTrue : kZoneClear) || item.compare != WithComparison(0, kIs_Greater)) {
+			return Fault::Shape;
+		}
+		done = ours;
+		if (!done) {
+			// Only while nobody evaluates the item. The engine reads the parameter first, the function word later and the value last
+			// (0xE47356, 0xE47879, 0xE4798D): a reader that overlaps the stores can take the zone keyword for a condition form, in
+			// whatever order they are made. At a data load no landing area is made; after a reset State::Alone keeps readers out.
+			// The order serves one that comes between two stores: the distance to a location with our form as its keyword, there is
+			// none, the branch is open.
+			stores.pointer(items[0] + kItem_Param, clear);
+			stores.real(items[0] + kItem_Value, kIsTrue);
+			stores.word(items[0] + kItem_Function, kFn_ConditionForm);
 		}
 		return Fault::None;
 	}

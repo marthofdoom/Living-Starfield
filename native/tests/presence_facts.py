@@ -38,9 +38,9 @@ def main():
     for b in ids['branch']:
         branch(own.win(mine(b['id'])), b['id'], 1)
         conditions(own.win(mine(b['id'])), b['id'], 1)
-    for form in sorted({g['form'] for k in ('system_tests', 'body_tests') for g in p['gate'][k]}):
+    for form in sorted({g['form'] for k in ('system_tests', 'body_tests') for g in p['gate'][k]} | {p['temple']['parent']}):
         for r in game.copies[sf(form)]: conditions(r, form, 0)
-    conditions(own.win(mine(ids['cndf'][0]['id'])), ids['cndf'][0]['id'], 1)
+    for c in ids['cndf']: conditions(own.win(mine(c['id'])), c['id'], 1)
     base = GF.Game(GF.official(data)[:1], ('PCBN', 'PCCN'))
     with open(os.path.join(ROOT, 'native', 'data', 'site_leaves.toml'), 'rb') as f:
         for r in tomllib.load(f)['leaf']:

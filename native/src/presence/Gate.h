@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// The conditions of the game's records in memory, and the two edits this plugin makes in them (Docs/PLAN-ALPHA.md 0.3, 2.2, 2.3).
+// The conditions of the game's records in memory, and the three edits this plugin makes in them (Docs/PLAN-ALPHA.md 0.3, 2.2, 2.3, 15.2).
 // Works on memory that is handed in and calls nothing of the engine: HostTest runs it on stand-ins.
 namespace ls::presence
 {
@@ -73,6 +73,10 @@ namespace ls::presence
 	// Our form of the closed systems: one "the system has this keyword" per row, joined by OR, no forced answer.
 	Fault CheckClosedForm(const void* form, std::uintptr_t base, const void* const (&keywords)[kClosedSystemCount]);
 
+	// Our form of the ground clear of temples: farther than kZoneClear from `zone`, kTempleClear from `temple` and kMarkerClear from
+	// `marker` (locations with that keyword), joined by AND, no forced answer.
+	Fault CheckClearForm(const void* form, std::uintptr_t base, const void* zone, const void* temple, const void* marker);
+
 	// ------------------------------------------------------------------ writing
 	// Aligned stores; the test puts its own in to see their order.
 	struct Stores
@@ -80,12 +84,17 @@ namespace ls::presence
 		void (*pointer)(void* at, const void* value);
 		void (*word)(void* at, std::uint16_t value);
 		void (*byte)(void* at, std::uint8_t value);
+		void (*real)(void* at, float value);
 	};
 	extern const Stores kStores;
 
 	// "The system has LocTypeNoHumanPresence == 0" becomes "our form is true == 0". Data load only. `done`: it was so already.
 	// Any fault: the record is as it was.
 	Fault EditSystemTest(const void* form, bool node, std::uintptr_t base, const void* noHumans, const void* closed, bool& done, const Stores& stores = kStores);
+
+	// "Farther than kZoneClear from a location with `zone`", the only condition of the game's branch, becomes "`clear` is true", written
+	// as > 0.5: the comparison byte stays. `done`: it was so already. Any fault: the record is as it was.
+	Fault EditClearTest(const void* node, std::uintptr_t base, const void* zone, const void* clear, bool& done, const Stores& stores = kStores);
 
 	// The item "the body has LocTypeNoHumanPresence == 0", as the game or as we left it; null with a fault.
 	std::uint8_t* FindBodyTest(const void* form, bool node, std::uintptr_t base, const void* noHumans, Fault& fault);
