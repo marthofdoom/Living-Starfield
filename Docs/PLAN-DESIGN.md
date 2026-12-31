@@ -52,8 +52,10 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 
 ### 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules)
 
-As R1 finding 8, per area: people = min(target, beds), target = rooms x 0.45 to 0.8. Each resident: role, bed, work spot, seat to eat; no bed or
-spot twice. Everybody placed inside is a resident, guards and the person in charge too. Robots, turrets and attackers are not.
+**Beds can be shared in shifts** (marth: "Beds can be used in shifts too"). Per area: people = min(target, sleeping places), target = rooms x 0.45
+to 0.8. Own beds are used first; when they run short, two people share one in different shifts, three at most (8 hours of sleep each). The person
+in charge never shares. Each resident: role, shift (0 to 2 = which 8 hours they sleep), bed, work spot, seat to eat. Nobody shares a bed or a work
+spot within the same hours; seats are shared freely as long as a third of an area's people can sit at once. Everybody placed inside is a resident, guards and the person in charge too. Robots, turrets and attackers are not.
 
 ### 0.5 Guards (measured: 558 living people in 89 vanilla dungeons)
 
@@ -74,7 +76,7 @@ markers. Entrance: people who warn (reaction area with warning); inside: attack 
 |---|---|---|
 | G1 keys | a card is not reachable before its gate from the entrance; a circle; a card in a forbidden room | the card moved behind its gate |
 | G2 areas | a path or a navmesh link crosses a gate; a route has points in two areas | the navmesh joined at a gate |
-| G3 residents | a resident lacks bed, work or seat, or cannot walk there inside the area without crossing another's work room | one bed removed |
+| G3 residents | a resident lacks bed, work or seat; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
 
@@ -82,7 +84,7 @@ markers. Entrance: people who warn (reaction area with warning); inside: attack 
 
 `purpose, heart, groups, views` as in 2.3, and
 `areas: [{n, rooms}]`, `gates: [{joint, color, panel}]`, `keys: [{color, room, holder | pos}]`,
-`residents: [{n, role, room, bed, work, eat}]`, `guards: [{resident, job, points, pose}]`,
+`residents: [{n, role, shift, room, bed, work, eat}]`, `guards: [{resident, job, points, pose}]`,
 `loot: [{room, kind, pos}]`, `texts: [{id, room, pos, kind}]`. The game writer and the web demo read the same file.
 
 ### 0.8 Corrected facts
