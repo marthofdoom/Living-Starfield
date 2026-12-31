@@ -98,6 +98,9 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
   machines, not food: robot factories, power, X-Tech, metal, and roboticists, whom it takes alive. Its officers want high value targets, damage to
   infrastructure and stolen resources, in quick strikes, and argue among themselves whether to hold what they take. It mines with its own platforms.
   So: it hits robotics, power, research and mining sites and moves on (its officers disagree on holding), and it holds only what builds or repairs robots.
+  **No supply line** (marth: "they essentially need no supply line, but scavenge along the way"): the rules for stocks, cut lanes and convoys (T2, T4) and
+  the supply part of a siege (T5) don't apply to it. It can strike far from home, and nobody can starve it. Proposal for the other side of that, not yet
+  decided: its losses come back only through what it scavenges and its robot factories, so it is beaten by denying it targets and taking the factories.
 
 ### 5.2 Fighting
 | Rule | Numbers |
