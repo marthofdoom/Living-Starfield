@@ -96,7 +96,9 @@ packing: idle spots at containers and machines, crates stacked at the entrance, 
 **Which state for whom** (marth: the Fleet "will never fully populate for the hell of it, only in strategic locations will they hole up, otherwise its loot
 and move"). A holder may fully populate a site only when it can use it: it has the people who do the work, or the site is marked strategic (military base,
 staryard, command, a hub on its supply line). Otherwise the state is `occupied`, later `squatters` or empty. Table `[[holder]]` with `works = [uses]`,
-`holes_up = "strategic"`; check G7 fails when a holder fully populates a site it cannot use (planted fault: the Fleet at home in a lab).
+`holes_up = "strategic"`,
+`robots` = share of the force that is machines (Terran Armada: most of it; they need charging and repair places, no beds, and the few officers and engineers
+do); check G7 fails when a holder fully populates a site it cannot use (planted fault: the Fleet at home in a lab).
 
 ### 0.6 Checks added to D1 to D6 (each with a planted fault)
 

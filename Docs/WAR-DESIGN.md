@@ -94,6 +94,10 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
   **Loot and move:** at a production site it stays only as long as there is something to take. It never settles there in full strength; it holes up only in
   strategic locations.
 - **House Va'ruun:** supplies from home, and looting.
+- **Terran Armada** (only with its add-on; marth: "different needs"; READ in the add-on's own texts): an army mostly of robots with few people. It needs
+  machines, not food: robot factories, power, X-Tech, metal, and roboticists, whom it takes alive. Its officers want high value targets, damage to
+  infrastructure and stolen resources, in quick strikes, and argue among themselves whether to hold what they take. It mines with its own platforms.
+  So: it hits robotics, power, research and mining sites and moves on (its officers disagree on holding), and it holds only what builds or repairs robots.
 
 ### 5.2 Fighting
 | Rule | Numbers |
