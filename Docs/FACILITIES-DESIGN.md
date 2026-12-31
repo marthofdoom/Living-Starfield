@@ -77,34 +77,31 @@ off for exploring and visiting, whichever side they are on.
    Any place a lead points to is a **denser, high-value location** (marth): a hub core, not a lone site, so following a
    lead always pays off.
 
-### 4.1 The tension half of the extraction loop
+### 4.1 Loot with a purpose, quick jobs, reinforcements
 
-Mechanics borrowed from extraction games, added at marth's request (30 December 2026). The idea: the longer the player stays,
-the richer and the riskier it gets. Only at rich, military or lead sites; ordinary exploring stays relaxed. None of the
-engine side is checked yet (section 6, 4 to 8).
+Approved by marth, 30 December 2026. None of the engine side is checked yet (section 6).
 
-1. **Heat.** A raid raises the site's alarm. Reinforcements come from the holder's nearest base over the war's own lanes, so
-   a cut-off site gets little help and a well-supplied one gets a lot.
-2. **Getting out is an event.** Calling the ship to a hot site draws attention: hold the pad, or walk out to a quieter spot.
-3. **Hot cargo.** The best finds can be tracked. Their owners hunt the carrier until the find is sold or its tracker is
-   removed, which smugglers do for a price.
-4. **Clues narrow the target.** Two or three clues pin down one prize: the leads of point 5, with a hunt attached.
-5. **Keys across sites.** A keycard found at one site opens a room at another site of the same owner.
-6. **Loot with a purpose.** Every kind of find has at least one use besides its price: research progress at a lab, a repair
-   finished sooner, a clinic restocked, a tracker removed, a lead decoded. The use changes the place that receives it
-   (point 4 above). Giving goods to the **war effort** waits for the crafting overhaul (marth, 23 December 2026); until then
-   donations are credits only.
-7. **Quick jobs on the spot, from the site's own story.** A terminal, a log, a radio call or a survivor inside a site offers
+1. **Loot with a purpose.** Every kind of find has at least one use besides its price: research progress at a lab, a repair
+   finished sooner, a clinic restocked, a lead decoded. The use changes the place that receives it (point 4 above). Giving
+   goods to the **war effort** waits for the crafting overhaul (marth, 23 December 2026); until then donations are credits
+   only.
+2. **Quick jobs on the spot, from the site's own story.** A terminal, a log, a radio call or a survivor inside a site offers
    one short extra. It is drawn from the story already generated for that site: its cause, its people and what went wrong.
    - The job finishes or answers a beat of that story: recover what the logs say was hidden, restore what was sabotaged, find
      the person the last entry names, destroy what should not have been built.
    - It uses rooms and props that are there, and the generator proves that the target can be reached.
    - The outcome is written back as a story event, so later chapters and other people can refer to it.
-   - Taking it costs time under heat, so it is a real choice. Refusing or ignoring it has no penalty.
-   - Not every site has one; a job that fits the story badly is left out.
+   - Refusing or ignoring it has no penalty.
+   - **Almost never repeated** (marth). A job is built from the story's own parts (what is wanted, why, who asks, where it is,
+     what stands in the way, what follows), not picked from a list of finished jobs. The campaign remembers the jobs it has
+     offered, by structure and not by names: the same job with other names counts as a repeat. A new job must differ from
+     them; when none fits that does, the site has no job. The harness measures the repeat rate over long campaigns.
+3. **Reinforcements** (marth). They never spawn inside a structure. They arrive outside, by the ways the game has, and fight
+   there. Only if they overwhelm or win the battle outside may they enter, through the real entrances.
 
-**Left out on purpose:** losing gear on death (with quicksaves it only means a reload), countdown timers and shrinking zones
-(they work against spending as long as you like on a planet).
+**Ideas not approved** (from extraction games, kept for later): getting out as an event, hot cargo that can be tracked, clues
+that narrow one target, keycards that work across sites. **Rejected:** a rising alarm (marth); losing gear on death, countdown
+timers and shrinking zones.
 
 ## 5. Roles to fill (research in progress)
 
@@ -121,9 +118,7 @@ supply lanes. The full inventory, what each reuses and what is missing: `_local/
 2. Can unvisited sites be thinned? The game deletes unvisited sites on its own; our groundwork protects visited ones, so the
    same mechanism looks usable.
 3. Can vendor prices be changed per place at run time (for the war and supply effects)?
-4. Heat: how the game sends reinforcements to a site, and whether we can choose where they come from.
-5. Getting out: how the ship is called to the player, what can stop or delay it, and how enemies can be drawn to its pad.
-6. Hot cargo: whether hunters can be sent after the player across planets and in space.
-7. Quick jobs: whether an objective with a marker can be started for a generated site, and removed cleanly when the site is
+4. Reinforcements: how they can arrive outside a site, how to tell that the battle outside is won, and whether they can then
+   path in through the entrance, also where that is a load door.
+5. Quick jobs: whether an objective with a marker can be started for a generated site, and removed cleanly when the site is
    unloaded, taken over or deleted.
-8. Keys: whether a lock in a generated site can ask for our own key item.
