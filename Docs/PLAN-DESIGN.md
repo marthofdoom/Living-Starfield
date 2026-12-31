@@ -24,7 +24,7 @@ are part of this plan word for word unless changed here) and marth's decisions o
 | A | **One heart:** KreetBase01/18 (lab hall, four labs, all joined to it). Lent walls, seal test, navmesh of hall and labs. Reserve: DR018ScienceBuilding01/1 | neither seals and joins: windows made solid, no heart, back to marth |
 | B | **Cards:** `fill` by the material flag, `solid` proven by rays, story hooks (R1 finding 5), beds, seats and work spots by keyword, idle spots | |
 | C | **Assembler 2:** purpose "studying", the heart group, a way, living block, glass rule, gates and keys, residents and guards (0.2 to 0.5) | medium under 80% of 1,000 seeds after one fix round: report the failing step |
-| D | **Checks and sheet:** D1 to D6 corrected, G1 to G5 (0.6). First fault to be caught: site file session-1, unchanged | |
+| D | **Checks and sheet:** D1 to D6 corrected, G1 to G6 (0.6). First fault to be caught: site file session-1, unchanged | |
 | E | **Site for the game:** writer (gates, keys, links, markers, location, loot, texts), navmesh, sheet, session list | |
 | F | The machine for all: `groups.py` over all halls, `relations.py`, names, other purposes, corridor grammar, repeats over a batch, large sites | |
 
@@ -52,8 +52,11 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 
 ### 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules)
 
-**Beds can be shared in shifts** (marth: "Beds can be used in shifts too"). Per area: people = min(target, sleeping places), target = rooms x 0.45
-to 0.8. Own beds are used first; when they run short, two people share one in different shifts, three at most (8 hours of sleep each). The person
+**Beds can be shared in shifts** (marth: "Beds can be used in shifts too"). People = min(target, sleeping places). **Target for the whole site,
+guards and person in charge included: small 4 to 7, medium 7 to 12, large 12 to 18**, never more (marth: "seems like more than normal"). Measured: the
+20 generic vanilla interiors with hostile people hold 0 to 18, middle half 5 to 12, median 10; people per room falls with size (0.67 at 15 rooms,
+0.3 at 59), so rooms times a factor is wrong. This replaces the 0.45 to 0.8 of R1 finding 8. Shifts save beds; they never add people. The people are
+split over the areas. Own beds are used first; when they run short, two people share one in different shifts, three at most (8 hours of sleep each). The person
 in charge never shares. Each resident: role, shift (0 to 2 = which 8 hours they sleep), bed, work spot, seat to eat. Nobody shares a bed or a work
 spot within the same hours; seats are shared freely as long as a third of an area's people can sit at once. Everybody placed inside is a resident, guards and the person in charge too. Robots, turrets and attackers are not.
 
@@ -78,6 +81,7 @@ markers. Entrance: people who warn (reaction area with warning); inside: attack 
 | G2 areas | a path or a navmesh link crosses a gate; a route has points in two areas | the navmesh joined at a gate |
 | G3 residents | a resident lacks bed, work or seat; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
+| G6 number | more or fewer people than the size allows (robots and turrets: at most a third on top) | five guards added |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
 
 ### 0.7 Site file, format 2, additions
