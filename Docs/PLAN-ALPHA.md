@@ -285,7 +285,7 @@ Rules:
 - **An item is taken** only if all of this holds: the record's first qword is the expected vtable; function is 860; the first parameter equals the looked-up pointer of form 0x001EF941; value is 0.0; flags (low five bits) are 0; comparison is 0. An item that already has function 837, our form's pointer, value 0.0, comparison 0 counts as done. Anything else: the record is skipped with `LS gate skip record= why=`, and vanilla rules hold for it. A parameter that equals the form id instead of the pointer is `why=param is an id` (then 0.3 is wrong; item 7 is off for that record and KA1 fails).
 - **Our form is checked first:** vtable `BGSConditionForm`; its list has exactly as many items as rows, each function 860, comparison 0, value 1.0, parameter the pointer of the row's keyword; `u32 [form + 0x58]` is 0 (no forced result, 0.9). If not, nothing is edited: `LS gate off why=`. Each `presence::Load()` reads `[form + 0x58]` of our form and logs `LS gate forced=` if it is not 0.
 - The walk follows `next` at most 64 items.
-- **After a reload** all nine records are new objects with the vanilla item; `presence::Load()` edits them again under the same rules and logs `LS gate system written=9 param=pointer load=<n>` (n counts the data loads of the process, 1 at start-up). **After a reset without reload** (request 1) the frame job looks at the nine records and logs `LS gate system ours= vanilla= other=`; `vanilla` above 0 there means that reset rebuilt the lists: it edits them again and says `rewritten=` (expected `ours=9 vanilla=0`; INFERRED, and not reachable with the default settings).
+- **After a reload** all nine records are new objects with the vanilla item; `presence::Load()` edits them again under the same rules and logs `LS gate system written=9 param=pointer load=<n>` (n counts the data loads of the process, 1 at start-up). **After a reset without reload** (request 1) the frame job looks at the nine records and logs `LS gate system ours= vanilla= other=`; `vanilla` above 0 there means that reset rebuilt the lists: it edits the three that only block creation reads again, in the first frame without a landing area in the making, and says `rewritten=`; the other six stay vanilla until the next data load, with one line `LS !!!! gate system left=` (trap 29) (expected `ours=9 vanilla=0`; INFERRED, and not reachable with the default settings).
 
 ### 2.3 Body tests: vanilla, except for a body whose mission is done
 
@@ -723,7 +723,7 @@ The row "comparison 4 is `<`" of revision 1 is dropped with its use. The rows fr
 26. **`presence::Load()` at a reload touches forms only.** The galaxy does not exist yet (the calendar does: the loader makes it, 0x59AD3B); whether the planet state does was not read. It does not publish rows and does not ask the spine.
 27. **Ask for our file's index from `DataEpoch::esmIndex`, never from a copy.** Another plugin list can move it between two data loads (0.21).
 28. **The vtable test before a use is not the guard against a freed form** (2.4): it reads through the pointer. The epoch test is.
-29. **The temple test: parameter, value, function, in that order** (15.2). In between it asks for a location that has our form as its keyword: none has, the answer is the highest number, the branch is open. Never the comparison byte: it stays `>`.
+29. **Never write the temple test while anybody can be evaluating it; no order of the stores makes that safe** (15.2). The engine reads the parameter first (0xE47356), the function word later (0xE47879) and the value last (0xE4798D): a reader that overlaps the stores can run function 837 on the zone keyword. The order parameter, value, function serves only a reader that comes between two stores: it asks for a location that has our form as its keyword, none has, the branch is open. At a data load no landing area is made (INFERRED). After a reset without a reload the frame job writes under `State::Alone`: it takes the mutex that every T1 call takes before the engine reads anything, and then sees no call counted. That covers all readers of 0x05B627, 0x05B14F, 0x05FF72 and 0x103CA3: they hang under the root 0x05B625, whose pointer 0x5E90E90 only 0x18ABD60 reads (READ), and no other record names it (DATA). The other six records of 2.2 are also read by quests and scans, on threads that nothing of ours holds back: after such a reset they stay as the game has them. The same holds for the order in trap 4. Never the comparison byte: it stays `>`.
 30. **Never keep the item or the form of the temple rule.** Both are looked up at each data load and are gone with it.
 31. **No temple rule in the thunk.** It is data that the engine's own walk reads.
 32. **The temple's branch must stay outside `PCM_BlockCreation_General`**, or the rule refuses the temple. `esm/verify.py` holds the 16 leaves to 0x111EA5 under 0x1F9BA1.
@@ -845,7 +845,7 @@ Part D, the empty ground around temples (section 15); the rule is on in parts A 
 | Check | Step | Passes when |
 |---|---|---|
 | KT0 | start | `LS temple rule written=1 r=1500 load=1`, and again at every `load=<n>` of KA8a to KA8c |
-| **KT1** (first; no temple needed) | Mars spot A, `uTempleKeyword=001A5468` (`LocTypeOE_Keyword`: 311 `LCTN`, no node, the same class as the temple's keyword, DATA) | after the first site whose location carries it, no General site of that call within 1,500 m of it; fewer than 46 sites. If nothing changes, the rule is not seen: stop. To tell nesting from visibility, a dev write of `861(keyword) > 1500` straight into General's item |
+| **KT1** (first; no temple needed) | Mars spot A, twice from the same save: a **control run** with `bTempleClear=0`, then the rule on with `uTempleKeyword=001A5468` (`LocTypeOE_Keyword`: 311 `LCTN`, no node, the same class as the temple's keyword, DATA). Read per call from the `DT site` lines (order, `src`, near or stored) and `DT sitepos` (place). A "witness" is a **near** site whose location carries the keyword; a stored one is invisible by design (15.0) | **All of:** (a) control: at least one General site made after a witness and within 1,500 m of it; (b) rule on: at least one witness, and at least one General site made after it, all of these more than 1,500 m from every witness made before them; the site right behind a new witness is listed apart (below); (c) rule on: fewer sites than the control. **Not tested** (neither passed nor failed; another spot or run): no witness in one of the runs; no General site after the first witness with the rule on (General may be shut altogether); no General site inside 1,500 m in the control. **One site inside the ring is expected at most per new witness:** a new site is put on the engine's list by a queued command (0x771AC0 queues it, behind the fence of the same creation, READ), so the very next request can miss it. It shows as exactly the next `DT site` after the witness inside the ring and every later one outside; it is counted and reported, not failed. A second or later one inside the ring fails. If nothing changes against the control, the rule is not seen: stop. To tell nesting from visibility, a dev write of `861(keyword) > 1500` straight into General's item |
 | KT2 | KA2 to KA16 unchanged | every exact number holds with the rule on (the FLT_MAX case); `DT block ms` on Mars with `bTempleClear=0` and 1 listed; more than 1.25 times goes to marth |
 | KT3 | a temple, rule off | one `DT site` whose `src` is a temple world; its order, distance to ship, neighbors. No temple: the reading of how a temple is placed is wrong, stop |
 | KT4 | the same save and spot, rule on | `general=0` in every block line; inside R only the layouts 2664D2, 20B49A, 2664D3 |
@@ -1090,7 +1090,7 @@ Item 3 is the exact complement of the temple's own lower limit. It closes the re
 - **Our form is checked first:** vtable, exactly the three items by pointer and value, flags 0, `[form + 0x58] == 0`.
 - **Any fault:** nothing is written, one line, General stays as loaded.
 - **Ownership and lifetime.** The item belongs to the node's list and the CNDF to the data handler. Both die at `R1` and are remade by the loader. The plugin keeps no pointer for this rule (`found=45` stays), and the T1 thunk is untouched.
-- **Thread and timing.** Inside `Blocks::Load` right after `EditSystems`: the main thread at start-up, the reset's thread behind `R2`. `AfterReset` looks again and rewrites after a reset without reload. If `S-presence` is not installed, there is no rule.
+- **Thread and timing.** Inside `Blocks::Load` right after `EditSystems`: the main thread at start-up, the reset's thread behind `R2`. After a reset without reload `Rewrite` looks again and rewrites, in the first frame without a landing area in the making (trap 29). If `S-presence` is not installed, there is no rule.
 - **Covers** everything under General: the game's places, our 0x005000 and 0x005001 (no fifth item; `Refused` stays at four), the traits, and mods' nodes there.
 - **Does not cover:**
   - `Special` (the temple, the 10 fields, Shattered Space's vortex branch 0x0FFEF3).
@@ -1104,7 +1104,7 @@ Item 3 is the exact complement of the temple's own lower limit. It closes the re
 - `LS temple rule written=<0|1> r=1500 load=<n>`
 - `LS temple rule skip why=<fault>`
 - `LS temple rule off why=<fault of our form>`
-- after a reset: `LS temple rule ours= vanilla= other= rewritten=`
+- after a reset: `LS temple rule ours= vanilla= other= rewritten=`, or `LS temple rule off why=<fault of our form>`; `LS presence rewrite waits` while a landing area is being made, and `LS !!!! presence rewrite still waits` every 10 seconds
 
 ### 15.3 Changes (file:line)
 
@@ -1191,7 +1191,7 @@ KT1 and KT2 need none of this.
 - **Without the DLL.** The `CNDF` is unused and the game is vanilla. Nothing is saved.
 
 ### 15.8 Traps
-29. Parameter, value, function, in that order. Never the comparison byte.
+29. Never while anybody can be evaluating it (section 7). Parameter, value, function, in that order. Never the comparison byte.
 30. Never keep the item or the form.
 31. No temple rule in the thunk.
 32. The temple branch must stay outside General.
