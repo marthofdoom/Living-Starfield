@@ -22,6 +22,65 @@ Marks: **READ** = seen in a file named here. **MEASURED** = a number from a run 
 14. One decision is left for later: the list of design rules, read at step G2.
 15. Not in this plan: props and dressing rules, materials, the game side, the public demo redeploy. They follow PLAN-PROCGEN unchanged.
 
+## 0. What vanilla does (design study, 30 December 2026): this section wins over everything below it
+
+marth: "This is why we need to deconstruct first." 34 hand-traced sites and 93 extracted places were taken apart; four traced
+sites were kept unseen for acceptance. Each numbered point names the text it replaces; until the sections below are rewritten
+step by step (each step's brief starts from here), a conflict is decided by this section.
+
+**1. Hub rule and its gate (biggest change).** Summary point 4, section 6 gates.
+Now: "one room holds half the joins or more on 80% of levels (vanilla traces 13 of 14)".
+Replace with:
+> On levels of 6 to 11 rooms, one space holds half the joins or more on 80% of levels (vanilla 21 of 23). On levels of 13 rooms or more, no space holds more than 40% (vanilla .21 to .33 on 5 of 5) and at least two spaces have three joins or more (vanilla 5 of 5). Levels of 4 or 5 rooms are not tested: any tree passes. The test is reported beside a random tree on the same rooms (vanilla against chance: 9 of 10 against about 1 in 10 at 8 to 11 rooms).
+
+And in stage 1, block: "one hub per cluster; a level with more than twelve rooms gets two clusters or more, joined hub to hub, by a hall or by a street."
+
+**2. Hall, approach and reveal (second).** Section 2 "Reveals and the big space", table row "Hall proportions", decision D.
+Now: hall wrapped by bars, one-level low link of 2 to 4 cells, frame, focal slot; "both cores touch the hall"; wide opening on the lobby-to-hall line.
+Replace with:
+> A hall is 250 m2 or more and at least two levels high, with stepped or cut corners. Three to six small rooms (office, control, lab) ring it at gallery level. The main path reaches it from one of these ordinary rooms, one level high, through a standard door or frame, at gallery level where the hall has one (+1 level; +2 or +3 in complexes). Open view from that door 25 m or more. The floor is reached later by another way; the goal lies beyond, below, or on the far gallery. No compression link is built. Exception, one in four: a yard building's hall is entered straight from outside.
+
+Rate (draw weight, by roofed floor): under 800 m2 0; 800 to 2,000 0.25; 2,000 to 5,000 0.75, science/medical 1.0; over 5,000 1.0.
+
+**3. Choice of building idea by size; the spine is one of them (third).** Section 2 stage 1, "How corridors stay few", table rows A1 and A4.
+Now: block first for outposts, then double, "a spined bar is drawn only when the level has more rooms than two rows can reach".
+Replace with:
+> Stage 1 draws an idea per building part from a table by size and family: common-room block, row, spine, hall with ring, separate buildings (tower and cave later). Starting weights: under 1,050 m2 block .65, row .2, spine .15 (military underground .4); 1,050 to 2,500 separate .3, hall .25, row .25, spine or street .2; over 2,500 hall .5, street .2, separate .3. A spine is 3 m wide with rooms of 2 x 2 cells in facing pairs and a larger room at each end. A street is 8 m wide, furnished, and counts as a room. The corridor share is judged per idea: block and hall 9% at most, spine up to 30%.
+
+The weights are smoothed from 34 readings; they are provisional.
+
+**4. Cut corners need a place in the format (cheap now, dear after G0).** Stage 4, gray set 2, socket rules.
+> Format 2 carries a diagonal wall segment across one cell corner that may hold a standard door or frame. Gray set 2 gets hubs with one to four cut corners, and corner rooms to match. Draw share: a diagonal wall on a quarter of rooms, a tenth of doors in one.
+
+If the format can't take it, say so at G0; it is the most visible trait the lattice would lose.
+
+**5. Lattice area is not clear area.** Table "Room area" and G1's "median room 60-110 m2 lattice area".
+> Vanilla's areas are clear floor. A 2 x 2 cell room has about 50 m2 clear (12 for one cell, 80 for 2 x 3, 120 for 3 x 3). Targets are compared as clear area.
+
+**6. Stairs.** Stage 2.
+> Below facility size there is no closed core: one open stair in the hub or lobby (vanilla: 35 of 44 stairs land in a room, 1 in a stairwell). Two levels may also be joined only from outside, each with its own entry lock.
+
+"Cores per site 3" should not be used as a target.
+
+**7. Gates and goal.** Stage 6.
+Now: "gates on zone-boundary doors", boss by walk depth.
+> Locks go on dead ends (store, arms, office, bedroom, vault). A lock on the main path: large places only, about one lock in twelve. Goal at .6 to .9 of the deepest walk. In half of the places the chest is in a small dead end beside the boss's room. In a third of the places with a boss, a second outside door near the goal gives the short way out. Outposts have no boss: a locked store and a safe are the reward.
+
+**8. Shapes gate.** Now: "non-rectangular rooms 15 to 40% (26%)".
+> Hubs: 60 to 85% not plain rectangles (74%). Rooms under 80 m2: at most 40% (31%). All rooms 25 to 45% (34%).
+
+**9. Opening class.** Drop "wide on the lobby-to-hall line". Halls open by standard doors and frames; wide openings belong between hub, lounge and kitchen, and in rows.
+
+**10. First recipe.** Now "an outpost of 10 to 14 rooms on one level". No traced small outpost has more than 10 spaces on a level, entry locks counted; most have 6 to 8.
+> 6 to 9 rooms on one level, one hub, one or two outside locks. 10 to 14 rooms means two levels or two blocks.
+
+**11. Traces named for military.** Section 5 names DR026, which is reserved for acceptance. Use OEAH002 (block) and LC178 (spine) beside OEDB001.
+
+**12. S0's six vanilla levels.** OEJM005 z 55, OESD005 z 5, OEAH002 z 26, OEJP029 z 3, LC168 z 0, DR023 z 51. All are blocks of one hub. Put one planted two-row plan among them.
+
+**Open, marth's to decide.** Loops: the plan asks for a ring of doors from facility size up; vanilla mostly has none on one
+level and goes round by another level. Proposed: a ring may run over two levels.
+
 ## 1. Keep and replace in `procgen/core`
 
 The swap point is one function: `buildPart()` in `core/generate.cpp` (READ). It turns a recipe part into `Placed` modules, `Join`s, room flags, keys and `graphCycles`. Everything after it in `attempt()` works on a finished `Layout` and does not know how it was built.
