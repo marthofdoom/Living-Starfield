@@ -46,7 +46,9 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 - **A gate splits the site into areas** (marth: "The doors should block all awareness, a guard would never be seen passing through one").
   Nobody paths through it, before or after it is opened; the navmesh is not joined there. Sight, sound and alarm must not cross:
   what the engine does by itself is to be read and tested (step E); no promise before that.
-- So **every area with people has its own beds, washroom, seat to eat and work.** An area without people needs none.
+- **People behind a locked door get no bed there** (marth: "The player will only see them hostile, so we can leave a few extra in the non locked
+  barracks and let the player imagine"). No washroom or mess is needed there either; a room that has one keeps it. They have a post or work spot.
+  The open barracks get 2 to 4 beds more than the people outside need.
 - The gate shows its color from 10 m. The panel beside it names the holder and where they work. The holder is not marked.
   Reading the panel lets the hand scanner show the holder, or the card if it lies free (open: how the scanner chooses; no blocker).
 
@@ -65,7 +67,8 @@ marth named these four places as the measure for populated and occupied. They ar
 per room when full, as in U3-09 with 27 rooms) and are ours, not measured. A state is drawn per site and fits its history. Shifts save beds; they never add people. The people are
 split over the areas. Own beds are used first; when they run short, two people share one in different shifts, three at most (8 hours of sleep each). The person
 in charge never shares. Each resident: role, shift (0 to 2 = which 8 hours they sleep), bed, work spot, seat to eat. Nobody shares a bed or a work
-spot within the same hours; seats are shared freely as long as a third of an area's people can sit at once. Everybody placed inside is a resident, guards and the person in charge too. Robots, turrets and attackers are not.
+spot within the same hours; seats are shared freely as long as a third of an area's people can sit at once. Everybody placed inside is a resident, guards and the person in charge too; people behind a gate have `bed` and `eat` empty
+and are not counted for beds. Robots, turrets and attackers are not.
 
 ### 0.5 Guards (measured: 558 living people in 89 vanilla dungeons)
 
@@ -86,7 +89,7 @@ markers. Entrance: people who warn (reaction area with warning); inside: attack 
 |---|---|---|
 | G1 keys | a card is not reachable before its gate from the entrance; a circle; a card in a forbidden room | the card moved behind its gate |
 | G2 areas | a path or a navmesh link crosses a gate; a route has points in two areas | the navmesh joined at a gate |
-| G3 residents | a resident lacks bed, work or seat; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
+| G3 residents | a resident outside the gates lacks bed, work or seat, or one behind a gate lacks a work spot or post; the open barracks have fewer than 2 spare beds while people live behind a gate; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
 | G6 number | more or fewer people than state and size allow (robots and turrets: at most a third on top) | five guards added |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
