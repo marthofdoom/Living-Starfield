@@ -24,7 +24,7 @@ are part of this plan word for word unless changed here) and marth's decisions o
 | A | **One heart:** KreetBase01/18 (lab hall, four labs, all joined to it). Lent walls, seal test, navmesh of hall and labs. Reserve: DR018ScienceBuilding01/1 | neither seals and joins: windows made solid, no heart, back to marth |
 | B | **Cards:** `fill` by the material flag, `solid` proven by rays, story hooks (R1 finding 5), beds, seats and work spots by keyword, idle spots | |
 | C | **Assembler 2:** purpose "studying", the heart group, a way, living block, glass rule, gates and keys, residents and guards (0.2 to 0.5) | medium under 80% of 1,000 seeds after one fix round: report the failing step |
-| D | **Checks and sheet:** D1 to D6 corrected, G1 to G7 (0.6). First fault to be caught: site file session-1, unchanged | |
+| D | **Checks and sheet:** D1 to D6 corrected, G1 to G8 (0.6). First fault to be caught: site file session-1, unchanged | |
 | E | **Site for the game:** writer (gates, keys, links, markers, location, loot, texts), navmesh, sheet, session list | |
 | F | The machine for all: `groups.py` over all halls, `relations.py`, names, other purposes, corridor grammar, repeats over a batch, large sites | |
 
@@ -34,7 +34,7 @@ A and B can run side by side. C needs A and B. D is written beside C from this p
 
 purpose, heart with its kept watchers, one way through at a heart opening, living block **on that way** (never on the heart), servants, gated area,
 glass (a window stays only when its view is in `site.views`, else `solid`; **no rays while building**), closing, entrance (on a way through only),
-residents, guards, keys, loot and texts. The heart is `work` for the parent rule and C5. A watcher is kept only when it is joined to the
+hidden areas, residents, guards, keys, loot and texts. The heart is `work` for the parent rule and C5. A watcher is kept only when it is joined to the
 heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]` stays; C10 is replaced by D2.
 
 ### 0.3 Gates and keys (marth; rules of PLAN-PROCGEN 4.1 step 6 and V4)
@@ -51,6 +51,11 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
   The open barracks get 2 to 4 beds more than the people outside need.
 - The gate shows its color from 10 m. The panel beside it names the holder and where they work. The holder is not marked.
   Reading the panel lets the hand scanner show the holder, or the card if it lies free (open: how the scanner chooses; no blocker).
+
+**Hidden areas** (missing from version 1; marth asked for them in the demo). Rules of PLAN-PROCGEN 4.1 step 5, 4.6 and V3 apply unchanged: a room behind a push wall
+that looks like the wall around it, with a small hint in a room the player passes, never needed to finish, never a key inside, at most 2 rooms off the
+way, always worth it. Small 0 to 1, medium 1 to 2, large 2 to 3. In our sites: a small dead-end card (storeroom, armory, bedroom) at a joinable opening, closed by
+the plain sibling wall as the push wall. `site.secrets: [{joint, room, hint}]`. The game side (a wall that moves away) and the loot go into step E.
 
 ### 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules)
 
@@ -108,6 +113,7 @@ do); check G7 fails when a holder fully populates a site it cannot use (planted 
 | G2 areas | a path or a navmesh link crosses a gate; a route has points in two areas | the navmesh joined at a gate |
 | G3 residents | a resident outside the gates lacks bed, work or seat, or one behind a gate lacks a work spot or post; the open barracks have fewer than 2 spare beds while people live behind a gate; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
+| G8 hidden areas | fewer or more than the size allows; one holds a card, a bed that is counted, or lies on the way to a gate, a card or the boss; no hint | the hint removed |
 | G6 number | more or fewer people than state and size allow (robots and turrets: at most a third on top) | five guards added |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
 
