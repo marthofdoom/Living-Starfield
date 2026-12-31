@@ -12,6 +12,7 @@ namespace ls::presence
 	void State::Drop()
 	{
 		epoch_.store(kNone, std::memory_order_seq_cst);
+		noWorld_.store(false, std::memory_order_seq_cst);  // the tables are asked for again
 		Forget();
 		if (Calls() != 0) {
 			dropBusy_.store(true, std::memory_order_seq_cst);
@@ -72,6 +73,15 @@ namespace ls::presence
 				log::Line("LS presence level body=%08X from=%u to=%u", old.body, old.level, row->level);
 			}
 		}
+	}
+
+	void State::SetNoWorld()
+	{
+		const std::lock_guard lock(mutex_);
+		rows_.clear();
+		published_ = false;
+		forms_.passed[kGate_Settlers] = false;
+		noWorld_.store(true, std::memory_order_seq_cst);
 	}
 
 	bool State::Current() const

@@ -9,6 +9,8 @@ Addresses are RVAs (image base 0x140000000). Marks:
 
 Sources not used: CommonLibSF, Nexus mods 16455, 5924, 4600. No GPL code.
 
+**Changed after revision 5 (2026-12-30, fix round of stage A2):** which systems start settled and which sparse is now marth's answer Q10 (section 11), and no longer "everything that is not marked empty". It changes 0.12, 0.13, 0.15, 2.4, 3.2, KA7d to KA7h, 9.4 and 11. Sections 0 to 9 below have the new rule and its numbers (DATA, counted again on the official files); the tables of the older revisions do not.
+
 ## Revision 5: what changed and why
 
 Review 4 (`_local/reviews/PLAN-ALPHA-review-4.md`) and the audit that followed it (`_local/reviews/FULL-RESET-AUDIT.md`, same day: the engine fact derived again, the merged groundwork checked against it). Scripts: `/mnt/scratch/living-starfield/fable-reset/` (`s1.py` to `s12.py`, `by.py`, `ids.py`; `pgr.txt`, `f593680.txt`, `f7c0dc0.txt`, `f5994a0.txt`).
@@ -168,20 +170,22 @@ Owner's answers at revision 2: Q1 two band sliders, the request slider goes. Q2 
     | dungeons 0x061914 | the 4 km rule and the habitability roll, the same two items | 59: 39 and 20 | soft: 0 on Enlil IV (LOG) |
 
     The firm branches of the unchanged game sum to 14 on a body without traits. So no table that only lowers quotas can keep 18 there: the floor needs **more** caves, natural features and landing spots on traitless bodies than the game has. Human places cannot hold the floor: beside a human location and on a closed body they do not appear at all. That a quota above the vanilla value is filled is PROVEN for the two human branches only; check KA3.
-12. **Traits per body (DATA).** The 27 trait branches test 27 keywords (first condition, function 858). Of the 1,445 bodies with biomes: 768 have none of them, 386 one, 174 two, 108 three, 6 four, 3 five. By level and human rule (r3 `bod2.py`; closed = mark on the `PNDT` or its location, or a system of 5.2):
+12. **Traits per body (DATA).** The 27 trait branches test 27 keywords (first condition, function 858). Of the 1,445 bodies with biomes: 768 have none of them, 386 one, 174 two, 108 three, 6 four, 3 five. By start level (2.4, Q10) and human rule (DATA, counted again for Q10; closed = mark on the `PNDT` or its location, or a system of 5.2):
 
     | | no trait | one | two or more |
     |---|---|---|---|
-    | settled, open | 621 | 307 | 233 |
-    | settled, closed | 1 (Vectera) | 2 (Earth, Porrima II) | 1 (Tau Ceti II) |
-    | sparse, open | 137 | 70 | 56 |
-    | sparse, closed (Kryx 8, Kavnyk 8, Freya III) | 9 | 7 | 1 |
+    | settled, open | 85 | 31 | 26 |
+    | settled, closed | 1 (Vectera) | 2 (Earth, Porrima II) | 0 |
+    | sparse, open | 673 | 346 | 263 |
+    | sparse, closed (Kryx 8, Kavnyk 8, Freya III, Tau Ceti II) | 9 | 7 | 2 |
 
-    Of the 928 open settled bodies with at most one trait, 542 have 0.5 as their lowest biome density, 380 have 0.7, 5 have 1.0, one is ocean only.
+    So 145 bodies in ten systems start settled (Algorab, Alpha Centauri, Cheyenne, Ixyll, Narion, Porrima, Sol, Valo, Volii, Wolf), 1,300 in 111 systems sparse.
+
+    Of the 116 open settled bodies with at most one trait, 74 have 0.5 as their lowest biome density, 40 have 0.7, one has 1.0, one is ocean only (Volii Alpha).
 13. **The habitability roll, and who reads it (DATA r3, `rep.py`; the tree as review 2 dumped it).**
     - `PCM_CND_BlockCreation_HabitabilityCheck` 0x061913 is: high, medium or low habitability of the body, **each with a dice roll** (`GetRandomPercent <=` one of nine chance globals, by how far the system is from the settled ones), or a landing override, or the debug global `OEDebug` 0x110675 above 0. Every body falls into one class, so the form is a roll and nothing else.
     - It is tested by seven `PCBN` of Starfield.esm (0x23408A, 0x061914, 0x05B14F, 0x05FF72, 0x207520, 0x1BEA12, 0x2FFAD5), two of ShatteredSpace.esm, and by 27 quests and one story node (the encounter quests). So changing the form or its globals during a call would reach the quests; changing `OEDebug` would also be written into saves.
-    - Chance per try on an open settled body without traits (review 2, RAN; not derived again): low habitability, uncivilized 8 % (our default 25 %) on 374 bodies; low, civilized 26 % (35 %) on 141; low in a settled system 36 % (50 %) on 83. The player can set each chance down to 5 % (`native/src/settings/SettingLimits.h:30`). The roll is made again at every request (READ, PROVEN on Mars: 36 % per try and still 4 + 1 places at every landing), and there are far more requests than places in the quota. So the roll neither sets how many human places a harsh world gets nor thins the settlers there: at 6 % per try the 3 places fill to 2.2 to 2.6, at 25 % to 3.0 (SIM, review 3). (Revision 3 said that a higher quota on this branch would not fill. True only of large quotas.)
+    - Chance per try on an open body without traits (review 2, RAN; not derived again): low habitability, uncivilized 8 % (our default 25 %) on 374 bodies; low, civilized 26 % (35 %) on 141; low in a settled system 36 % (50 %) on 83. Since Q10 the 83 are all the open settled ones of this kind; the others start sparse. The player can set each chance down to 5 % (`native/src/settings/SettingLimits.h:30`). The roll is made again at every request (READ, PROVEN on Mars: 36 % per try and still 4 + 1 places at every landing), and there are far more requests than places in the quota. So the roll neither sets how many human places a harsh world gets nor thins the settlers there: at 6 % per try the 3 places fill to 2.2 to 2.6, at 25 % to 3.0 (SIM, review 3). (Revision 3 said that a higher quota on this branch would not fill. True only of large quotas.)
 14. **Layouts can be told apart by kind, and nodes can be added without overriding (DATA r3, `kind3.py`, `raw.py`, `raw3.py`).**
     - Every layout worldspace has a location (`XLCN`) whose keywords name its theme. Rule, first match wins: **settler** = `LocTypeOE_ThemeLivingAreaKeyword`, `LocTypeOE_ThemeColonyKeyword`, `LocTypeOE_ThemeEncampmentKeyword`, `LocTypeOE_NonHostile_Civilian` or `LocTypeOE_TemporaryDwelling_Keyword`; **work** = `LocTypeOE_ThemeInfrastructureKeyword`, `...ThemeMiningKeyword`, `...ThemePowerKeyword`, `...ThemeFrackingKeyword`, `...ThemeStorageKeyword`, `...ThemeScienceKeyword`, `LocTypeOE_NonHostile_Worker`, `LocTypeOE_NonHostile_Science`, `LocTypeOE_NonHostile_Miner`, `LocTypeDungeon_ThemeIndustrial` or `LocTypeDungeon_ThemeMiningKeyword`; **military** = `LocTypeOE_ThemeMilitaryKeyword` or `LocTypeDungeon_ThemeMilitaryKeyword`; else **other**. The rule reads keywords, not names: `RL018 Deserted UC Garrison` and `RL036 Mesa Military Outpost` carry only the industrial keyword and count as work.
 
@@ -205,10 +209,10 @@ Owner's answers at revision 2: Q1 two band sliders, the request slider goes. Q2 
 
     | | high | medium | low |
     |---|---|---|---|
-    | settled | 2 / 10 / 35 | 21 / 38 / 83 | 598 / 259 / 115 |
-    | sparse | 1 / 1 / 6 | 4 / 15 / 25 | 132 / 54 / 25 |
+    | settled | 1 / 0 / 5 | 1 / 5 / 7 | 83 / 26 / 14 |
+    | sparse | 2 / 11 / 36 | 24 / 48 / 101 | 647 / 287 / 126 |
 
-    Mars, Luna and Europa are low, Hawking IV (0x05DE21) and Enlil IV medium, Khayyam II (0x05DFDF), Jemison and Akila high. The two settled high worlds without a trait are mostly or only ocean.
+    Settled: Mars, Luna and Europa are low, Codos (0x05E2B9) medium, Jemison, Akila and Ixyll II (0x05E3C8) high. Sparse: Hawking IV (0x05DE21) and Enlil IV medium, Khayyam II (0x05DFDF) high. The one settled high world without a trait, Volii Alpha, is only ocean; none has one trait.
 16. **A branch keeps its children in an array, and the game has a function that takes one out (READ r4).** Count `u32 [node + 0x70]`, pointers `[node + 0x78]` (the walk reads both at 0x7C1405 `41 8B 44 24 70` and 0x7C140E `49 8B 7C 24 78`, copies the valid children to a list of its own and shuffles the copy). A child has its parent at `+0x48` and its previous sibling at `+0x50`. Vtable slot `+0x328` is 0x7C1010 (id 52231), `bool (branch, child, replacement)`: it finds the child in the array and returns 0 if it is not there; with a null replacement it closes the gap, lowers the count, allocates nothing, clears the child's two links and returns 1. (`AddChild` is slot `+0x318`, 0x7C0DC0; slot `+0x320` is this function with a null replacement.) One thread flag (`TLS + 0x1D2`) decides whether the links are cleared: it is "plugins are being loaded on this thread" (READ r5 and review 4: set at 0x599515, cleared at 0x599F95, both inside the loader 0x5994A0), so it is 0 at the SFSE message and behind the loader's return, and the links are cleared. The array is shortened either way. **`AddChild` 0x7C0DC0 (id 52229), `void (branch, child, i32 index)` (READ r5):** a child that is already in the array is first taken out of its old place; with index -1 it goes behind its previous sibling `[child + 0x50]` if that one is in the array, else to the front when the child has no previous sibling and its parent `[child + 0x48]` is this branch, else to the end; the insert 0x7C2E90 (id 52251) may grow the array (an allocation); with the thread flag clear it then sets the child's parent, the child's previous sibling and the next child's previous sibling. No lock, no result. A leaf without a parent is harmless: `CreateSite` (0x18ABAA0), the keyword sum (0x7C3B7C) and the counter walk (0x7C5841) all test for null (review 4).
 17. **The order of the walk (READ, review 3; r4 for the nodes' own fields).** `General` 0x05B627 and `PrimaryContent` 0x225373 have `NAM2` = 1: children in order. The others here have `NAM2` = 0: children shuffled at every request (0x7C1505 `41 83 BC 24 94 00 00 00 00`), and a child that yields nothing is skipped. So a request asks, in turn: dungeons 0x061914; the children of 0x2CCF39 in random order (the game's human branch, the traits, **our branches**); caves, natural, overlay B 0x2C40FA in random order; overlay A 0x20583C, biomes (and dens, feeding areas) in random order. A node's own `NAM1` = 2 makes the walk ask for its limits (0x7C2CB0 `83 B9 90 00 00 00 02`): every branch with a quota has 2, so ours must have it too.
 18. **The spacing in force (READ, review 3 and r4).** The limit check takes the global of `NAM2` when it is set, `f32 [[component + 0x20] + 0x48]`, and `NAM1` (`+0x44`) only without it (0x7683DD, 0x7684E7). For the human and dungeon branches that is `PCM_BlockCreationMinDensity_Standard` 0x25ECD0, for caves, natural and biomes 0x25ECD1. The unchanged game has 400 and 600 m there; **with the DLL they hold our sliders** `LS_Spacing_Standard` (300 to 600, default 300) and `LS_Spacing_POI` (300 to 800, default 400) (`native/src/settings/SettingLimits.h:28`, `settings/Apply.cpp:143`). The landing overlays have none. A fixed rule keeps any two sites 300 m apart (KB).
@@ -318,7 +322,7 @@ One module, `presence::State`. One small mutex. **The mutex is never held across
 - **`Forget`** is one atomic `generation.fetch_add(1)`. It is called where `Spine::ForgetBand` is called today (`native/src/save/Session.cpp:56` in `PreLoad`, `:175` in `GiveUp` under `Session::lock_`), in `OnReset` and in `presence::Drop()`. It frees nothing, waits for nothing and takes no lock.
 - **`Publish(rows, g)`**: `Spine::Frame` reads `g = generation` **first**, before its locked part (`native/src/spine/Spine.cpp:172`), builds the rows after the locked part, and hands both over. Under the mutex `Publish` stores the rows with `g`. The thunk (step 5, under the mutex) takes the rows as **valid only if their generation equals `generation` now**. A load that begins anywhere after the frame read `g` raises the number, so rows of the world that is left are never valid, whichever of the two runs first (review 2 #4). No fence is needed: the thunk compares, `Publish` does not decide. The frame's locked part already returns when a load has begun (`Spine.cpp:190`), so no rows are built from a state that is being replaced.
 - `Publish` runs in a frame where the tables were built, the store was bound anew, a tick ran, or the stored rows' generation is not the current one. It compares each body's level with the row it replaces and logs `LS presence level body= from= to=` **only if the replaced rows had the same generation** (no comparison across a `Forget`). This is the hook items 9 and 10 build on.
-- **Rows not valid** (a load is open, or the first frame after it has not run): the thunk uses each row's **base level**, its `traits`, `habit` and `closed`, and `opened = 0`. `habit` is data (0.15): computed with the traits when the tables are built, from the keywords of the `PNDT` as loaded. The base level is data: sparse if the body's system carries `LocTypeNoHumanPresence`, else settled. `closed` is data too: `spine::Body::closed` (`native/src/spine/Systems.h:48`: a mark on the `PNDT` or its location, or a row of 5.1). In alpha the level is always the base level (levels change with item 8), so a load changes no quota decision.
+- **Rows not valid** (a load is open, or the first frame after it has not run): the thunk uses each row's **base level**, its `traits`, `habit` and `closed`, and `opened = 0`. `habit` is data (0.15): computed with the traits when the tables are built, from the keywords of the `PNDT` as loaded. **The base level is data, and one rule (marth, Q10): settled if the body's system carries `LocTypeSettledSystem` 0x061990 and not `LocTypeNoHumanPresence`, else sparse.** So the 84 systems with neither mark start sparse, and so do Kryx and Kavnyk, which carry both; they stay closed to people as 2.2 has it. The rule is `spine::StartLevel` (`native/src/spine/Systems.h`) with one reader, `Store::LevelAtStart`: the start level of a record, the level the band global shows and the base level here are the same call. A record keeps the start level of the day it was made; it counts only when `levelSince` is not 0, that is when something has moved the body (`Store::Body`). `closed` is data too: `spine::Body::closed` (`native/src/spine/Systems.h:48`: a mark on the `PNDT` or its location, or a row of 5.1). In alpha the level is always the base level (levels change with item 8), so a load changes no quota decision.
 - **Nothing ever published** (`published` false: `kSpineSet` failed and `Spine::Frame` returns at once, `Spine.cpp:174`; or no frame has run yet): **level 0 for every body**: no quota is written, the baselines stay (review 2 #5). The data-load side logs `LS presence no world state: quotas as loaded` once when `S-presence` is installed and the spine does not work. Both gates are written 0 then (2.5).
 - A body that is not in valid or stale rows, after a first `Publish`, counts as sparse with no trait, low habitability and not closed, as `Spine::Frame` has it (`Spine.cpp:207`); the event says `unknown=1`.
 - **Form pointers (review 4 #1).** A form of a plugin lives from one data load to the next, not for the process (0.21). Every pointer of this state is found in `presence::Load()` and dropped in `presence::Drop()` (2.6); nothing else looks one up. The line is `LS presence forms found=45 load=<n>`. Before each use the thunk still compares the form's first qword with the expected vtable and skips the branch if it differs; that test is a second net only: it reads through the pointer, so it proves nothing about a freed form. The first net is step 1 of 2.1.
@@ -440,18 +444,18 @@ How the plan keeps it:
 | Traits | Class | `S` | `D` | `V` | `W` | `F` |
 |---|---|---|---|---|---|---|
 | none | low (Luna, Europa) | 1 | 1 / 2 / 3 | 2 / 3 / 3 | 9 / 10 / 12 | 18 |
-| | medium (Hawking IV) | 3 | 2 / 3 / 4 | 2 / 2 / 2 | 6 / 8 / 10 | 18 |
+| | medium (Codos) | 3 | 2 / 3 / 4 | 2 / 2 / 2 | 6 / 8 / 10 | 18 |
 | | high | 4 | 2 / 3 / 4 | 2 / 2 / 2 | 5 / 7 / 9 | 18 |
 | one | low | 1 | 1 / 2 / 3 | 2 / 3 / 3 | 7 / 8 / 10 | 20 |
 | | medium | 3 | 1 / 2 / 3 | 2 / 2 / 3 | 5 / 7 / 8 | 20 |
-| | high (Khayyam II) | 4 | 1 / 2 / 3 | 2 / 2 / 2 | 4 / 6 / 8 | 20 |
+| | high (none today) | 4 | 1 / 2 / 3 | 2 / 2 / 2 | 4 / 6 / 8 | 20 |
 | two or more | low (**Mars**) | 1 | 1 / 2 / 3 | 2 / 3 / 4 | 1 / 2 / 3 | 26 |
 | | medium | 3 | 1 / 2 / 3 | 1 / 2 / 3 | 1 / 1 / 2 | 25 / 26 / 26 |
-| | high (Jemison, Akila) | 4 | 1 / 2 / 3 | 1 / 1 / 2 | 1 / 1 / 2 | 24 / 26 / 26 |
+| | high (Jemison, Akila, Ixyll II) | 4 | 1 / 2 / 3 | 1 / 1 / 2 | 1 / 1 / 2 | 24 / 26 / 26 |
 
-**Sparse** (every sparse body), steps 1 / 2 / 3: `F` 18 / 20 / 22, `q` 3 / 3 / 4, `B` 2 / 2 / 3, `D` 1, `V` 1, `W` 1 / 1 / 2, and `S` **on top**: **`T` = 23 / 25 / 29 plus `S`** (0, 1 or 2; at most 31).
+**Sparse** (every sparse body), steps 1 / 2 / 3: `F` 18 / 20 / 22, `q` 3 / 3 / 4, `B` 2 / 2 / 3, `D` 1, `V` 1, `W` 1 / 1 / 2, and `S` **on top**: **`T` = 23 / 25 / 29 plus `S`** (0, 1 or 2; at most 31). At the default step: Hawking IV 26 places, 4 of them human (`S` 1, `W` 1, `V` 1, `D` 1); Khayyam II 27, 5 of them human (`S` 2). In Kryx and Kavnyk the sum is 25 and the 3 human places of it never appear: 22 pieces of scenery.
 
-**Settled, closed** (Vectera, Earth, Porrima II, Tau Ceti II), steps 4 / 5 / 6: `F` 26, `q` 6, `B` 3, `D` 1 / 2 / 3, `V` 3 / 5 / 7, `W` 1, `T` = 34 / 37 / 40.
+**Settled, closed** (Vectera, Earth, Porrima II), steps 4 / 5 / 6: `F` 26, `q` 6, `B` 3, `D` 1 / 2 / 3, `V` 3 / 5 / 7, `W` 1, `T` = 34 / 37 / 40.
 
 **The unchanged game:** `F` 14 + 6 per trait, `B` 3, `D` 1, `V` 4; Mars 34.
 
@@ -778,8 +782,10 @@ Part A, one process, `bGateSystem=1 bSiteBranch=1`:
 | KA7a | Europa, `chances=min` | `W` 9, `S` 1, settler layouts 1 exactly, as KA7: neither the count nor the settlers hang on the dice |
 | KA7b | Europa, defaults, requests 20 | the counts of KA7. More scenery than in KA7: requests were short at density 0.5 (3.5). More `W` or `S`: something else, see 9.3 |
 | KA7c | Europa, `settled=6` | `sum=40`; `W` 12, `S` 1; built places 13 to 19; firm 18 exactly; dungeon layouts listed (expected about 7); `DT block ms` and the frame times of this step listed beside those of KA6 (19 built places in one landing area is new, 11 is the most ever run); no two sites closer than 300 m |
-| KA7d | **Hawking IV** (0x05DE21: **medium**, no trait, density 0.5: Europa's twin but for the class), defaults | `habit=medium sum=34 gate=1/1`; **`S` 3 and settler layouts 3 exactly**; `W` 6; firm 18 exactly |
-| KA7e | **Khayyam II** (0x05DFDF: **high**, one trait, spots away from its ocean), defaults | `habit=high sum=34 gate=1/1`; **`S` 4 and settler layouts 4 exactly**; `W` 4; firm 20 exactly |
+| KA7d | **Codos** (0x05E2B9, Cheyenne: **medium**, no trait, lowest density 0.7; the only settled world of this kind), defaults | `level=2 habit=medium sum=34 gate=1/1`; **`S` 3 and settler layouts 3 exactly**; `W` 6; firm 18 exactly |
+| KA7e | **Ixyll II** (0x05E3C8: **high**, two traits, lowest density 0.7, spots away from its ocean; no settled high world has fewer), defaults | `level=2 habit=high sum=34 gate=1/1`; **`S` 4 and settler layouts 4 exactly**; `W` 1; firm 24 exactly |
+| KA7g | **Hawking IV** (0x05DE21: medium, no trait, density 0.5; its system has neither mark, Q10), defaults | `level=1 step=2 traits=0 habit=medium open=1 sum=26 gate=1/1`; `S` 1, `W` 1; firm 20 exactly; `LS presence band 1` |
+| KA7h | **Khayyam II** (0x05DFDF: high, one trait, spots away from its ocean; neither mark), defaults | `level=1 step=2 traits=1 habit=high sum=27 gate=1/1`; `S` 2, `W` 1; firm 20 exactly; `LS presence band 1` |
 | KA7f | **Enlil VI-a, `sparse=1 chances=min`, and Earth, `chances=max`**, both with the spacing at its widest (600 and 800 m) (review 4 #3: worlds without human places, where the firm part is all there is; Europa's quotas hold up to 19 human places and would hide a broken floor) | Enlil VI-a: `sum=23`, **caves 6, natural 3, overlays 9: firm 18 exactly**, as KA3. Earth: **trait 6, caves 7, natural 4, overlays 9: firm 26 exactly**, as KA9. Fewer: the number that filled at each spot, per branch, goes into 9.3's remedy; no pass on "at least" |
 | KA8 | after KA7f, Mars, defaults | as KA2, `base=186`; no `LS gate forced=`; no `stale=` above 0 in any block line of part A up to here (no reload has happened yet: the rig loads in one plugin list) |
 | **KA8a** | **New Game Plus:** from `ls_alpha_base`, the console line `cgf "Game.CreateStarbornGame"` (0x200FA50, KB `saves-and-loads.md`; the form `cgf "Game...."` is proven in our rig, this function is not); wait for the new game's first save; land on Mars at a new spot (the start command of the profile brings the character to orbit as at the run's begin; if the new universe cannot be driven to a landing by the rig, the step ends at the log lines and the landing is marth's, 9.4) | `LS seat R1 request=86`, `LS seat R2 request=86`; `LS presence data load=2`; `LS gate system written=9 param=pointer load=2`; `LS presence linked ... missing=0`; `LS presence settler leaves taken=26 absent=0 children=116->90 load=2`; `LS a game reset has ended` (the groundwork fix: it fires for an inline reset now); then on Mars every block line `base=186 gate=1/1 stale=0`, 34.0 sites, built places 5 as KA2, settler layouts 1 |
@@ -836,7 +842,7 @@ A normal new game with the release build, no settings changed.
 1. Options page: "Living Starfield" shows "Density: sparse worlds" and "Density: settled worlds", and no "Sites per block".
 2. Land once on Mars: it should look as it did in run 3.
 3. Land once on Luna or Europa (no traits): about as many places as on Mars. Fewer of them are trait fields; more are mines, pipelines, depots, labs and the like, about four of them dungeons to fight through, one of them a settlement, a few caves more than the game had (6, not 4). This is new: say if it is too crowded or too much the same.
-4. Fly to Hawking IV or Khayyam II (kinder worlds) and land: three or four settlements where Luna had one.
+4. Fly to Codos (Cheyenne) or Ixyll II (kinder settled worlds) and land: three or four settlements where Luna had one. Then Hawking IV or Khayyam II, which the game marks neither settled nor empty: fewer places (26 or 27), four or five of them built by people, one or two of these settlements.
 5. Fly to Enlil (one of the 25 opened systems) and land on two worlds: fewer sites than on Mars, and among them one to four places people built. Before, there were none.
 6. Scan a world's trait in full, then land on it at a new place.
 7. Save, **quit to the main menu**, load, land on Mars at a new place. Send `LivingStarfield.log`: every `LS presence block` line must say `base=186`, `gate=1/1` and `stale=0` on Mars, and between the quit and the load the log must show `LS presence data load=2` with `taken=26` and `written=9` a second time. (By reading, this quit makes the game load all its data again, 0.21: it is the everyday form of review 4 #1. KA8c does the same on the rig, with `savequit`.)
@@ -869,7 +875,9 @@ A1 as built (30 December 2026). Where it differs from the text above:
 
 A2 as built (30 December 2026). Where it differs from the text above:
 
-- **The level of a body that nothing has moved is the base level of 2.4, not the start level of its record.** The records start by `LocTypeSettledSystem` (`PLAN-STARTER.md` 7.3), 2.4 by `LocTypeNoHumanPresence`. DATA: 84 systems (Hawking and Khayyam among them) carry neither, so their records start sparse and 2.4 says settled; Kryx and Kavnyk carry both, the other way round. `Spine::Rows` publishes the record's level only where it differs from the start level of its record. `LS presence band` still names the record's, so it may say 1 where the block line says `level=2`. Item 8, which moves levels, has to make them one.
+- **One start rule (Q10; the fix round of review 1).** The records started by `LocTypeSettledSystem` (`PLAN-STARTER.md` 7.3) and 2.4 by `LocTypeNoHumanPresence`, so 84 systems were sparse to the world state and settled to the quotas, and Kryx and Kavnyk the other way round. Now both ask `spine::StartLevel`, and `LS presence band` and the `level=` of the block line agree. A record that nothing has moved (`levelSince` 0) takes today's start level, whatever level it was saved with; whoever moves a level (item 8) stamps the hour, at least 1, or the level does not hold. No change of the save format.
+- **Empty tables.** The rows of the spine can fit and the galaxy still give no system (`LS !!!! spine tables empty`). That is known frames after the data load, when the 26 leaves are out. The spine then says so (`State::SetNoWorld`): every landing area gets the load order's quotas, both gates are 0, and the frame job puts the leaves it took back with `AddChild`, while no landing area is made: `LS presence no world state: settler leaves given back=26 missing=0 children=90->116`. Our settler gate stays shut until the next data load.
+- A quota above 63 in the load order is given back as it was, and never entered among our own values.
 - The rows are built inside the locked part of `Spine::Frame`, not behind it: the store may only be read there. They are handed over behind it.
 - The refusal reads `LS !!!! seat group S-presence: not installed: <why>`, as every group's does; "REFUSED" is said of the whole plugin only.
 - Lines of a data load wait for the frame job at a reload: the log has one writer. At start-up they come at once.
@@ -883,7 +891,7 @@ A2 as built (30 December 2026). Where it differs from the text above:
 
 ## 11. Questions for marth
 
-All answered by marth, 2026-12-30. No question is open.
+All answered by marth, 2026-12-30. No question is open. Q10 came with the review of stage A2 and replaces the start rule that 2.4 had.
 
 | | Question | Answer |
 |---|---|---|
@@ -897,9 +905,10 @@ All answered by marth, 2026-12-30. No question is open.
 | Q6 | Serpentis | leave the game's "no civilians" mark as it is |
 | Q8 | Settler places per landing area (high / medium / low habitability) | settled 4 / 3 / 1, sparse 2 / 1 / 0; harsh sparse worlds keep work places, spacers and pirates |
 | Q9 | About 4 dungeons per landing area on settled worlds without traits (the game has 1) | keep, no cap. The limit of 30 layouts is the game's content; the generator lifts it (2.5, O15) |
+| Q10 | 84 of the 121 systems carry neither "settled" nor "no humans" (71 % of the worlds one can land on, Hawking and Khayyam among them). At which level do they start? | **sparse.** Settled are the ten systems that the game marks so and does not close. Kryx and Kavnyk carry both marks: sparse, and closed to people as before. The war and presence cycle moves levels later |
 | Q7 | How many, what kind | our level decides how many human places; habitability shapes what kind; resource, industrial and research places are not reduced by it; war presence raises the count later |
 
-Two things marth should know, not questions. By the game's own classes 1,195 of 1,445 worlds are "low", so on most settled worlds he will meet one settlement per landing area; only 47 open settled worlds are "high". And the floor of 18 needs no human place, so a traitless settled world has 6 caves where the game has 4. The other way to the same 18 is four more bare landing spots.
+Two things marth should know, not questions. By the game's own classes 1,195 of 1,445 worlds are "low", so on most settled worlds (123 of the 142 open ones) he will meet one settlement per landing area; 6 are "high". Of the open sparse worlds 1,060 of 1,282 are "low" and have none. And the floor of 18 needs no human place, so a traitless settled world has 6 caves where the game has 4. The other way to the same 18 is four more bare landing spots.
 
 ---
 

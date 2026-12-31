@@ -31,7 +31,8 @@ namespace ls::spine
 		FormRef       body;
 		std::uint16_t flags = 0;
 		std::uint8_t  level = kLevel_Sparse, control = 0;
-		std::uint32_t levelSince = 0;
+		std::uint32_t levelSince = 0;  // the hour it last moved, at least 1. 0 = never: then `level` is only what the start level was when
+		                               // the record was made, and Store takes today's. Whoever moves a level stamps it, or it does not hold
 		std::uint16_t holder = 0, holderChanges = 0;
 		std::uint32_t holderSince = 0;
 		std::uint64_t contesting = 0;  // one bit per faction id

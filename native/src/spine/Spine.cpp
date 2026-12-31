@@ -49,6 +49,9 @@ namespace ls::spine
 			log::Line("LS spine tables made in %llu us", static_cast<unsigned long long>(book.micros() - begun));
 			if (tables_.systems.empty()) {
 				log::Line("LS !!!! spine tables empty: no world state in this session, its hours wait; saves and sites are not affected");
+				if (presence_) {
+					presence_->SetNoWorld();
+				}
 			}
 			due_ = false;
 		}
@@ -172,20 +175,17 @@ namespace ls::spine
 		}
 	}
 
-	// By body id, as the tables are. The level of a body that nothing has moved is that of the data: open to people unless its system
-	// carries LocTypeNoHumanPresence. The start level of the records follows another keyword (LocTypeSettledSystem), so it only tells
-	// whether something has moved the body.
+	// By body id, as the tables are.
 	std::vector<presence::Row> Spine::Rows() const
 	{
 		std::vector<presence::Row> rows;
 		rows.reserve(tables_.bodies.size());
 		for (std::size_t i = 0; i < tables_.bodies.size(); ++i) {
-			const Body&         b = tables_.bodies[i];
-			const std::uint8_t  level = store_.Body(i).level;
-			presence::Row       row;
+			const Body&   b = tables_.bodies[i];
+			presence::Row row;
 			row.body = b.form;
-			row.base = tables_.systems[b.system].noHumans ? kLevel_Sparse : kLevel_Settled;
-			row.level = level != store_.LevelAtStart(i) ? level : row.base;
+			row.base = store_.LevelAtStart(i);
+			row.level = store_.Body(i).level;
 			row.nature = b.nature;
 			row.closed = b.closed;
 			row.opened = b.closed && store_.HumanSitesOpen(i);

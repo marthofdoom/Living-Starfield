@@ -7,10 +7,11 @@ namespace
 	constexpr std::uint32_t kGalaxy = 0x61E2288, kWalkForms = 0x593280, kStarOf = 0x231F9B0, kParentOf = 0x2332710, kSurfaceOf = 0x786690, kWordsOf = 0x48EC60, kGiveBack = 0x34ABA0,
 	                        kStores = 0x23FF640, kDayOf = 0x1F1AE90, kDistanceOf = 0x911190;
 	alignas(16) std::uint8_t g_bodies[2][0x80], g_systems[2][0x100], g_words[4][0x40], g_component[0x40], g_quest[0x140], g_band[0x80], g_world[0x100], g_stores[0x900], g_orbits[0x40];
-	const void*              g_systemWords[2][3] = { { g_words[0], g_words[1], g_words[2] }, { g_words[0] } };
+	const void*              g_systemWords[2][3] = { { g_words[0], g_words[1], g_words[2] }, { g_words[0], g_words[1] } };  // both settled
 	const void*              g_bodyWords[1] = { g_words[3] };
 	int                      g_walks = 0, g_borrowed = 0;
 	std::uint32_t            g_secondStar = 12;
+	bool                     g_noBodies = false;  // the galaxy has nothing to give
 	constexpr std::uint32_t  kBodyOfPlayer = 0x17E2710;
 	std::uint32_t            g_whereabouts = 0;  // the body travel time sees the player at
 	int                      g_bodyAsked = 0;
@@ -52,7 +53,7 @@ namespace
 			Put<std::uint32_t>(g_bodies[i], 0x54, i ? kSecondBody : kEarthForm);
 			Put<std::uint32_t>(g_systems[i], 0x28, i ? kSecondSystem : kFirstSystem);
 			Put<std::uint8_t>(g_systems[i], 0x2E, 0x75);
-			Put<std::uint32_t>(g_systems[i], 0x68, i ? 1 : 3);
+			Put<std::uint32_t>(g_systems[i], 0x68, i ? 2 : 3);
 			Put<const void*>(g_systems[i], 0x70, g_systemWords[i]);
 		}
 		Put<std::uint32_t>(g_component, 0x20, 1);
@@ -73,6 +74,7 @@ namespace
 		over(kWalkForms, reinterpret_cast<const void*>(+[](void* handler, std::uint8_t type, void* visitor) -> std::uint32_t {
 			g_walks += handler == g_dataHandler && type == 0xBA;
 			for (auto& body : g_bodies) {
+				if (g_noBodies) break;
 				if ((*static_cast<std::uint32_t (***)(void*, void*)>(visitor))[2](visitor, body) == 0) return 0;
 			}
 			return 1;

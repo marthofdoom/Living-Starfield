@@ -73,19 +73,31 @@ namespace ls::spine
 		return ref.plugin != save::PlugTable::kFull;
 	}
 
-	// The start of a campaign (7.3): the holder of its system, settled where the game says so, else sparse, never empty.
+	// The start of a campaign (7.3): the holder of its system, and StartLevel.
 	BodyRecord Store::StartBody(std::size_t body) const
 	{
-		const spine::System& system = tables_->systems[tables_->bodies[body].system];
-		BodyRecord           r;
-		r.holder = system.owner;
-		r.level = system.settled ? kLevel_Settled : kLevel_Sparse;
+		BodyRecord r;
+		r.holder = tables_->systems[tables_->bodies[body].system].owner;
+		r.level = LevelAtStart(body);
 		return r;
+	}
+
+	// A record keeps the start level of the day it was made. The rule or the system's keywords (another mod) may be others today.
+	void Store::SetUnmoved(BodyRecord& record, std::size_t body) const
+	{
+		if (record.levelSince == 0) {
+			record.level = LevelAtStart(body);
+		}
 	}
 
 	BodyRecord Store::Body(std::size_t body) const
 	{
-		return bodyAt_[body] != Tables::kNone ? state_->spine.bodies[bodyAt_[body]] : StartBody(body);
+		if (bodyAt_[body] == Tables::kNone) {
+			return StartBody(body);
+		}
+		BodyRecord r = state_->spine.bodies[bodyAt_[body]];
+		SetUnmoved(r, body);
+		return r;
 	}
 
 	SystemRecord Store::System(std::size_t system) const
@@ -104,6 +116,7 @@ namespace ls::spine
 			bodyAt_[body] = records.size();
 			records.push_back(r);
 		}
+		SetUnmoved(records[bodyAt_[body]], body);
 		return &records[bodyAt_[body]];
 	}
 

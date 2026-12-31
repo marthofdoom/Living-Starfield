@@ -415,6 +415,82 @@ namespace
 			"reset without a reload: the edits are counted; what it has undone is done again");
 	}
 
+	void TestNoWorld()  // the check rows of the world state fit, and then the galaxy gives no system
+	{
+		{
+			Rig r;
+			r.game.Unhang(PresenceForms::kHuman, kSettlerLeaves[3]);  // another mod's doing
+			r.Open();
+			const std::vector<void*> left = r.game.Children(PresenceForms::kHuman);
+			g_log.clear();
+			r.blocks.GiveBack();
+			const bool waits = r.game.adds == 0 && r.game.Children(PresenceForms::kHuman).size() == 90;
+			r.blocks.state.SetNoWorld();
+			r.inside = [&] { r.blocks.GiveBack(); };
+			(void)r.Land(kMars);
+			const bool busy = r.game.adds == 0;  // while a landing area is made
+			r.blocks.GiveBack();
+			r.blocks.GiveBack();
+			const std::vector<void*> now = r.game.Children(PresenceForms::kHuman);
+			bool                     all = now.size() == 115 && std::equal(left.begin(), left.end(), now.begin());
+			for (std::size_t i = 0; i < std::size(kSettlerLeaves); ++i) all &= (std::count(now.begin(), now.end(), r.game.Form(kSettlerLeaves[i])) == 1) == (i != 3);
+			Check(waits && busy && all && r.game.adds == 25 && r.game.wrong == 0 && Logged("LS presence no world state: settler leaves given back=25 missing=0 children=90->115") && g_log.size() == 1,
+				"no world: the leaves that we took go back into the game's branch, once, and not while a landing area is made; the one another mod has taken out stays out");
+			const bool landed = r.Land(kMars) == 0x5555 && r.quotas == Vanilla() && r.gates[0] == 0 && r.gates[1] == 0;
+			// Tables after all, without a new data load: the game keeps its settlers, ours stay shut.
+			r.Publish(Rows());
+			(void)r.Land(kMars);
+			Check(landed && r.gates[0] == 1 && r.gates[1] == 0 && r.quotas == r.Want({ 2, 4, { 2, kHabit_Low }, true }), "no world: a landing area is the game's own; a world state that comes later opens the work places, not a second branch of settlers");
+			g_log.clear();
+			r.blocks.AfterReset(kIndex);
+			Check(r.game.Children(PresenceForms::kHuman).size() == 115 && !Logged("settler leaves"), "no world: a reset without a reload leaves them where they are");
+			// The next data load begins anew.
+			r.blocks.state.SetNoWorld();
+			r.blocks.Drop();
+			r.blocks.Load(kIndex);
+			r.blocks.GiveBack();
+			r.Publish(Rows());
+			(void)r.Land(kMars);
+			Check(r.game.Children(PresenceForms::kHuman).size() == 90 && r.gates[1] == 1, "no world: the next data load takes them out again and waits for its own world state");
+		}
+		{
+			// A data load behind which our settler branch is refused has taken nothing: there is nothing to give back.
+			Rig r;
+			r.Open();
+			r.blocks.Drop();
+			PresenceForms::Put<std::uint32_t>(r.game.Form(r.game.Ours(0x5001)), 0x90, 0);
+			r.blocks.Load(kIndex);
+			r.blocks.state.SetNoWorld();
+			r.blocks.GiveBack();
+			Check(r.game.takes == 26 && r.game.adds == 0, "no world: only what this data load has taken out is given back");
+		}
+		{
+			Rig r;
+			r.Open();
+			r.Publish(Rows());
+			(void)r.Land(kEnlil);
+			const bool sparse = r.quotas != Vanilla();
+			r.blocks.state.SetNoWorld();  // the tables were asked for again
+			(void)r.Land(kEnlil);
+			presence::Row row;
+			Check(sparse && r.quotas == Vanilla() && r.gates[0] == 0 && r.gates[1] == 0 && !r.blocks.state.Find(kEnlil, row) && !r.blocks.state.Current(), "no world: rows of before do not count any more: the load order's quotas come back");
+		}
+		{
+			Rig r;
+			r.Open();
+			r.game.deaf = true;
+			r.blocks.state.SetNoWorld();
+			r.blocks.GiveBack();
+			const bool deaf = r.game.adds == 26 && Logged("LS !!!! presence no world state: settler leaves given back=0 missing=26 children=90->90");
+			Rig        s;
+			s.Open();
+			g_vtable[0x318 / 8] ^= 0x10;
+			s.blocks.state.SetNoWorld();
+			s.blocks.GiveBack();
+			Check(deaf && s.game.adds == 0 && Logged("LS !!!! presence no world state: settler leaves given back=0 missing=26"), "no world: leaves that cannot be put back are said; another function in the slot is not called");
+		}
+	}
+
 	bool Free(State& s)  // does somebody hold the state's mutex?
 	{
 		bool free = false;
@@ -481,6 +557,7 @@ void TestPresenceSeats()
 	TestOpened();
 	TestReload();
 	TestKeptForms();
+	TestNoWorld();
 	TestLocks();
 	TestSlots();
 }

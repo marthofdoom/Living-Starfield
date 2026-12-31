@@ -16,7 +16,7 @@
 //
 //   who                               calls
 //   the reset's thread                Drop, Load
-//   the frame job (main thread)       Generation, Publish, SetStep, Forget
+//   the frame job (main thread)       Generation, Publish, SetNoWorld, NoWorld, SetStep, Forget
 //   the thread of the save load       Forget
 //   the thread that makes a block     Copy, Decide, OpenBody, CloseBody, inside one Call
 namespace ls::presence
@@ -45,7 +45,8 @@ namespace ls::presence
 	class OwnValues
 	{
 	public:
-		void Add(std::uint32_t v) { bits_ |= std::uint64_t{ 1 } << v; }  // at most kMostQuota
+		// Above kMostQuota: `Want` gives only the load order's own number back there, and that one is Quota::loaded.
+		void Add(std::uint32_t v) { bits_ |= v <= kMostQuota ? std::uint64_t{ 1 } << v : 0; }
 		bool Has(std::uint32_t v) const { return v <= kMostQuota && ((bits_ >> v) & 1) != 0; }
 
 	private:
@@ -117,6 +118,11 @@ namespace ls::presence
 		void          Forget() { generation_.fetch_add(1, std::memory_order_seq_cst); }
 		// `rows` by body id; `generation`: read before the world state they were made from.
 		void Publish(std::vector<Row> rows, std::uint32_t generation);
+		// The galaxy has given no system: there will be no rows, those of before do not count any more, and every landing area gets the
+		// load order's quotas. The settlers' gate stays shut until the next data load, because the game's own branch gets its settlers
+		// back (Blocks::GiveBack).
+		void SetNoWorld();
+		bool NoWorld() const { return noWorld_.load(std::memory_order_seq_cst); }  // in this data load
 		// The rows are those of the world that is loaded now.
 		bool Current() const;
 		bool Find(std::uint32_t body, Row& row) const;
@@ -160,7 +166,7 @@ namespace ls::presence
 		const DataEpoch&           data_;
 		std::atomic<std::uint32_t> epoch_{ kNone };
 		std::atomic<std::uint32_t> generation_{ 0 }, calls_{ 0 }, stale_{ 0 }, loads_{ 0 };
-		std::atomic<bool>          dropBusy_{ false };
+		std::atomic<bool>          dropBusy_{ false }, noWorld_{ false };
 		std::atomic<std::uint8_t>  sparse_{ static_cast<std::uint8_t>(limits::kOptions[limits::kOpt_DensitySparse].def) };
 		std::atomic<std::uint8_t>  settled_{ static_cast<std::uint8_t>(limits::kOptions[limits::kOpt_DensitySettled].def) };
 

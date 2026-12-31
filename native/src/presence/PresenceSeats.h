@@ -16,7 +16,7 @@
 //   the main thread, once at start-up       Open
 //   the reset's thread (R1, R2)             Drop, Load
 //   the thread that makes a landing area    Run
-//   the frame job                           Log, AfterReset
+//   the frame job                           GiveBack, Log, AfterReset
 // Lines of Load and Run wait for the frame job: the log is written by one thread.
 namespace ls::presence
 {
@@ -52,8 +52,8 @@ namespace ls::presence
 	public:
 		explicit Blocks(const DataEpoch& data) : state(data) { events_.Reset(); }
 
-		// Start-up, when seat T1 is written: the first data load. `world`: the world state works; without it nothing is ever published,
-		// so every quota stays as loaded and the settlers stay where the game has them.
+		// Start-up, when seat T1 is written: the first data load. `world`: the check rows of the world state fit; without it nothing is
+		// ever published, so every quota stays as loaded and the settlers stay where the game has them.
 		void Open(const Engine& engine, std::uint8_t index, bool world);
 		// DataEpoch::DropFn and LoadFn.
 		void Drop() { state.Drop(); }
@@ -61,6 +61,8 @@ namespace ls::presence
 
 		std::uintptr_t Run(BlockFn original, std::uintptr_t manager, std::uintptr_t request);
 
+		// The world state has found no system in this data load (State::NoWorld): the settler leaves go back into the game's branch.
+		void GiveBack();
 		void Log();
 		// A game reset has ended that did not load the data again: are the edits still there?
 		void AfterReset(std::uint8_t index);
@@ -104,7 +106,9 @@ namespace ls::presence
 
 		Engine            engine_;
 		bool              on_ = false, world_ = false;
-		std::atomic<bool> settlersOut_{ false };  // of this data load
+		// Of this data load: all were taken out as expected; which of kSettlerLeaves we took, a bit each.
+		std::atomic<bool>          settlersOut_{ false };
+		std::atomic<std::uint32_t> taken_{ 0 };
 
 		std::mutex               linesMutex_;
 		std::vector<std::string> lines_;
@@ -123,6 +127,7 @@ namespace ls::presence
 	void Drop();                    // DataEpoch::DropFn
 	void Load(std::uint8_t index);  // DataEpoch::LoadFn
 	std::uintptr_t OnBlock(BlockFn original, std::uintptr_t manager, std::uintptr_t request);  // seat T1
+	void   GiveBack();                 // the frame job
 	void   Log();                      // the frame job
 	void   AfterReset();               // the frame job
 	State& World();

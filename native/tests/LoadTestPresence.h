@@ -190,6 +190,18 @@ namespace
 		Image()[0x4B41200 + 0x328] ^= 0x10;
 		NoPresence("vtable slot +0x328 ", "noslot: another function in the vtable slot: the same");
 	}
+	void ScenarioNoPresenceTables()  // the check rows fit, but the galaxy gives no system: found out frames after the data load
+	{
+		g_noBodies = true;
+		PresenceModel();
+		const bool started = StartWorld();
+		const bool taken = g_presence->takes == 26 && g_presence->Children(PresenceForms::kHuman).size() == 90;
+		Frames(20);
+		const bool landed = LandOn(kSecondBody) && Vanilla(g_landed.quotas) && g_landed.sites == 0 && g_landed.settlers == 0;
+		Check(started && taken && landed && g_presence->adds == 26 && g_presence->Children(PresenceForms::kHuman).size() == 116 && g_presence->wrong == 0 && Count("LS !!!! spine tables empty") == 1 &&
+		          Count("LS presence no world state: settler leaves given back=26 missing=0 children=90->116") == 1,
+			"nopresencetables: the galaxy gives no system: quotas as loaded, both gates shut, and the game's branch gets its settlers back");
+	}
 	void ScenarioNoPresenceWorld()  // the world state cannot be used: the systems are open, the quotas the game's
 	{
 		Image()[kParentOf] ^= 1;

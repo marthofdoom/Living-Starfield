@@ -887,6 +887,7 @@ namespace
 		{ L"nopresence", ScenarioNoPresence },
 		{ L"noslot", ScenarioNoSlot },
 		{ L"nopresenceworld", ScenarioNoPresenceWorld },
+		{ L"nopresencetables", ScenarioNoPresenceTables },
 		{ L"noglobals", ScenarioNoGlobals },
 		{ L"noroute", ScenarioNoRoute },
 		{ L"sites", ScenarioSites },

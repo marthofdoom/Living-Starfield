@@ -15,7 +15,7 @@ A record existing does not prove the game uses it. Mark a fact "seen running" on
 - `LocSystemFactionFreestarCollective`: Cheyenne, Volii, Valo, Narion.
 - `LocSystemFactionCrimsonFleet`: Kryx. `LocSystemFactionHouseVaruun`: Serpentis (Starfield.esm).
 - The other 110 have no owner keyword.
-- 691 planet and 1,001 moon locations. 11 are tagged `LocTypeSettledPlanet`, 10 systems `LocTypeSettledSystem`.
+- 691 planet and 1,001 moon locations. 11 are tagged `LocTypeSettledPlanet`, 10 systems `LocTypeSettledSystem` alone (Algorab, Alpha Centauri, Cheyenne, Ixyll, Narion, Porrima, Sol, Valo, Volii, Wolf); Kryx and Kavnyk carry it together with `LocTypeNoHumanPresence`; 25 carry only the latter, 84 neither (official files, 121 systems without the tests).
 - Local law keywords (`CrimeFaction*_Keyword`): UC, Freestar, Akila City, Neon, HopeTown, Paradiso, Red Mile.
 
 ## Factions and forces

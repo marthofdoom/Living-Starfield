@@ -7,6 +7,8 @@ HostTestPresence.cpp, which runs the plugin's own code on it. One line a fact, i
   leaf <form> <record type> <parent>
   parent <form> <parent>
   body <form> <class by the game's own forms> <keywords>...
+  system <editor id> <1 = carries LocTypeSettledSystem> <1 = LocTypeNoHumanPresence>
+  place <form> <editor id of its system>   (every body with a biome)
 
 Run: python3 -I native/tests/presence_facts.py <Data folder> <LivingStarfield.esm> > presence.txt"""
 import importlib.util, os, struct, sys, tomllib
@@ -46,7 +48,13 @@ def main():
                 leaf = base.win(sf(r['leaf'])); print('leaf', '%X' % r['leaf'], leaf.sig, '%X' % parent(leaf))
     for form in (0x061914, 0x23408A, 0x2CCF39, 0x225373, 0x05B627):
         print('parent', '%X' % form, '%X' % parent(game.win(sf(form))))
-    for key in V.Places(game).with_biome():
+    places = V.Places(game)
+    for key in places.systems.values():
+        words = game.keywords(key)
+        if sf(0x2235B6) not in words:   # LocTypeTest
+            print('system', game.win(key).edid, int(sf(0x061990) in words), int(sf(0x1EF941) in words))
+    for key in places.with_biome():
+        print('place', key.replace(' ', '_'), game.win(places.bodies[key][0]).edid)
         words = game.keywords(key)
         numbers = ['%X' % int(w[-6:], 16) for w in sorted(words) if w.startswith('starfield.esm:')]
         print('body', key.replace(' ', '_'), V.game_class(game, words), *numbers)

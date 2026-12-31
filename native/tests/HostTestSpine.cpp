@@ -368,7 +368,7 @@ static void TestTables()
 		for (std::size_t i = 0; i < t.bodies.size(); ++i) {
 			const BodyRecord b = r.spine.Records().Body(i);
 			const auto&      s = t.systems[t.bodies[i].system];
-			start &= b.level == (s.settled ? kLevel_Settled : kLevel_Sparse) && b.holder == s.owner && b.flags == 0 && b.visits == 0;
+			start &= b.level == (t.bodies[i].system == body(kEarth).system || t.bodies[i].form == 0x200003 || t.bodies[i].form == kTauCeti || t.bodies[i].form == kPorrima ? kLevel_Settled : kLevel_Sparse) && b.holder == s.owner && b.flags == 0 && b.visits == 0;
 			closed += t.bodies[i].closed;
 			const bool shut = t.bodies[i].noHumans || t.bodies[i].form == kPorrima;
 			five &= t.bodies[i].closed == shut && r.spine.Records().HumanSitesOpen(i) != shut;
@@ -703,14 +703,21 @@ static void TestPresenceRows()
 	Check(before && known.Current() && is(kMars, 2, 2, 2, presence::kHabit_Low, false, false) && is(kLuna, 2, 2, 0, presence::kHabit_Medium, false, false) && is(0x200002, 1, 1, 0, presence::kHabit_High, false, false) &&
 	          is(kEarth, 2, 2, 0, presence::kHabit_Medium, true, false) && !known.Find(0x200010, nobody),
 		"presence rows: traits, habitability and closed of each body, from the first frame on");
-	Check(is(0x200003, 1, 1, 0, presence::kHabit_Medium, false, false) && is(kSuvorov, 2, 2, 0, presence::kHabit_Medium, true, false) && r.Of(0x200003).level == 2 && r.Of(kSuvorov).level == 1,
-		"presence rows: a body that nothing has moved has the level of its system's mark, also where the start level of the records is another");
+	Check(is(0x200003, 1, 1, 0, presence::kHabit_Medium, false, false) && is(kSuvorov, 1, 1, 0, presence::kHabit_Medium, true, false) && is(kModBody, 1, 1, 0, presence::kHabit_Medium, false, false),
+		"presence rows: settled only by the game's word; a system without a mark is sparse, and one that carries both, as Kryx does");
+	bool alike = true;
+	for (const Body& b : r.spine.World().bodies) {
+		presence::Row row;
+		alike &= known.Find(b.form, row) && row.level == r.Of(b.form).level && row.base == row.level;
+	}
+	Check(alike, "presence rows: the quotas and the world state have one level for every body");
 
 	// Something moves a body; a mission is done.
 	const std::size_t records = r.state.spine.bodies.size();
 	r.g.On(kLuna);
 	r.Frame();
 	r.state.spine.bodies.back().level = kLevel_Contested;
+	r.state.spine.bodies.back().levelSince = 1;  // whoever moves a level stamps it
 	const bool written = r.state.spine.bodies.size() == records + 1;
 	for (const MissionRow& m : kMissions) {
 		if (m.body.local == kEarth) r.g.Quest(m.quests[0].local, 2);
@@ -720,6 +727,14 @@ static void TestPresenceRows()
 	r.Pass(1);
 	Check(written && still && is(kLuna, 2, 3, 0, presence::kHabit_Medium, false, false) && is(kEarth, 2, 2, 0, presence::kHabit_Medium, true, true) && Logged("LS presence level body=0005DEB6 from=2 to=3"),
 		"presence rows: after a tick: a level that has moved, a closed body whose mission is done");
+
+	// The campaign's globals change without a load (Session::Frame): only Renew says so, and the rows are the new world's in that frame.
+	r.spine.Renew();
+	for (BodyRecord& b : r.state.spine.bodies) {
+		if (b.body.local == kLuna) b.level = kLevel_Military;
+	}
+	r.Frame();
+	Check(is(kLuna, 2, 4, 0, presence::kHabit_Medium, false, false), "presence rows: a world bound anew without a load has its rows in the same frame");
 
 	// They are the old world's from the begin of a load, of a reset, and when the frame job ends.
 	r.spine.ForgetBand();
@@ -759,6 +774,69 @@ static void TestPresenceRows()
 	const bool back = known.Current();
 	c.s.GiveUp();
 	Check(there && gone && back && !known.Current(), "presence rows: the begin of a load and the end of the frame job make them the old world's");
+}
+
+// A record keeps the start level of the day it was made (marth, 2026-12-30: the rule has changed; a mod can change the keywords).
+static void TestSavedLevels()
+{
+	State made;
+	const auto add = [&](std::uint32_t body, std::uint8_t level, std::uint32_t since) {
+		BodyRecord b;
+		b.body = { made.plugins.IndexOf("Starfield.esm"), body };
+		b.level = level;
+		b.levelSince = since;
+		made.spine.bodies.push_back(b);
+	};
+	add(0x200002, kLevel_Settled, 0);    // no mark: settled by the rule of before
+	add(kMars, kLevel_Sparse, 0);        // settled, sparse when the record was made
+	add(kSuvorov, kLevel_Settled, 90);   // no mark: something has moved it, to what another rule starts with
+	add(kLuna, kLevel_Settled, 1);       // moved away and back to its start level
+	add(0x200003, kLevel_Sparse, 0);     // settled as well
+	Loaded      l;
+	const char* why = "";
+	const Bytes file = save::Write(made, Moment{});
+	const bool  read = save::Read(file.data(), file.size(), l, why) == Verdict::Good && l.state.spine.bodies == made.spine.bodies;
+
+	Run             r;
+	presence::State known(g_dataEpoch);
+	r.spine.SetPresence(&known);
+	r.state.plugins = l.state.plugins;
+	r.state.spine = l.state.spine;
+	r.g.On(0x200002);
+	r.Frame();
+	const auto is = [&](std::uint32_t body, std::uint8_t base, std::uint8_t level) {
+		presence::Row row;
+		return known.Find(body, row) && row.base == base && row.level == level && r.Of(body).level == level;
+	};
+	Check(read && is(0x200002, 1, 1) && r.g.Band() == 1 && is(kMars, 2, 2) && is(0x200003, 2, 2), "saved levels: a record that nothing has moved takes today's start level, whatever level it was saved with");
+	Check(is(kSuvorov, 1, 2) && is(kLuna, 2, 2), "saved levels: one that something has moved keeps its own");
+	const auto saved = [&](std::uint32_t body) {
+		for (const BodyRecord& b : r.state.spine.bodies) {
+			if (b.body.local == body) return unsigned{ b.level };
+		}
+		return 0u;
+	};
+	Check(saved(0x200002) == 1 && saved(kSuvorov) == 2, "saved levels: a record that is written to holds the level that counts");
+}
+
+// No system: whoever sets the quotas is told, and asked again behind a reset.
+static void TestNoSystems()
+{
+	Run             r;
+	presence::State known(g_dataEpoch);
+	r.spine.SetPresence(&known);
+	const auto planets = std::exchange(r.g.planets, {});
+	r.Frame();
+	const bool told = known.NoWorld() && !known.Current();
+	r.g.planets = planets;
+	r.Frame();
+	const bool stays = known.NoWorld() && !known.Current();
+	known.Drop();
+	(void)known.Load({}, 0);
+	const bool anew = !known.NoWorld();
+	r.spine.OnReset();
+	r.Frame();
+	Check(told && stays && anew && !known.NoWorld() && known.Current(), "presence rows: a galaxy without a system is told to the quotas, until the next data load gives one");
 }
 
 // ---------------------------------------------------------------- ticks through whole campaigns
@@ -955,6 +1033,7 @@ static void TestLoadOrder()
 	BodyRecord mars;
 	mars.body = { 1, kMars };
 	mars.level = kLevel_Military;
+	mars.levelSince = 1;
 	other.spine.bodies = { mars, mars };
 	other.spine.bodies[1].level = kLevel_Contested;
 	Store store;
@@ -977,6 +1056,8 @@ void TestSpine()
 	TestBand();
 	TestBandReset();
 	TestPresenceRows();
+	TestSavedLevels();
+	TestNoSystems();
 	TestTicks();
 	TestEventOrder();
 	TestLoadOrder();

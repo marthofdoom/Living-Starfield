@@ -7,6 +7,7 @@
 #include "Game.h"
 #include "Gate.h"
 #include "State.h"
+#include "Systems.h"
 
 #include <algorithm>
 #include <array>
@@ -522,6 +523,50 @@ namespace
 		});
 		Check(wrong == 0 && classes["high"] == 58 && classes["medium"] == 192 && classes["low"] == 1195, "files: the class of all 1,445 bodies with a biome is the one the game's own forms give: 58 high, 192 medium, 1,195 low");
 		Check(traitCount == std::map<int, int>{ { 0, 768 }, { 1, 386 }, { 2, 174 }, { 3, 108 }, { 4, 6 }, { 5, 3 } }, "files: their traits: 768 none, 386 one, 174 two, 108 three, 6 four, 3 five");
+
+		// The start levels (marth, 2026-12-30), by the marks of the real systems.
+		std::map<std::string, spine::System> marks;
+		std::map<std::string, std::string>   systemOf;
+		std::map<std::string, Nature>        natures;
+		each("system", [&](const Fact& f) {
+			marks[f.words[0]].settled = f.words[1] == "1";
+			marks[f.words[0]].noHumans = f.words[2] == "1";
+		});
+		each("place", [&](const Fact& f) { systemOf[f.words[0]] = f.words[1]; });
+		each("body", [&](const Fact& f) {
+			std::vector<std::uint32_t> list;
+			for (std::size_t i = 2; i < f.words.size(); ++i) list.push_back(f.Hex(i));
+			natures[f.words[0]] = NatureOf(list);
+		});
+		int settledSystems = 0, settledBodies = 0, unmarked = 0;
+		for (const auto& [name, s] : marks) {
+			settledSystems += spine::StartLevel(s) == spine::kLevel_Settled;
+			unmarked += !s.settled && !s.noHumans;
+		}
+		for (const auto& [body, system] : systemOf) settledBodies += spine::StartLevel(marks.at(system)) == spine::kLevel_Settled;
+		Check(marks.size() == 121 && settledSystems == 10 && unmarked == 84 && systemOf.size() == 1445 && settledBodies == 145,
+			"files: ten of the 121 systems start settled, with 145 of the 1,445 bodies; the 84 without a mark, the 25 without people and the two closed ones start sparse");
+		const auto as = [&](const char* body, bool open = true) {
+			const auto  normal = [](limits::OptionIndex option) { return StepFrom(option, limits::kOptions[option].def); };
+			const auto  level = spine::StartLevel(marks.at(systemOf.at(body)));
+			const Place p{ level, StepOf(level, normal(limits::kOpt_DensitySparse), normal(limits::kOpt_DensitySettled)), natures.at(body), open };
+			struct
+			{
+				std::uint32_t level, settlers, human, all;
+			} n{ p.level, SettlersOf(p), 0, 0 };
+			n.human = n.settlers + Table(kKind_Sites, p) + Table(kKind_Human, p) + Table(kKind_Dungeons, p);
+			n.all = FirmPart(p) + Table(kKind_Biomes, p) + n.human;
+			return n;
+		};
+		const auto hawking = as("starfield.esm:05de21"), khayyam = as("starfield.esm:05dfdf"), mars = as("starfield.esm:03f59a");
+		Check(hawking.level == 1 && hawking.settlers == 1 && hawking.human == 4 && hawking.all == 26, "files: Hawking IV starts sparse: 26 places at the default sliders, 4 of them human, one of these settlers'");
+		Check(khayyam.level == 1 && khayyam.settlers == 2 && khayyam.human == 5 && khayyam.all == 27, "files: Khayyam II starts sparse: 27 places, 5 of them human, two of these settlers'");
+		Check(mars.level == 2 && mars.settlers == 1 && mars.human == 5 && mars.all == 34, "files: Mars starts settled: 34 places, 5 of them human");
+		// Kryx and Kavnyk carry both marks. Their human places are in the quotas and never appear: the system tests ask for our form.
+		const auto candore = as("starfield.esm:05e238"), suvorov = as("starfield.esm:05e235", false);
+		Check(marks.at("SKryx").settled && marks.at("SKryx").noHumans && marks.at("SKavnyk").settled && marks.at("SKavnyk").noHumans && candore.level == 1 && candore.all == 25 && candore.human == 3 && candore.settlers == 0 &&
+		          suvorov.level == 1 && suvorov.settlers == 0 && suvorov.all == 25,
+			"files: the closed systems carry both marks and count as sparse: 25 places in Kryx, 22 of them scenery, and no settlers");
 	}
 
 	// ---------------------------------------------------------------- the state
@@ -682,6 +727,28 @@ namespace
 			s.Publish({ bad }, s.Generation());
 			World      fresh;
 			const bool harmless = Block(s, fresh, kMars).place.level == 0;
+			// Another mod's quota that is no bit of OwnValues: the sparse landing takes 63, level 0 gives it back.
+			bool wide = true;
+			for (const std::uint32_t loaded : { 64u, 65u, 127u, 200u }) {
+				DataEpoch other;
+				State     t(other);
+				World     big;
+				(void)t.Load(big.forms, kExe);
+				const std::size_t human = static_cast<std::size_t>(std::find_if(std::begin(kBranches), std::end(kBranches), [](const Branch& b) { return b.kind == kKind_Human; }) - std::begin(kBranches));
+				big.quota[human] = loaded;
+				t.Publish(Rows(), t.Generation());
+				(void)Block(t, big, kEnlil);
+				const bool scaled = big.quota[human] == Want(kBranches[human], At(1, 2, 2, kHabit_Medium), loaded) && big.quota[human] != loaded;
+				t.Publish({ bad }, t.Generation());
+				(void)Block(t, big, kMars);
+				const bool given = big.quota[human] == loaded;
+				big.quota[human] = loaded % 64;  // another writer, by chance the value whose bit a wrong shift would have set
+				wide &= scaled && given && Block(t, big, kMars).changed == std::uint64_t{ 1 } << human;
+			}
+			OwnValues values;
+			values.Add(kMostQuota);
+			values.Add(kMostQuota + 1);
+			Check(wide && values.Has(63) && !values.Has(0) && !values.Has(64), "state: a load order's quota above 63 comes back as it was, and is not taken for one of ours");
 			Check(harmless && fresh.quota[0] == 4, "state: a level that is none of ours changes nothing");
 			s.Publish(Rows(), s.Generation());
 			(void)Block(s, w, kEnlil);

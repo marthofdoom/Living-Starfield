@@ -231,10 +231,12 @@ namespace ls::presence
 		}
 		const std::uint32_t before = children.count;
 		std::uint32_t       absent = 0;
-		for (const std::uint32_t id : kSettlerLeaves) {
-			void* const leaf = Form(id);
+		static_assert(std::size(kSettlerLeaves) <= 32, "a bit of taken_ each");
+		for (std::size_t i = 0; i < std::size(kSettlerLeaves); ++i) {
+			void* const leaf = Form(kSettlerLeaves[i]);
 			const bool  went = leaf && TypeOf(leaf) == kType_Leaf && engine_.take(branch, leaf, nullptr);
 			++(went ? taken : absent);
+			taken_.fetch_or(went ? 1u << i : 0, std::memory_order_seq_cst);
 			if (!ChildrenOf(branch, children) || children.count != before - taken) {
 				Say("LS !!!! presence settler leaves taken=%u absent=%u children=%u->%u: the count is wrong, the rest stay", taken, absent, before, children.count);
 				return false;
@@ -242,6 +244,36 @@ namespace ls::presence
 		}
 		Say("LS presence settler leaves taken=%u absent=%u children=%u->%u load=%u", taken, absent, before, children.count, state.Loads() + 1);
 		return true;
+	}
+
+	// Without a world state our settler branch stays shut, so the game must have its own again. Each leaf we took goes behind the last
+	// one: it has no sibling before it any more, and the branch picks among its children at random.
+	void Blocks::GiveBack()
+	{
+		if (!state.NoWorld() || state.Calls() != 0) {  // a landing area is being made: the next frame
+			return;
+		}
+		const std::uint32_t taken = taken_.exchange(0, std::memory_order_seq_cst);
+		if (!taken) {
+			return;
+		}
+		settlersOut_.store(false, std::memory_order_seq_cst);
+		void* const branch = Form(kHumanBranch);
+		Children    children;
+		const bool  can = ChildrenOf(branch, children) && HoldsSlot(branch, kSlot_AddChild, reinterpret_cast<const void*>(engine_.add));
+		const std::uint32_t before = children.count;
+		std::uint32_t       back = 0, missing = 0;
+		for (std::size_t i = 0; i < std::size(kSettlerLeaves); ++i) {
+			if (((taken >> i) & 1) == 0) {
+				continue;  // another mod's business
+			}
+			void* const leaf = can ? Form(kSettlerLeaves[i]) : nullptr;
+			if (leaf && TypeOf(leaf) == kType_Leaf && !children.Has(leaf)) {
+				engine_.add(branch, leaf, -1);
+			}
+			++(leaf && ChildrenOf(branch, children) && children.Has(leaf) ? back : missing);
+		}
+		log::Line("LS %spresence no world state: settler leaves given back=%u missing=%u children=%u->%u", missing ? "!!!! " : "", back, missing, before, children.count);
 	}
 
 	// ------------------------------------------------------------------ a data load
@@ -264,6 +296,7 @@ namespace ls::presence
 			return;
 		}
 		settlersOut_.store(false, std::memory_order_seq_cst);
+		taken_.store(0, std::memory_order_seq_cst);
 		if (index == DataEpoch::kNotActive) {
 			Say("LS presence our file is not active any more: quotas as loaded");
 			return;
@@ -491,6 +524,7 @@ namespace ls::presence
 	void           Drop() { g_blocks.Drop(); }
 	void           Load(std::uint8_t index) { g_blocks.Load(index); }
 	std::uintptr_t OnBlock(BlockFn original, std::uintptr_t manager, std::uintptr_t request) { return g_blocks.Run(original, manager, request); }
+	void           GiveBack() { g_blocks.GiveBack(); }
 	void           Log() { g_blocks.Log(); }
 	void           AfterReset() { g_blocks.AfterReset(g_dataEpoch.EsmIndex()); }
 	State&         World() { return g_blocks.state; }

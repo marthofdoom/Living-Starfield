@@ -24,13 +24,14 @@ namespace ls::spine
 		const Tables& World() const { return *tables_; }
 		save::State&  State() const { return *state_; }
 
+		// `level` is the one that counts: the start level as long as nothing has moved it.
 		BodyRecord   Body(std::size_t body) const;
 		SystemRecord System(std::size_t system) const;
 		// For writing: makes the record. Null: PLUG has no room for one more plugin name.
 		BodyRecord*   WriteBody(std::size_t body);
 		SystemRecord* WriteSystem(std::size_t system);
 
-		std::uint8_t LevelAtStart(std::size_t body) const { return StartBody(body).level; }  // before anything moved it
+		std::uint8_t LevelAtStart(std::size_t body) const { return StartLevel(tables_->systems[tables_->bodies[body].system]); }
 
 		// Whether human sites may be placed on the body (item 7 asks this, and only for the placement of sites).
 		bool HumanSitesOpen(std::size_t body) const;
@@ -50,6 +51,7 @@ namespace ls::spine
 		void              MakeSlots();
 		bool              Ref(const FormKey& key, FormRef& ref) const;
 		BodyRecord        StartBody(std::size_t body) const;
+		void              SetUnmoved(BodyRecord& record, std::size_t body) const;
 
 		const Tables*            tables_ = nullptr;
 		save::State*             state_ = nullptr;

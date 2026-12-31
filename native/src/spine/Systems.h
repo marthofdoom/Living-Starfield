@@ -55,11 +55,15 @@ namespace ls::spine
 		FormKey       key;
 		std::uint32_t star = 0;
 		std::uint16_t owner = 0;     // faction id of its keyword
-		bool          settled = false;
+		bool          settled = false;   // carries LocTypeSettledSystem
 		bool          noHumans = false;  // carries LocTypeNoHumanPresence
 		std::uint32_t body = 0;      // one of its bodies, for distances
 		std::vector<std::uint32_t> lanes;  // neighbours, indices
 	};
+	// The level of a world that nothing has moved yet (marth, 2026-12-30; Docs/PLAN-ALPHA.md 2.4): settled where the game says so, sparse
+	// everywhere else, also where it says neither. A system closed to people (Kryx, Kavnyk) carries both marks: sparse.
+	inline Level StartLevel(const System& system) { return system.settled && !system.noHumans ? kLevel_Settled : kLevel_Sparse; }
+
 	struct Mission  // a row of mission_bodies.toml with quests, all of them in this game
 	{
 		std::uint32_t row = 0;  // of kMissions

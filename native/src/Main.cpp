@@ -228,6 +228,7 @@ namespace
 		const std::uint32_t mainThread = *Global<std::uint32_t>(kData_EngineMainThread);
 		seats::LogObserved(mainThread);
 		save::LogEvents(mainThread);
+		presence::GiveBack();
 		presence::Log();
 #ifdef LS_DEV_DENSITYTEST
 		if (g_runs == 1) {
