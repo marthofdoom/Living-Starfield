@@ -122,7 +122,7 @@ namespace
 	bool Untouched()  // the forms are as the game has made them
 	{
 		return g_presence->SystemTests(860) == 9 && g_presence->SystemTests(837) == 0 && g_presence->takes == 0 && g_presence->adds == 0 && g_presence->reads == 0 && g_presence->Gate(false) == 0 && g_presence->Gate(true) == 0 &&
-		       Vanilla(g_presence->Quotas());
+		       g_presence->General() && Vanilla(g_presence->Quotas());
 	}
 
 	void ScenarioPresence()
@@ -131,8 +131,9 @@ namespace
 		const bool started = StartWorld();
 		Check(started && Logged("LS installed T1 ") && Logged("LS presence forms found=45 load=1") && Logged("LS presence data load=1 index=42 thread=main") && Logged("LS gate found records=9 system=9 body=6") &&
 		          Logged("LS gate system written=9 param=pointer load=1") && Logged("LS presence linked branch=sites engine=94 ours=0 missing=0") && Logged("LS presence linked branch=settlers engine=27 ours=0 missing=0") &&
-		          Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=1") && g_presence->SystemTests(837) == 9 && g_presence->wrong == 0 && !Logged("LS !!!! presence"),
-			"presence: at the data load: 45 forms, nine tests changed, our branches linked, 26 leaves taken out through the game's own function");
+		          Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=1") && g_presence->SystemTests(837) == 9 && g_presence->wrong == 0 && !Logged("LS !!!! presence") &&
+		          g_presence->GeneralAsksUs() && Logged("LS temple rule written=1 r=1500 load=1"),
+			"presence: at the data load: ordinary sites stay 1,500 m away from temples, 45 forms, nine tests changed, our branches linked, 26 leaves taken out through the game's own function");
 		const bool early = LandOn(kSecondBody) && Vanilla(g_landed.quotas) && g_landed.sites == 0 && g_landed.settlers == 0;
 		Frames(20);
 		const bool landed = LandOn(kSecondBody);
@@ -176,7 +177,7 @@ namespace
 		Put<std::uint32_t>(g_world, 0x80, kEarthForm);
 		Frames(20);
 		const Kept one = Save();
-		Check(started && Logged((std::string("LS !!!! seat group S-presence: not installed: ") + why).c_str()) && Untouched() && !Logged("LS presence forms") && !Logged("LS gate ") && Get<float>(g_band, 0x48) == 2 && GoodFile(one, 4) &&
+		Check(started && Logged((std::string("LS !!!! seat group S-presence: not installed: ") + why).c_str()) && Untouched() && !Logged("LS presence forms") && !Logged("LS gate ") && !Logged("LS temple rule") && Get<float>(g_band, 0x48) == 2 && GoodFile(one, 4) &&
 		          g_messages.size() == 1 && g_messages[0].find("the number of sites on a world is the game's") != std::string::npos && !Logged("LS REFUSED"),
 			what);
 	}

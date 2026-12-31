@@ -97,6 +97,8 @@ namespace ls::presence
 		void* Gate(std::uint32_t form, std::uint8_t index) const;
 		void  Find(Records& records, std::uint8_t index, bool say);
 		void  EditSystems(const Records& records);
+		const void* Clear(std::uint8_t index, bool say);  // our form of the ground clear of temples, checked; else null
+		void  EditClear(std::uint8_t index);              // the game's branch for ordinary sites asks for it
 		bool  ChildrenOf(const void* node, Children& children) const;
 		bool  HoldsSlot(const void* node, std::size_t slot, const void* function) const;
 		// Our branch under its parent and its leaves under it; what is missing is added. True: all there.

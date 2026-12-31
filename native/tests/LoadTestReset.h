@@ -196,7 +196,7 @@ namespace
 		Put<float>(g_own[0].options[2], 0x74, 600);
 		end();
 		Load(one);  // before the job has run once
-		const bool next = made() && g_presence->SystemTests(837) == 9 && g_presence->Children(0x23408A).size() == 90;
+		const bool next = made() && g_presence->SystemTests(837) == 9 && g_presence->Children(0x23408A).size() == 90 && g_presence->GeneralAsksUs();
 		Check(quiet && still && g_seenByReader == kNothing && FirstGone(),
 			"reload: while the reset runs the job does nothing; the load right behind it zeroes the new globals, and nobody writes to the released ones");
 		const std::size_t end84 = ReadLog().size();
@@ -204,7 +204,7 @@ namespace
 		const bool atOnce = Global(1) == 600;  // the options poll is not due in this run
 		Frames(19);
 		const Kept two = Save();
-		Check(between && PresenceGone(0) && next && Logged("LS presence forms found=45 load=2") && Logged("LS gate system written=9 param=pointer load=2") && Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=2") &&
+		Check(between && PresenceGone(0) && next && Logged("LS presence forms found=45 load=2") && Logged("LS gate system written=9 param=pointer load=2") && Logged("LS temple rule written=1 r=1500 load=2") && Logged("LS presence settler leaves taken=26 absent=0 children=116->90 load=2") &&
 		          Logged("LS presence data load=2 index=4A thread=other") && Count("sum=34 base=186 gate=1/1 stale=0 writes=") == 1 && Count("sum=34 base=186 gate=1/1 stale=1 writes=") == 1 && Logged("LS presence stale=1"),
 			"reload: a landing area while the forms are away is the engine's alone; the next one, before the job has run, has the new forms, edited and with their quotas: nobody has read or written the released ones");
 		Check(Logged("LS data loaded again index=4A") && Count("LS a game reset has ended") == 1 && Global(1) == 600 && FolderOf(two) == FolderOf(one) &&
@@ -251,7 +251,7 @@ namespace
 		Check(Count("LS !!!! LivingStarfield.esm is not active after the game loaded its data again: nothing more is applied until the game restarts") == 1 && FileCount() == files &&
 		          Count("LS a game reset has ended") == 2 && Gone(&g_own[1], sizeof(OwnFile)) && Gone(&g_own[0], sizeof(OwnFile)) && FirstGone() && menu == kNothing,
 			"reload: without our file: one line, no file for any save, and nobody writes to the released forms");
-		Check(vanilla && Untouched() && Logged("LS presence data load=3 index=4A") && Count("LS presence our file is not active any more: quotas as loaded") == 1 && !Logged("LS !!!! presence") && !Logged("LS gate system ours="),
+		Check(vanilla && Untouched() && Logged("LS presence data load=3 index=4A") && Count("LS presence our file is not active any more: quotas as loaded") == 1 && !Logged("LS !!!! presence") && !Logged("LS gate system ours=") && Logged("LS temple rule written=1 r=1500 load=3") && Count("LS temple rule") == 3,
 			"reload: and a landing area is the unchanged game's: no form is read, one line");
 		alignas(16) static std::uint8_t site[0x40]{}, instance[0x40]{};
 		const auto                      seat = [](int i, const void* argument) { return reinterpret_cast<OneFn>(Through(kRelease[i].at))(reinterpret_cast<std::uintptr_t>(argument)); };

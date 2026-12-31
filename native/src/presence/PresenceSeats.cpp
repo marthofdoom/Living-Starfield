@@ -21,10 +21,11 @@ namespace ls::presence
 
 		constexpr const char* kHabitNames[kHabitCount] = { "low", "medium", "high" };
 
-		constexpr Stores kLook = {  // EditSystemTest only looks
+		constexpr Stores kLook = {  // the edits only look
 			[](void*, const void*) {},
 			[](void*, std::uint16_t) {},
 			[](void*, std::uint8_t) {},
+			[](void*, float) {},
 		};
 
 		std::uint8_t TypeOf(const void* form) { return At<std::uint8_t>(form, game::kForm_Type); }
@@ -146,6 +147,33 @@ namespace ls::presence
 			written += fault == Fault::None && !done;
 		}
 		Say("LS gate system written=%u param=%s load=%u", written, ids ? "id" : "pointer", state.Loads() + 1);
+	}
+
+	// ------------------------------------------------------------------ the empty ground around temples
+	// Nothing of it is kept: the item and the form are looked up each time and are gone with the data.
+	const void* Blocks::Clear(std::uint8_t index, bool say)
+	{
+		const void* const form = Of(kClearForm, true, index);
+		const void*       temple = Form(kKeyword_Temple);
+		const Fault fault = CheckClearForm(form, engine_.base, Form(kKeyword_Zone), temple, Form(kKeyword_Marker));
+		if (fault != Fault::None && say) {
+			Say("LS temple rule off why=%s", FaultText(fault));
+		}
+		return fault == Fault::None ? form : nullptr;
+	}
+
+	void Blocks::EditClear(std::uint8_t index)
+	{
+		const void* const clear = Clear(index, true);
+		if (!clear) {
+			return;
+		}
+		bool done = false;
+		if (const Fault fault = EditClearTest(Form(kClearParent), engine_.base, Form(kKeyword_Zone), clear, done); fault != Fault::None) {
+			Say("LS temple rule skip why=%s", FaultText(fault));
+			return;
+		}
+		Say("LS temple rule written=%u r=%g load=%u", unsigned{ !done }, kTempleClear, state.Loads() + 1);
 	}
 
 	// ------------------------------------------------------------------ children
@@ -344,6 +372,7 @@ namespace ls::presence
 		}
 		Say("LS gate found records=%u system=%u body=%u", there, system, body);
 		EditSystems(records);
+		EditClear(index);
 
 		constexpr const char* names[] = { "sites", "settlers" };
 		constexpr std::size_t nodes[] = { kBranch_Sites, kBranch_Settlers };
@@ -375,7 +404,7 @@ namespace ls::presence
 	}
 
 	// Request 1 reads constant globals from the plugin again and may do so with more (not reachable with the default settings). The
-	// gates come back with the next landing area; here the two edits.
+	// gates come back with the next landing area; here the edits.
 	void Blocks::AfterReset(std::uint8_t index)
 	{
 		if (!on_ || index == DataEpoch::kNotActive) {
@@ -400,6 +429,12 @@ namespace ls::presence
 				}
 			}
 			log::Line("LS gate system ours=%u vanilla=%u other=%u rewritten=%u", ours, vanilla, other, rewritten);
+		}
+		if (const void* const clear = Clear(index, false)) {
+			bool       done = false;
+			const auto edit = [&](const Stores& stores) { return EditClearTest(Form(kClearParent), engine_.base, Form(kKeyword_Zone), clear, done, stores) == Fault::None; };
+			const bool good = edit(kLook), ours = good && done, vanilla = good && !done;
+			log::Line("LS temple rule ours=%u vanilla=%u other=%u rewritten=%u", unsigned{ ours }, unsigned{ vanilla }, unsigned{ !good }, unsigned{ vanilla && edit(kStores) });
 		}
 		Children children;
 		if (!settlersOut_.load(std::memory_order_seq_cst) || !ChildrenOf(Form(kHumanBranch), children)) {
