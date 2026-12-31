@@ -39,6 +39,7 @@ namespace ls::presence
 	struct Pattern  // the three steps of a kind of world
 	{
 		std::uint8_t total[3], firm[3], perTrait[3], biomes[3], dungeons[3], human[3], sites[3];
+		bool         traitsOnTop;  // of `total` and `firm`; else the traits are a part of both
 	};
 	struct Record  // whose conditions are edited
 	{
@@ -96,30 +97,18 @@ namespace ls::presence
 	inline constexpr std::size_t kBranchCount = sizeof(kBranches) / sizeof(kBranches[0]);
 	inline constexpr std::size_t kBranch_Sites = 34, kBranch_Settlers = 35;
 
-	// Steps 1 to 3 on sparse worlds, 4 to 6 on settled ones. kSettled by traits (none, one, two or more) and habitability.
-	inline constexpr Pattern kSparse = { { 23, 25, 29 }, { 18, 20, 22 }, { 3, 3, 4 }, { 2, 2, 3 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 2 } };
-	inline constexpr Pattern kSettledClosed = { { 34, 37, 40 }, { 26, 26, 26 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 3, 5, 7 }, { 1, 1, 1 } };
-	inline constexpr Pattern kSettled[3][kHabitCount] = {
-		{
-			{ { 34, 37, 40 }, { 18, 18, 18 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 2, 3, 3 }, { 9, 10, 12 } },  // low
-			{ { 34, 37, 40 }, { 18, 18, 18 }, { 6, 6, 6 }, { 3, 3, 3 }, { 2, 3, 4 }, { 2, 2, 2 }, { 6, 8, 10 } },  // medium
-			{ { 34, 37, 40 }, { 18, 18, 18 }, { 6, 6, 6 }, { 3, 3, 3 }, { 2, 3, 4 }, { 2, 2, 2 }, { 5, 7, 9 } },  // high
-		},
-		{
-			{ { 34, 37, 40 }, { 20, 20, 20 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 2, 3, 3 }, { 7, 8, 10 } },  // low
-			{ { 34, 37, 40 }, { 20, 20, 20 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 2, 2, 3 }, { 5, 7, 8 } },  // medium
-			{ { 34, 37, 40 }, { 20, 20, 20 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 2, 2, 2 }, { 4, 6, 8 } },  // high
-		},
-		{
-			{ { 34, 37, 40 }, { 26, 26, 26 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 2, 3, 4 }, { 1, 2, 3 } },  // low
-			{ { 34, 37, 40 }, { 25, 26, 26 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 1, 2, 3 }, { 1, 1, 2 } },  // medium
-			{ { 34, 37, 40 }, { 24, 26, 26 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 1, 1, 2 }, { 1, 1, 2 } },  // high
-		},
+	// Steps 1 to 3 on sparse worlds, 4 to 6 on settled ones. kSettled by habitability.
+	inline constexpr Pattern kSparse = { { 23, 25, 29 }, { 18, 20, 22 }, { 3, 3, 4 }, { 2, 2, 3 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 2 }, true };
+	inline constexpr Pattern kSettledClosed = { { 34, 37, 40 }, { 26, 26, 26 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 3, 5, 7 }, { 1, 1, 1 }, false };
+	inline constexpr Pattern kSettled[kHabitCount] = {
+		{ { 34, 37, 40 }, { 18, 18, 18 }, { 6, 6, 6 }, { 3, 3, 3 }, { 1, 2, 3 }, { 2, 3, 3 }, { 9, 10, 12 }, true },  // low
+		{ { 34, 37, 40 }, { 18, 18, 18 }, { 6, 6, 6 }, { 3, 3, 3 }, { 2, 3, 4 }, { 2, 2, 2 }, { 6, 8, 10 }, true },  // medium
+		{ { 34, 37, 40 }, { 18, 18, 18 }, { 6, 6, 6 }, { 3, 3, 3 }, { 2, 3, 4 }, { 2, 2, 2 }, { 5, 7, 9 }, true },  // high
 	};
 	inline constexpr std::uint8_t kSettlers_Sparse[kHabitCount] = { 0, 1, 2 }, kSettlers_Settled[kHabitCount] = { 1, 3, 4 };
 	inline constexpr std::uint8_t kContestedStep = 5, kMilitaryStep = 6;  // no slider yet
 
-	// What the traits leave of the firm part, one letter each: caves, natural, overlay A, overlay B. First the one, then the other over and over.
+	// The scenery, one letter each: caves, natural, overlay A, overlay B. First the one, then the other over and over.
 	inline constexpr char kDealFirst[] = "CANBCABCANBCAB", kDealThen[] = "CNCACNCB";
 
 	// Keywords of a body that its habitability is read from (ClassOf).

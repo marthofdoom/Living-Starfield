@@ -43,7 +43,8 @@ namespace ls::limits
 		{ "LS_Density_Settled", 0x000921, 4, 6, 1, 4 },
 	};
 
-	// Sites asked for per block (PLAN-ALPHA.md 3.5): enough to fill 40 per landing area. How many places come is the quotas' business.
+	// Sites asked for per block (PLAN-ALPHA.md 3.5): fills 40 per landing area on Mars, not proven for 46 in a
+	// thin biome. How many places come is the quotas' business.
 	inline constexpr std::uint32_t kRequestsFull = 10;
 
 	// The yes/no option of travel time (PLAN-STARTER.md 16.4), default yes.

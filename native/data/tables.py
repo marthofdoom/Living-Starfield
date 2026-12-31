@@ -129,6 +129,7 @@ PATTERN_TYPES = '''	enum Kind : std::uint8_t  // of a branch: what the patterns 
 	struct Pattern  // the three steps of a kind of world
 	{
 		std::uint8_t total[3], firm[3], perTrait[3], biomes[3], dungeons[3], human[3], sites[3];
+		bool         traitsOnTop;  // of `total` and `firm`; else the traits are a part of both
 	};
 	struct Record  // whose conditions are edited
 	{
@@ -157,7 +158,7 @@ def presence():
         fail(where + 'the steps are 1 to 6')
 
     def pattern(row):
-        name = ' '.join(str(row[k]) for k in ('world', 'traits', 'class') if k in row)
+        name = ' '.join(row[k] for k in ('world', 'class') if k in row)
         keys = ('total', 'firm', 'per_trait', 'biomes', 'D', 'V', 'W')
         if any(len(row[k]) != 3 or min(row[k]) < 1 for k in keys):
             fail(f'{where}{name}: three numbers above 0 in every row (0 means "no limit" to the game)')
@@ -165,16 +166,18 @@ def presence():
         for i in range(3):
             if sum(row[k][i] for k in keys[1:] if k != 'per_trait') + settlers != row['total'][i]:
                 fail(f'{where}{name}: the numbers of step {i + 1} do not add up to {row["total"][i]}')
-        return '{ ' + ', '.join('{ %s }' % ', '.join(map(str, row[k])) for k in keys) + ' }'
+        if row['traits'] not in ('on top', 'inside'):
+            fail(f'{where}{name}: traits are "on top" or "inside"')
+        return '{ ' + ', '.join('{ %s }' % ', '.join(map(str, row[k])) for k in keys) + ', %s }' % str(row['traits'] == 'on top').lower()
 
     def the(**want):
-        rows = [r for r in p['pattern'] if {k: r.get(k) for k in ('world', 'traits', 'class')} == {'world': None, 'traits': None, 'class': None, **want}]
+        rows = [r for r in p['pattern'] if {k: r.get(k) for k in ('world', 'class')} == {'world': None, 'class': None, **want}]
         if len(rows) != 1:
             fail(f'{where}{len(rows)} patterns for {want}')
         return pattern(rows[0])
 
-    if len(p['pattern']) != 11:
-        fail(where + 'eleven patterns')
+    if len(p['pattern']) != 5:
+        fail(where + 'five patterns')
     if not re.fullmatch('[CNAB]+', p['deal']['first']) or not re.fullmatch('[CNAB]+', p['deal']['then']):
         fail(where + 'the deal is made of C, N, A and B')
     game = [b for b in p['branch'] if 'form' in b]
@@ -190,15 +193,15 @@ def presence():
     out += ['\t\t{ 0x%06X, true, kKind_%s, %d, 0 },\n' % (ours[b['ours']]['id'], KINDS[b['kind']], b['vanilla']) for b in mine]
     out += ['\t};\n\tinline constexpr std::size_t kBranchCount = sizeof(kBranches) / sizeof(kBranches[0]);\n',
             '\tinline constexpr std::size_t kBranch_Sites = %d, kBranch_Settlers = %d;\n\n' % (len(game) + 27, len(game) + 28),
-            '\t// Steps 1 to 3 on sparse worlds, 4 to 6 on settled ones. kSettled by traits (none, one, two or more) and habitability.\n',
+            '\t// Steps 1 to 3 on sparse worlds, 4 to 6 on settled ones. kSettled by habitability.\n',
             '\tinline constexpr Pattern kSparse = %s;\n' % the(world='sparse'), '\tinline constexpr Pattern kSettledClosed = %s;\n' % the(world='settled, closed'),
-            '\tinline constexpr Pattern kSettled[3][kHabitCount] = {\n']
-    out += ['\t\t{\n' + ''.join('\t\t\t%s,  // %s\n' % (the(world='settled', traits=t, **{'class': c}), c) for c in CLASSES) + '\t\t},\n' for t in range(3)]
+            '\tinline constexpr Pattern kSettled[kHabitCount] = {\n']
+    out += ['\t\t%s,  // %s\n' % (the(world='settled', **{'class': c}), c) for c in CLASSES]
     settlers = p['settlers']
     out += ['\t};\n\tinline constexpr std::uint8_t kSettlers_Sparse[kHabitCount] = { %s }, kSettlers_Settled[kHabitCount] = { %s };\n' % tuple(
                 ', '.join(str(settlers[w][c]) for c in CLASSES) for w in ('sparse', 'settled')),
             '\tinline constexpr std::uint8_t kContestedStep = %d, kMilitaryStep = %d;  // no slider yet\n' % (p['bands']['contested_step'], p['bands']['military_step']),
-            '\n\t// What the traits leave of the firm part, one letter each: caves, natural, overlay A, overlay B. First the one, then the other over and over.\n',
+            '\n\t// The scenery, one letter each: caves, natural, overlay A, overlay B. First the one, then the other over and over.\n',
             '\tinline constexpr char kDealFirst[] = "%s", kDealThen[] = "%s";\n' % (p['deal']['first'], p['deal']['then'])]
 
     words = p['habitability']

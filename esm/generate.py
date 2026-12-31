@@ -72,10 +72,11 @@ def label(opt, v):
         t = '%d or %d per block' % (v - 2, v - 1)
         if v == opt['vanilla']: t += ', about vanilla (vanilla is always 4)'
     elif edid == 'LS_Density_Sparse':
-        t = 'about %d sites per landing area and up to %d settler places more, never under %d' % (
-            total(opt, 'sparse', v), max(presence()['settlers']['sparse'].values()), presence()['floor_sites'])
+        t = 'about %d sites per landing area, up to %d settler places and %d trait sites more, never under %d' % (
+            total(opt, 'sparse', v), max(presence()['settlers']['sparse'].values()), traits(opt, 'sparse', v), presence()['floor_sites'])
     elif edid == 'LS_Density_Settled':
-        t = 'up to %d sites per landing area, never under %d' % (total(opt, 'settled', v), presence()['floor_sites'])
+        t = 'up to %d sites per landing area, and up to %d trait sites more, never under %d' % (
+            total(opt, 'settled', v), traits(opt, 'settled', v), presence()['floor_sites'])
     elif edid.startswith('LS_Spacing_'):
         t = '%d m' % v
         if v == opt['vanilla']: t += ' (vanilla)'
@@ -85,9 +86,17 @@ def label(opt, v):
     return t
 
 def total(opt, world, step):
-    """The sites of a landing area at this step: the same in every pattern of that kind of world (tables.py checks it)."""
+    """The sites of a landing area at this step, without its trait sites: the same in every pattern of that kind of world
+    (HostTest checks it)."""
+    return of_step('total', world, step)
+
+def traits(opt, world, step):
+    """The most trait sites that come on top: two traits' worth (native/src/presence/Density.h PerTrait)."""
+    return 2 * of_step('per_trait', world, step)
+
+def of_step(key, world, step):
     p = presence()
-    return next(r for r in p['pattern'] if r['world'] == world)['total'][p['bands'][world].index(step)]
+    return next(r for r in p['pattern'] if r['world'] == world)[key][p['bands'][world].index(step)]
 
 BANDS = {
     'LS_Density_Sparse': 'How many sites a landing area gets on worlds where hardly anybody lives. ',

@@ -76,7 +76,7 @@ namespace ls::presence
 		if (p.level == spine::kLevel_Sparse) {
 			return kSparse;
 		}
-		return p.open ? kSettled[p.nature.traits < 2 ? p.nature.traits : 2][p.nature.habit] : kSettledClosed;
+		return p.open ? kSettled[p.nature.habit] : kSettledClosed;
 	}
 	constexpr std::size_t ColumnOf(const Place& p) { return p.level == spine::kLevel_Sparse ? p.step - 1 : p.step - 4; }
 
@@ -93,12 +93,13 @@ namespace ls::presence
 		return t <= 2 ? q : (2 * q / t > 1 ? 2 * q / t : 1);
 	}
 
-	// What the traits leave of the firm part, dealt out one at a time.
+	// The firm part without the traits, dealt out one at a time.
 	constexpr std::uint32_t Scenery(const Place& p, Kind kind)
 	{
 		constexpr char        letters[] = { 0, 'C', 'N', 'A', 'B' };  // kKind_Trait, kKind_Caves, ...
 		constexpr std::size_t first = sizeof(kDealFirst) - 1, then = sizeof(kDealThen) - 1;
-		const std::uint32_t   traits = p.nature.traits * PerTrait(p), firm = PatternOf(p).firm[ColumnOf(p)];
+		const Pattern&        pattern = PatternOf(p);
+		const std::uint32_t   traits = pattern.traitsOnTop ? 0 : p.nature.traits * PerTrait(p), firm = pattern.firm[ColumnOf(p)];
 		std::uint32_t         n = 0;
 		for (std::size_t i = 0; i + traits < firm; ++i) {
 			n += (i < first ? kDealFirst[i] : kDealThen[(i - first) % then]) == letters[kind];

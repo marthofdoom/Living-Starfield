@@ -454,6 +454,19 @@ namespace
 			Check(r.game.Children(PresenceForms::kHuman).size() == 90 && r.gates[1] == 1, "no world: the next data load takes them out again and waits for its own world state");
 		}
 		{
+			// A frame that ran inside the reset has found the galaxy half taken apart (review 2 of A2, finding 1).
+			Rig r;
+			r.Open();
+			r.blocks.Drop();
+			r.blocks.state.SetNoWorld();
+			r.blocks.Load(kIndex);
+			const bool forgotten = !r.blocks.state.NoWorld();
+			r.blocks.GiveBack();
+			r.Publish(Rows());
+			(void)r.Land(kMars);
+			Check(forgotten && r.game.adds == 0 && r.game.Children(PresenceForms::kHuman).size() == 90 && r.gates[1] == 1, "no world: said between the release and the new forms, it does not count for them: settlers come from one branch only");
+		}
+		{
 			// A data load behind which our settler branch is refused has taken nothing: there is nothing to give back.
 			Rig r;
 			r.Open();
