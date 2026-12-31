@@ -115,7 +115,7 @@ do); check G7 fails when a holder fully populates a site it cannot use (planted 
 
 `purpose, heart, groups, views` as in 2.3, `state`, and
 `areas: [{n, rooms}]`, `gates: [{joint, color, panel}]`, `keys: [{color, room, holder | pos}]`,
-`residents: [{n, role, shift, room, bed, work, eat}]`, `guards: [{resident, job, points, pose}]`,
+`residents: [{n, role, shift, room, pos, bed, work, eat}]`, `guards: [{resident, job, points, pose}]` (place and room come from the resident, who has `pos`),
 `loot: [{room, kind, pos}]`, `texts: [{id, room, pos, kind}]`. The game writer and the web demo read the same file.
 
 ### 0.8 Corrected facts
