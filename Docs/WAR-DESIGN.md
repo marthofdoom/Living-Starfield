@@ -90,6 +90,8 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
 **Where each side gets its supplies from** (marth, 2026-12-31; how much each source gives is still open):
 
 - **Factions without scientists that sit in a lab or works are looting it.** They don't run it.
+- **No imposed limit for anyone but the Terran Armada** (marth): how many fully manned bases the UC, the Fleet or any other side can hold is decided by the war
+  itself, through supply lines and supply sources. Only the Armada, which has no supply line, gets a cap instead.
 - **Crimson Fleet:** looting is most of its supply line. Every place it occupies is a source that runs dry, so it has to move on or lose reach.
   **Loot and move:** at a production site it stays only as long as there is something to take. It never settles there in full strength; it holes up only in
   strategic locations.
@@ -102,8 +104,7 @@ Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 
   the supply part of a siege (T5) don't apply to it. It can strike far from home, and nobody can starve it. **Its weakness** (marth: "significantly
   more limited on combatants, single goal driven, and likely cannot hold a front").
   - **Rolling unit cap, for this faction only** (marth): at most N units in the whole war at once, wherever they are. Losses free places that fill again over time.
-    **Robot manufacturing sites it controls raise N**; losing one lowers it. Its other actions have limits of their own (marth: "every other action is limited
-    differently"; which ones is still to be designed). N, the refill time and the gain per site are starting values to be set in the simulation.
+    **Robot manufacturing sites it controls raise N**; losing one lowers it. N, the refill time and the gain per site are starting values to be set in the simulation.
   - **It can take systems and will try.** Holding one means pulling all its forces back to it, so while it holds, it strikes nowhere else; when it strikes out again,
     the system lies almost bare. So it never holds a front line.
 
