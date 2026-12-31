@@ -16,7 +16,7 @@
 //   the main thread, once at start-up       Open
 //   the reset's thread (R1, R2)             Drop, Load
 //   the thread that makes a landing area    Run
-//   the frame job                           GiveBack, Log, AfterReset
+//   the frame job                           GiveBack, Log, AfterReset, Rewrite
 // Lines of Load and Run wait for the frame job: the log is written by one thread.
 namespace ls::presence
 {
@@ -66,6 +66,8 @@ namespace ls::presence
 		void Log();
 		// A game reset has ended that did not load the data again: are the edits still there?
 		void AfterReset(std::uint8_t index);
+		// The conditions, once after AfterReset: in the first frame in which no landing area is being made.
+		void Rewrite(std::uint8_t index);
 
 		State state;
 
@@ -99,6 +101,7 @@ namespace ls::presence
 		void  EditSystems(const Records& records);
 		const void* Clear(std::uint8_t index, bool say);  // our form of the ground clear of temples, checked; else null
 		void  EditClear(std::uint8_t index);              // the game's branch for ordinary sites asks for it
+		void  SayWait();
 		bool  ChildrenOf(const void* node, Children& children) const;
 		bool  HoldsSlot(const void* node, std::size_t slot, const void* function) const;
 		// Our branch under its parent and its leaves under it; what is missing is added. True: all there.
@@ -111,6 +114,7 @@ namespace ls::presence
 		// Of this data load: all were taken out as expected; which of kSettlerLeaves we took, a bit each.
 		std::atomic<bool>          settlersOut_{ false };
 		std::atomic<std::uint32_t> taken_{ 0 };
+		std::atomic<bool>          rewrite_{ false };  // a reset without a data load has ended, Rewrite has not got through yet
 
 		std::mutex               linesMutex_;
 		std::vector<std::string> lines_;
@@ -119,6 +123,8 @@ namespace ls::presence
 		// the frame job
 		std::uint64_t dropped_ = 0, scaled_ = 0;
 		std::uint32_t scaledLoad_ = 0, stale_ = 0;
+		bool          waits_ = false;     // Rewrite has been put off
+		std::uint64_t waitSaid_ = 0;      // when it was said last
 	};
 
 	// ------------------------------------------------------------------ in the DLL
@@ -132,6 +138,7 @@ namespace ls::presence
 	void   GiveBack();                 // the frame job
 	void   Log();                      // the frame job
 	void   AfterReset();               // the frame job
+	void   Rewrite();                  // the frame job, each run
 	State& World();
 #ifdef LS_DEV_DENSITYTEST
 	// SFSEPlugin_Load, from the test ini: false = no temple rule; `keyword` = the form id of the keyword that stands in our form in the

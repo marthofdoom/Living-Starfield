@@ -33,6 +33,20 @@ namespace ls::presence
 		std::uint32_t g_devKeyword = 0;
 #endif
 
+		constexpr std::uint64_t kSayWaitMs = 10'000;  // a landing area takes less than a second
+
+		// Read by the engine only while it makes a landing area, so only inside a call of seat T1: the branches under the root 0x05B625,
+		// which nothing but 0x18ABD60 walks. The condition forms are quests' too, the other branches belong to scans and quest requests.
+		constexpr bool OnlyForBlocks(const Record& test)
+		{
+			for (const Record& r : kBodyTests) {
+				if (r.form == test.form) {
+					return test.node;
+				}
+			}
+			return false;
+		}
+
 		std::uint8_t TypeOf(const void* form) { return At<std::uint8_t>(form, game::kForm_Type); }
 	}
 
@@ -348,6 +362,7 @@ namespace ls::presence
 		if (!on_) {
 			return;
 		}
+		rewrite_.store(false, std::memory_order_seq_cst);  // the edits below are of the new forms
 		settlersOut_.store(false, std::memory_order_seq_cst);
 		taken_.store(0, std::memory_order_seq_cst);
 		if (index == DataEpoch::kNotActive) {
@@ -429,38 +444,14 @@ namespace ls::presence
 	}
 
 	// Request 1 reads constant globals from the plugin again and may do so with more (not reachable with the default settings). The
-	// gates come back with the next landing area; here the edits.
+	// gates come back with the next landing area; here the leaves, in Rewrite the conditions.
 	void Blocks::AfterReset(std::uint8_t index)
 	{
 		if (!on_ || index == DataEpoch::kNotActive) {
 			return;
 		}
-		Records records;
-		Find(records, index, false);
-		if (records.closed) {
-			std::uint32_t ours = 0, vanilla = 0, other = 0, rewritten = 0;
-			for (std::size_t i = 0; i < std::size(kSystemTests); ++i) {
-				const auto edit = [&](const Stores& stores, bool& done) {
-					return EditSystemTest(records.tests[i], kSystemTests[i].node, engine_.base, records.noHumans, records.closed, done, stores) == Fault::None;
-				};
-				bool done = false;
-				if (!edit(kLook, done)) {
-					++other;
-				} else if (done) {
-					++ours;
-				} else {
-					++vanilla;
-					rewritten += edit(kStores, done);
-				}
-			}
-			log::Line("LS gate system ours=%u vanilla=%u other=%u rewritten=%u", ours, vanilla, other, rewritten);
-		}
-		if (const void* const clear = Clear(index, false)) {
-			bool       done = false;
-			const auto edit = [&](const Stores& stores) { return EditClearTest(Form(kClearParent), engine_.base, Form(kKeyword_Zone), clear, done, stores) == Fault::None; };
-			const bool good = edit(kLook), ours = good && done, vanilla = good && !done;
-			log::Line("LS temple rule ours=%u vanilla=%u other=%u rewritten=%u", unsigned{ ours }, unsigned{ vanilla }, unsigned{ !good }, unsigned{ vanilla && edit(kStores) });
-		}
+		waits_ = false;
+		rewrite_.store(true, std::memory_order_seq_cst);
 		Children children;
 		if (!settlersOut_.load(std::memory_order_seq_cst) || !ChildrenOf(Form(kHumanBranch), children)) {
 			return;
@@ -476,6 +467,83 @@ namespace ls::presence
 			log::Line("LS presence settler leaves back=%u again=%u", back, taken);
 		} else {
 			log::Line("LS presence settler leaves back=%u", back);
+		}
+	}
+
+	void Blocks::SayWait()
+	{
+		const std::uint64_t now = engine_.ms();
+		if (!waits_) {
+			waits_ = true;
+			waitSaid_ = now;
+			log::Line("LS presence rewrite waits: a landing area is being made, until then the conditions stay as the reset has left them");
+		} else if (now - waitSaid_ >= kSayWaitMs) {
+			waitSaid_ = now;
+			log::Line("LS !!!! presence rewrite still waits: in no frame so far has there been no landing area in the making");
+		}
+	}
+
+	// No order of the stores helps a reader that is in the middle of the item (Gate.cpp, EditClearTest), so there must be none. A
+	// record that others read too is only looked at: nothing of ours can hold quests and scans back.
+	void Blocks::Rewrite(std::uint8_t index)
+	{
+		if (!rewrite_.load(std::memory_order_seq_cst)) {
+			return;
+		}
+		if (state.Calls() != 0) {  // spares the lookups; State::Alone is what counts
+			SayWait();
+			return;
+		}
+		Records records;
+		Find(records, index, false);
+		const void* const clear = Clear(index, false);
+		const void* const general = Form(kClearParent);
+		const void* const zone = Form(kKeyword_Zone);
+		std::uint32_t     ours = 0, vanilla = 0, other = 0, rewritten = 0, left = 0;
+		bool              good = false, done = false, written = false;
+		bool              alone = false;
+		{
+			const State::Alone hold(state);
+			alone = static_cast<bool>(hold);
+			for (std::size_t i = 0; alone && records.closed && i < std::size(kSystemTests); ++i) {
+				const auto edit = [&](const Stores& stores, bool& was) {
+					return EditSystemTest(records.tests[i], kSystemTests[i].node, engine_.base, records.noHumans, records.closed, was, stores) == Fault::None;
+				};
+				bool was = false;
+				if (!edit(kLook, was)) {
+					++other;
+				} else if (was) {
+					++ours;
+				} else {
+					++vanilla;
+					if (OnlyForBlocks(kSystemTests[i])) {
+						rewritten += edit(kStores, was);
+					} else {
+						++left;
+					}
+				}
+			}
+			if (alone && clear) {
+				good = EditClearTest(general, engine_.base, zone, clear, done, kLook) == Fault::None;
+				bool was = false;
+				written = good && !done && EditClearTest(general, engine_.base, zone, clear, was) == Fault::None;
+			}
+		}
+		if (!alone) {
+			SayWait();
+			return;
+		}
+		rewrite_.store(false, std::memory_order_seq_cst);
+		if (records.closed) {
+			log::Line("LS gate system ours=%u vanilla=%u other=%u rewritten=%u", ours, vanilla, other, rewritten);
+		}
+		if (left) {
+			log::Line("LS !!!! gate system left=%u: quests and scans read these at any time, they stay as the game has them until it loads its data again", left);
+		}
+		if (clear) {
+			log::Line("LS temple rule ours=%u vanilla=%u other=%u rewritten=%u", unsigned{ good && done }, unsigned{ good && !done }, unsigned{ !good }, unsigned{ written });
+		} else {
+			(void)Clear(index, true);  // for its reason
 		}
 	}
 
@@ -587,6 +655,7 @@ namespace ls::presence
 	void           GiveBack() { g_blocks.GiveBack(); }
 	void           Log() { g_blocks.Log(); }
 	void           AfterReset() { g_blocks.AfterReset(g_dataEpoch.EsmIndex()); }
+	void           Rewrite() { g_blocks.Rewrite(g_dataEpoch.EsmIndex()); }
 	State&         World() { return g_blocks.state; }
 #ifdef LS_DEV_DENSITYTEST
 	void DevTemple(bool rule, std::uint32_t keyword)

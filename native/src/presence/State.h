@@ -12,11 +12,11 @@
 
 // What the presence quotas know between two landing areas (Docs/PLAN-ALPHA.md 2.4, 3.4): the pointers of one data load, the quotas
 // the load order gave the branches, and how settled each body is. No engine call and no lookup. One small mutex, never held while a
-// function of the caller runs; Drop and Forget take no lock.
+// function of the engine runs; Drop and Forget take no lock.
 //
 //   who                               calls
 //   the reset's thread                Drop, Load
-//   the frame job (main thread)       Generation, Publish, SetNoWorld, NoWorld, SetStep, Forget
+//   the frame job (main thread)       Generation, Publish, SetNoWorld, NoWorld, SetStep, Forget, Alone
 //   the thread of the save load       Forget
 //   the thread that makes a block     Copy, Decide, OpenBody, CloseBody, inside one Call
 namespace ls::presence
@@ -141,6 +141,19 @@ namespace ls::presence
 		private:
 			State& state_;
 			bool   overlap_;
+		};
+		// For edits of what only the making of a landing area reads. True: none is being made, and one that begins waits in Copy until this
+		// is gone, before the engine reads anything. A call counts itself first and then takes the mutex; this takes the mutex first and
+		// then looks at the count: so one of the two always sees the other. No engine call and no log line while it lives.
+		class Alone
+		{
+		public:
+			explicit Alone(State& state) : lock_(state.mutex_), alone_(state.Calls() == 0 && state.Now(state.forms_.epoch)) {}
+			explicit operator bool() const { return alone_; }
+
+		private:
+			const std::lock_guard<std::mutex> lock_;
+			const bool                        alone_;
 		};
 		std::uint32_t Calls() const { return calls_.load(std::memory_order_seq_cst); }
 		std::uint32_t Stale() const { return stale_.load(std::memory_order_relaxed); }

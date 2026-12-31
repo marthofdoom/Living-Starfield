@@ -181,8 +181,11 @@ namespace ls::presence
 		}
 		done = ours;
 		if (!done) {
-			// In this order. In between it is the distance to a location with our form as its keyword: there is none, the answer is the
-			// highest number there is, and the branch is open as it is on nearly all ground.
+			// Only while nobody evaluates the item. The engine reads the parameter first, the function word later and the value last
+			// (0xE47356, 0xE47879, 0xE4798D): a reader that overlaps the stores can take the zone keyword for a condition form, in
+			// whatever order they are made. At a data load no landing area is made; after a reset State::Alone keeps readers out.
+			// The order serves one that comes between two stores: the distance to a location with our form as its keyword, there is
+			// none, the branch is open.
 			stores.pointer(items[0] + kItem_Param, clear);
 			stores.real(items[0] + kItem_Value, kIsTrue);
 			stores.word(items[0] + kItem_Function, kFn_ConditionForm);

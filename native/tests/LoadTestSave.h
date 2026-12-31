@@ -631,6 +631,7 @@ namespace
 		Frames(1);
 		Check(Logged("LS a game reset has ended") && Count("LS campaign new") == 2 && Logged("clock=none") && FolderOf(Campaign()) != FolderOf(one) && !Logged("GapLoad"),
 			"reset: when it has ended, with no calendar yet, a new campaign begins");
+		Check(Count("LS temple rule off why=form not found") == 2, "reset: the frame job looks at the temple rule again: at the data load and once behind the reset");
 		Frames(20);
 		const Kept noClock = Save();
 		Put<void*>(Image(), kCalendar, g_calendar);
