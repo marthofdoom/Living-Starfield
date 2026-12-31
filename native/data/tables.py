@@ -215,7 +215,9 @@ def presence():
 
     def record(r, own=False):
         return '\t\t{ 0x%06X, %s, %s },\n' % (r['form'], str(own).lower(), str(r['type'] == 'PCBN').lower())
-    closed_form, = ids['cndf']
+    forms, temple = {c['edid']: c['id'] for c in ids['cndf']}, p['temple']
+    if len(set(temple['worlds'])) != 16:
+        fail(where + '16 temple worldspaces')
     out += ['\t};\n\n\tinline constexpr std::uint32_t kKeyword_NoHumans = 0x%06X;  // LocTypeNoHumanPresence\n' % p['gate']['no_humans'],
             '\t// "Not in a system with that keyword" becomes "not in a system that is closed to people".\n\tinline constexpr Record kSystemTests[] = {\n']
     out += [record(r) for r in p['gate']['system_tests']]
@@ -223,13 +225,21 @@ def presence():
     out += [record(r) for r in p['gate']['body_tests']]
     out += [record({'form': ours[b['ours']]['id'], 'type': 'PCBN'}, True) for b in mine]
     out += ['\t};\n\tinline constexpr std::size_t kBodyTestCount = sizeof(kBodyTests) / sizeof(kBodyTests[0]);\n',
-            '\n\t// The condition form of our file (esm/ids.toml): one item per row, in this order.\n\tinline constexpr std::uint32_t kClosedForm = 0x%06X;\n' % closed_form['id'],
+            '\n\t// The condition form of our file (esm/ids.toml): one item per row, in this order.\n\tinline constexpr std::uint32_t kClosedForm = 0x%06X;\n' % forms['LS_CND_SystemClosedToHumans'],
             '\tinline constexpr ClosedSystem kClosedSystems[] = {\n']
     out += ['\t\t{ "%s", 0x%06X },\n' % (r['name'], r['keyword']) for r in p['closed_system']]
     out += ['\t};\n\tinline constexpr std::size_t kClosedSystemCount = sizeof(kClosedSystems) / sizeof(kClosedSystems[0]);\n\n']
     for b, name in zip(mine, ('kSiteBranch', 'kSettlerBranch')):
         row = ours[b['ours']]
         out += ['\tinline constexpr SiteBranch %s = { 0x%06X, 0x%06X, 0x%06X, %d };\n' % (name, row['id'], row['gate'], row['leaves'][0], row['leaves'][1] - row['leaves'][0] + 1)]
+    out += ['\n\t// The empty ground around a Starborn temple: the condition form of our file, and the branch whose only condition, "farther than\n'
+            '\t// kZoneClear from kKeyword_Zone", becomes "that form is true". Meters.\n',
+            '\tinline constexpr std::uint32_t kClearForm = 0x%06X, kClearParent = 0x%06X;\n' % (forms['LS_CND_ClearOfTemples'], temple['parent']),
+            '\tinline constexpr std::uint32_t kKeyword_Zone = 0x%06X, kKeyword_Temple = 0x%06X, kKeyword_Marker = 0x%06X;\n' % (temple['zone'], temple['keyword'], temple['marker']),
+            '\tinline constexpr float kZoneClear = %d, kTempleClear = %d, kMarkerClear = %d;\n' % (temple['zone_m'], temple['clear_m'], temple['marker_m']),
+            '\tinline constexpr std::uint32_t kTempleWorlds[16] = {\n']
+    out += ['\t\t%s,\n' % ', '.join('0x%06X' % x for x in temple['worlds'][i:i + 8]) for i in (0, 8)]
+    out += ['\t};\n']
     settler = [r['leaf'] for r in leaves if r.get('kind') == 'settler']
     out += ['\n\t// The settler layouts under the game\'s human branch.\n\tinline constexpr std::uint32_t kSettlerLeaves[] = {\n']
     out += ['\t\t%s,\n' % ', '.join('0x%06X' % x for x in settler[i:i + 8]) for i in range(0, len(settler), 8)]

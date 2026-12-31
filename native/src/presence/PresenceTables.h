@@ -184,6 +184,16 @@ namespace ls::presence
 	inline constexpr SiteBranch kSiteBranch = { 0x005000, 0x000806, 0x005100, 93 };
 	inline constexpr SiteBranch kSettlerBranch = { 0x005001, 0x000808, 0x005180, 26 };
 
+	// The empty ground around a Starborn temple: the condition form of our file, and the branch whose only condition, "farther than
+	// kZoneClear from kKeyword_Zone", becomes "that form is true". Meters.
+	inline constexpr std::uint32_t kClearForm = 0x000809, kClearParent = 0x05B627;
+	inline constexpr std::uint32_t kKeyword_Zone = 0x1984BD, kKeyword_Temple = 0x20C59F, kKeyword_Marker = 0x111EA6;
+	inline constexpr float kZoneClear = 4000, kTempleClear = 1500, kMarkerClear = 400;
+	inline constexpr std::uint32_t kTempleWorlds[16] = {
+		0x265AAA, 0x1730CD, 0x146C2B, 0x1730CB, 0x1730CE, 0x17147E, 0x023C8A, 0x0ED7A4,
+		0x0ED7A0, 0x0ED79B, 0x0ED79F, 0x0ED7A5, 0x0ED7A1, 0x0ED7A2, 0x0ED79C, 0x0ED7A3,
+	};
+
 	// The settler layouts under the game's human branch.
 	inline constexpr std::uint32_t kSettlerLeaves[] = {
 		0x0D0F49, 0x175035, 0x281DFE, 0x281E15, 0x281E17, 0x281E18, 0x281E1F, 0x281E20,

@@ -10,8 +10,8 @@ Full-size master (TES4 flags 0x1), master Starfield.esm only. Holds:
 - the 24 override records of LivingStarfield-Density.esm and LivingStarfield-SiteChances.esm (M5), taken byte for byte
   from what density/generate.py and density/generate_sitechances.py build: this script runs those two generators (their
   tables and checks are the reviewed ones and are not copied here) and lifts the records out of their output files;
-- stage A: the condition form of the closed systems, our two site branches with their gate globals, and one content node per
-  work and settler layout of Starfield.esm.
+- stage A: the condition forms of the closed systems and of the ground clear of temples, our two site branches with their gate
+  globals, and one content node per work and settler layout of Starfield.esm.
 The output is the same bytes for the same inputs (no time stamps)."""
 import functools, importlib.util, os, struct, sys, tomllib
 
@@ -104,7 +104,8 @@ BANDS = {
 }
 BANDS_COMMON = (
     'Density follows how settled a world is. How many places people have built comes from that, and how pleasant the world is decides '
-    'how many of them are settlements. The site chances set how readily the game\'s own places and dungeons join them.\r\n\r\n'
+    'how many of them are settlements. The site chances set how readily the game\'s own places and dungeons join them. Around a '
+    'Starborn temple the ground stays empty, and a landing area there can hold fewer sites.\r\n\r\n'
     'Applies to land that has not been generated yet. Needs the Living Starfield SFSE plugin (LivingStarfield.dll): without it every '
     'world has the unchanged game\'s limits and rules.')
 
@@ -236,10 +237,16 @@ def presence_records(t, game, rows, p):
     rule = {struct.unpack_from('<H', d, 8)[0]: d for d in game.win(GF.sf(HUMAN_RULE)).get('CTDA')}
     system, body = rule[FN_SYSTEM_KEYWORD], rule[FN_BODY_KEYWORD]
     out = []
-    closed, = t['cndf']
+    forms = {c['edid']: c for c in t['cndf']}
+    closed, clear = forms['LS_CND_SystemClosedToHumans'], forms['LS_CND_ClearOfTemples']
     systems = p['closed_system']
     out.append(('CNDF', record('CNDF', own(closed['id']), 0, [(b'EDID', z(closed['edid']))] + [
         (b'CTDA', condition(system, form=s['keyword'], value=1.0, flags=1 if s is not systems[-1] else 0)) for s in systems])))
+    temple = p['temple']
+    far_from, = game.win(GF.sf(temple['parent'])).get('CTDA')     # "more than 4 km from an exclusion zone", its only condition
+    out.append(('CNDF', record('CNDF', own(clear['id']), 0, [(b'EDID', z(clear['edid']))] + [
+        (b'CTDA', condition(far_from, form=temple[word], value=temple[meters]))
+        for word, meters in (('zone', 'zone_m'), ('keyword', 'clear_m'), ('marker', 'marker_m'))])))
     model = game.win(GF.sf(HUMAN_BRANCH)).subs
     far = next(d for s, d in model if s == 'CTDA')     # more than 4 km from a human location
     for b in t['branch']:

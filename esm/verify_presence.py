@@ -13,6 +13,9 @@ sf, u32, Places = GF.sf, GF.u32, GF.Places
 
 TYPES = ('PCBN', 'PCCN', 'WRLD', 'LCTN', 'KYWD', 'CNDF', 'PNDT', 'GLOB')
 HUMAN, DUNGEON, PARENT = 0x23408A, 0x061914, 0x2CCF39
+GENERAL, SPECIAL, DEBUG, ROOT = 0x05B627, 0x1F9BA1, 0x2ABFEC, 0x05B625   # of block creation: ordinary sites; temples, anomaly fields; off; above them
+# The empty ground around a temple: marth's 1,500 m (2026-12-30), 400 m around the anomaly marker, the game's own 4,000 m.
+TEMPLE, CLEAR_WANTED = 0x20C59F, [(861, 0x1984BD, 0x40, 4000.0), (861, 0x20C59F, 0x40, 1500.0), (861, 0x111EA6, 0x40, 400.0)]
 STAR_SYSTEM, NO_HUMANS, NO_PEACEFUL = GF.STAR_SYSTEM, GF.NO_HUMANS, 0x0CC6C3
 KINDS_WANTED = {HUMAN: {'settler': 26, 'work': 63, 'military': 13, 'other': 5, 'skipped': 1},
                 DUNGEON: {'work': 30, 'military': 3, 'other': 5, 'skipped': 1}}
@@ -93,6 +96,38 @@ def our_class(table, words):
     if not extremes and not has['weak_magnetosphere'] and has['oxygen'] and has['water']: return 'high'
     return 'low' if has['no_atmosphere'] or has['no_water'] else 'medium'
 
+def above(game, key):
+    """The nodes over this one, up to the root"""
+    out = []
+    while key in game and len(out) < 20:
+        up = [game.win(key).form(d) for d in game.win(key).get('PRTN')]
+        if not up: break
+        key, = up
+        out.append(key)
+    return out
+
+def temples(check, game, form, table):
+    """Our form of the clear ground, and that it can never refuse the temple itself (Docs/PLAN-ALPHA.md 15)"""
+    general = [d for r in game.copies[sf(GENERAL)] for d in r.get('CTDA')]
+    tests = [d for s, d in form['subs'] if s == 'CTDA']
+    same = lambda d: (d[:4], d[8:12], d[16:])   # all but the value and the keyword
+    check([s for s, _ in form['subs']] == ['EDID'] + ['CTDA'] * 3 and form['flags'] == 0 and [ctda(d) for d in tests] == CLEAR_WANTED
+          and len(general) == len(game.copies[sf(GENERAL)]) == 2 and all(d == tests[0] for d in general) and all(same(d) == same(tests[0]) for d in tests),
+          'LS_CND_ClearOfTemples: farther than 4000 m from an exclusion zone (the bytes of the one condition of 0x05B627 in both files that have it), 1500 m from a temple, 400 m from the anomaly marker')
+    check([table[k] for k in ('parent', 'zone', 'zone_m', 'keyword', 'clear_m', 'marker', 'marker_m')] == [GENERAL, 0x1984BD, 4000, TEMPLE, 1500, 0x111EA6, 400], 'presence.toml [temple]: these numbers')
+    worlds = {r.key: r for r in game.of('WRLD') if re.match(r'SB0\d\dTempleWorld', r.edid)}
+    carry = [r for r in map(game.win, game.copies) if sf(TEMPLE) in game.keywords(r.key)]
+    check(len(worlds) == 16 and sorted(worlds) == sorted(sf(w) for w in table['worlds']) and all(sf(TEMPLE) in game.keywords(r.form(r.get('XLCN')[0])) for r in worlds.values())
+          and len(carry) == 17 and {r.sig for r in carry} == {'LCTN'}, 'PCM_StarbornTemple is on the location of each of the 16 temple worldspaces, on one more, and on no branch or content node')
+    leaves = [r for r in game.of('PCCN') if any(r.form(d) in worlds for d in r.get('PCCC'))]
+    placed = [r for r in leaves if above(game, r.key) == [sf(0x111EA5), sf(SPECIAL), sf(ROOT)]]
+    check(len(placed) == 16 and {d for r in placed for d in map(r.form, r.get('PCCC'))} == set(worlds) and sorted(r.key for r in leaves if r not in placed) == [sf(0x0C0BF9), sf(0x1140F0)]
+          and not [r.key for r in leaves if sf(GENERAL) in above(game, r.key)],
+          'the 16 temple leaves hang under 0x111EA5 and 0x1F9BA1, a quest and a test branch have one more each, none is under 0x05B627: the rule never refuses the temple')
+    check(all(sf(SPECIAL) in above(game, sf(f)) and sf(GENERAL) not in above(game, sf(f)) for f in (0x0FF4A7, 0x089C58)) and sf(GENERAL) in above(game, sf(0x30C8A0)),
+          'the anomaly fields of 0x0FF4A7 and 0x089C58 are not under the rule; those of 0x30C8A0, nearer than 1000 m to a temple, are: silenced')
+    check(sorted(game.children()[sf(ROOT)]) == sorted(map(sf, (GENERAL, SPECIAL, DEBUG))), 'block creation has these three branches and no other')
+
 # ------------------------------------------------------------------ bodies and systems
 def closed_systems(check, game, rows, where):
     """The test of the rows (5.2)"""
@@ -171,7 +206,8 @@ def verify(check, ours, T, data):
 
     # Our condition form: the closed systems, byte for byte on the game's own item.
     human = [d for d in base.win(sf(0x1C3FB6)).get('CTDA')]
-    closed_id, = [c['id'] for c in T['cndf']]
+    named = {c['edid']: c['id'] for c in T['cndf']}
+    closed_id = named['LS_CND_SystemClosedToHumans']
     rows = p['closed_system']
     want = [bytes([i < len(rows) - 1]) + human[0][1:4] + struct.pack('<f', 1.0) + human[0][8:12] + struct.pack('<I', r['keyword']) + human[0][16:] for i, r in enumerate(rows)]
     form = own[closed_id]
@@ -179,6 +215,7 @@ def verify(check, ours, T, data):
           'LS_CND_SystemClosedToHumans: one item per closed system, system has the keyword == 1, joined by OR')
     check([(r['name'], r['keyword']) for r in rows] == [('Kryx', 0x1E79B8), ('Kavnyk', 0x11D575)], 'the closed systems are Kryx and Kavnyk')
     closed_systems(check, game, rows, 'official files')
+    temples(check, game, own[named['LS_CND_ClearOfTemples']], p['temple'])
 
     # Our branches against the game's.
     model = base.win(sf(HUMAN)).subs
@@ -243,10 +280,10 @@ def verify_list(check, V, T, folder):
     """5.2 and section 8 on the two profiles: what the installed mods change of what we stand on."""
     p = toml('presence.toml')
     worlds = {r['world'] for r in toml('site_leaves.toml')['leaf'] if r.get('kind') in ('work', 'settler')}
-    watched = {'system test': [g['form'] for g in p['gate']['system_tests']], 'quota': [b['form'] for b in p['branch'] if 'form' in b] + [b[0] for b in p['traits']['branches']],
+    watched = {'temple rule': [GENERAL], 'system test': [g['form'] for g in p['gate']['system_tests']], 'quota': [b['form'] for b in p['branch'] if 'form' in b] + [b[0] for b in p['traits']['branches']],
                'settler layout': [r['leaf'] for r in toml('site_leaves.toml')['leaf'] if r.get('kind') == 'settler'], 'class form': [f for _, f in CLASS_FORMS], 'worldspace under our nodes': worlds}
-    check([len(watched[k]) for k in ('system test', 'quota', 'settler layout', 'class form', 'worldspace under our nodes')] == [9, 34, 26, 3, 119],
-          'the overlap report watches 9 system tests, 34 quotas, 26 layouts, 3 class forms and 119 worldspaces')
+    check([len(watched[k]) for k in ('temple rule', 'system test', 'quota', 'settler layout', 'class form', 'worldspace under our nodes')] == [1, 9, 34, 26, 3, 119],
+          'the overlap report watches the branch of the temple rule, 9 system tests, 34 quotas, 26 layouts, 3 class forms and 119 worldspaces')
     for profile in ('Baseline', 'Overlap'):
         V.PROFILE = folder + '/profiles/' + profile
         paths = [path for name, path, _ in V.plugin_paths() if not name.lower().startswith('blueprintships') and name.lower() != T['file']['name'].lower()]
@@ -260,6 +297,10 @@ def verify_list(check, V, T, folder):
                 hit = ['%06X' % f for f in sorted(forms) if any(r.plugin is plugin for r in game.copies.get(sf(f), []))]
                 if hit: print('  %-45s overrides %s: %s' % (plugin.name, what, ' '.join(hit)))
         print('  children of 0x2CCF39: %s' % ', '.join('%s (%s)' % (game.win(k).edid, game.win(k).plugin.name) for k in game.children()[sf(PARENT)]))
+        tests = [ctda(d) for d in game.win(sf(GENERAL)).get('CTDA')]
+        print('  temple rule: 0x05B627 of %s has %s' % (game.win(sf(GENERAL)).plugin.name, 'the one condition that the plugin takes' if tests == CLEAR_WANTED[:1] else 'another shape, the rule is skipped: %s' % tests))
+        for k in game.children()[sf(ROOT)]:
+            if k not in map(sf, (GENERAL, SPECIAL, DEBUG)): print('  NOT under the temple rule: %s (%s) hangs under 0x05B625' % (game.win(k).edid, game.win(k).plugin.name))
         changed = collections.Counter()
         for body in Places(game).with_biome():
             words = game.keywords(body)
