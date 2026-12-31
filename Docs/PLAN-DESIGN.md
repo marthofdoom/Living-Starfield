@@ -89,6 +89,10 @@ charger, heavy, sniper, support, officer, boss. No scientist or worker form was 
 first; heavies and assault guard; officers and bosses lead. A holder that does have workers (Generdyne: technicians beside its guards) gets them in
 work rooms, read from a table `workers` per holder. In a science site held by a hostile group, the dead may be its scientists.
 
+**Occupied means looted** (marth: "Factions without scientists occupying these places are looting"). The occupiers' work is searching, taking apart and
+packing: idle spots at containers and machines, crates stacked at the entrance, some containers already emptied where a crate of the same goods stands packed
+(so an empty one has a visible reason, and the loot waits at the entrance or in the high security area). A fully populated site is run by its owner instead.
+
 ### 0.6 Checks added to D1 to D6 (each with a planted fault)
 
 | Check | Fails when | Planted fault |

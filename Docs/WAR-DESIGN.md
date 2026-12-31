@@ -87,6 +87,12 @@ Evidence for each rule: `RESEARCH-WAR-TRUTHS.md` (T numbers). Ratios are histori
 
 Ship part of strength (ASSUMPTION): Crimson Fleet 50%, UC, Ecliptic and spacers 35%, Freestar 30%. The Armistice caps fleet sizes and standing forces for UC and Freestar, so their ship part should not grow in a long war.
 
+**Where each side gets its supplies from** (marth, 2026-12-31; how much each source gives is still open):
+
+- **Factions without scientists that sit in a lab or works are looting it.** They don't run it.
+- **Crimson Fleet:** looting is most of its supply line. Every place it occupies is a source that runs dry, so it has to move on or lose reach.
+- **House Va'ruun:** supplies from home, and looting.
+
 ### 5.2 Fighting
 | Rule | Numbers |
 |---|---|
