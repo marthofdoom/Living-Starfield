@@ -33,7 +33,7 @@ Stages D and R (density, site chances, the settings group) are built and on `mai
 | **2026-12-22: the finished map shows discovered installations and their status; the player can fast travel straight to any of them** | 6.6, stage W7 |
 | **2026-12-22: travel costs time. Fast travel to another world and grav jumps are charged; landing and takeoff stay free. Grav jump: 1 game hour per light-year. An on/off option in our Gameplay Options group, default on** | Section 16, stage W8 |
 | Presence cycle is a tendency decided by supply lines and rules of war | Spine stores the numbers of `PRESENCE-TIMESCALE.md` 4, not stages; stage names are labels (7.3) |
-| Density bands per presence through branch `NAM9` quotas; settled floor = the Mars N=10 level (34 to 40 per landing area); never below half of it | Level field and the band global (2.1, 7.6); draft band table in 7.6 for work item 6 |
+| Density bands per presence through branch `NAM9` quotas; settled floor = the Mars N=10 level (34 to 40 per landing area, trait sites on top since `PLAN-ALPHA.md` Q11); never below half of it | Level field and the band global (2.1, 7.6); draft band table in 7.6 for work item 6 |
 | War on universal time, hourly tick, decided pace; long sleeps count in full | Clock and tick driver (7.4); pace values stay in one table (7.5) |
 | Clean-up after a change of hands: one local day, capped at 72 game hours | `cleanup_due` in the site state record (6.2) |
 | Changes happen live while the player is there; redecoration only at the next reload of the area (engine fact) | No "player away" condition on `holder` anywhere in the store; only dressing waits (6.2) |

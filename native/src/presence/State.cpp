@@ -29,6 +29,9 @@ namespace ls::presence
 		forms_ = forms;
 		forms_.epoch = epoch;
 		base_ = base;
+		// The settlers' gate stands as the new forms have it. A frame between Drop and here may have found the galaxy without a system,
+		// and its word would give the leaves back beside our open branch.
+		noWorld_.store(false, std::memory_order_seq_cst);
 		std::fill(std::begin(quotas_), std::end(quotas_), Quota{});  // new components, with the plugin files' values
 		loaded.openedLeft = std::exchange(opened_, 0);
 		loaded.load = loads_.fetch_add(1, std::memory_order_relaxed) + 1;

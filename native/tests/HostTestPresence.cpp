@@ -52,6 +52,7 @@ namespace
 		return 0;
 	}
 	std::uint32_t FirmPart(const Place& p) { return p.nature.traits * Table(kKind_Trait, p) + Table(kKind_Caves, p) + Table(kKind_Natural, p) + Table(kKind_OverlayA, p) + Table(kKind_OverlayB, p); }
+	std::uint32_t HumanPart(const Place& p) { return Table(kKind_Dungeons, p) + Table(kKind_Human, p) + Table(kKind_Sites, p) + SettlersOf(p); }  // places people have built
 	std::uint32_t Built(const Place& p) { return Table(kKind_Biomes, p) + Table(kKind_Dungeons, p) + Table(kKind_Human, p) + Table(kKind_Sites, p); }
 
 	// ---------------------------------------------------------------- the patterns
@@ -62,7 +63,10 @@ namespace
 		// marth's six numbers, 2026-12-30, by low, medium, high; the firm part by step. Written here on their own.
 		const std::uint32_t settlers[2][3] = { { 0, 1, 2 }, { 1, 3, 4 } };
 		const std::uint32_t totals[7] = { 0, 23, 25, 29, 34, 37, 40 }, sparseFirm[4] = { 0, 18, 20, 22 };
-		bool                firm = true, sums = true, one = true, grows = true, gates = true, closedAlike = true;
+		// marth's answer Q11: the human places without settlers and with them, and the trait sites on top, by the number of traits.
+		const std::uint32_t human[7] = { 0, 3, 3, 4, 13, 16, 19 };
+		const std::uint32_t onTop[7][6] = { {}, { 0, 3, 6, 6, 4, 5 }, { 0, 3, 6, 6, 4, 5 }, { 0, 4, 8, 6, 8, 5 }, { 0, 6, 12, 12, 12, 10 }, { 0, 6, 12, 12, 12, 10 }, { 0, 6, 12, 12, 12, 10 } };
+		bool                firm = true, sums = true, one = true, grows = true, gates = true, closedAlike = true, people = true, scenes = true;
 		int                 worlds = 0;
 		for (std::uint8_t step = 1; step <= 6; ++step) {
 			const std::uint8_t level = step < 4 ? kLevel_Sparse : kLevel_Settled;
@@ -71,10 +75,17 @@ namespace
 					for (const bool open : { true, false }) {
 						const Place         p = At(level, step, t, habit, open);
 						const std::uint32_t s = open ? settlers[level - 1][habit] : 0;
-						const std::uint32_t f = level == kLevel_Sparse ? sparseFirm[step] :
-						                        !open || (t >= 2 && habit == kHabit_Low) || (t >= 2 && step > 4) ? 26 : (t == 0 ? 18 : (t == 1 ? 20 : (habit == kHabit_Medium ? 25 : 24)));
-						firm &= FirmPart(p) == f && f >= kFloorSites;
-						sums &= FirmPart(p) + Built(p) + (level == kLevel_Sparse ? 0 : s) == totals[step];
+						const bool          top = level == kLevel_Sparse || open;  // else the traits are inside the closed pattern
+						const std::uint32_t extra = top ? onTop[step][t] : 0, f = level == kLevel_Sparse ? sparseFirm[step] : (open ? 18 : 26);
+						firm &= FirmPart(p) == f + extra && f >= kFloorSites;
+						sums &= FirmPart(p) + Built(p) + (level == kLevel_Sparse ? 0 : s) == totals[step] + extra;
+						if (top) {
+							const Place bare = At(level, step, 0, habit, open);
+							people &= HumanPart(p) == human[step] + (level == kLevel_Sparse ? s : 0);
+							for (const Kind kind : { kKind_Dungeons, kKind_Human, kKind_Sites, kKind_Settlers }) people &= Table(kind, p) == Table(kind, bare);
+							for (const Kind kind : { kKind_Caves, kKind_Natural, kKind_OverlayA, kKind_OverlayB, kKind_Biomes }) scenes &= Table(kind, p) == Table(kind, bare);
+							scenes &= p.nature.traits * Table(kKind_Trait, p) == extra;
+						}
 						for (const Branch& b : kBranches) one &= Want(b, p, b.vanilla) >= 1;
 						gates &= SettlersOf(p) == s && SettlerGate(p, true) == (s != 0) && !SettlerGate(p, false) && Table(kKind_Settlers, p) == (s ? s : 1) && SiteGate(p, true) && !SiteGate(p, false);
 						if (step != 1 && step != 4) {
@@ -87,24 +98,24 @@ namespace
 				}
 			}
 		}
-		Check(firm && worlds == 216, "density: the firm part is exactly the plan's on every body at every step, never below 18");
-		Check(sums && kSettledLowSites == 34 && kTestedMaxSites == 40 && totals[4] == kSettledLowSites && totals[6] == kTestedMaxSites, "density: every settled world sums to 34 / 37 / 40, every sparse one to 23 / 25 / 29 and its settlers");
+		Check(firm && worlds == 216, "density: the firm part is exactly the plan's on every body at every step, never below 18 without its traits");
+		Check(people, "density: human places are 13 / 16 / 19 on every open settled world and 3 / 3 / 4 with the settlers on top on sparse ones, branch by branch the same whatever its traits");
+		Check(scenes, "density: trait sites come on top: they take nothing from caves, natural features, landing spots and biomes; from three traits on they share two traits' worth");
+		Check(sums && kSettledLowSites == 34 && kTestedMaxSites == 40 && totals[4] == kSettledLowSites && totals[6] == kTestedMaxSites, "density: every settled world sums to 34 / 37 / 40, every sparse one to 23 / 25 / 29 and its settlers, each with its trait sites on top");
 		Check(one && grows, "density: no quota is 0, and from one step to the next no human quota falls");
 		Check(gates, "density: settlers are marth's six numbers; their gate is shut for sparse and low, on a closed body and without a branch that passed, open else");
 		Check(closedAlike, "density: a closed settled world has the closed pattern, whatever its traits and habitability");
 
-		// 3.2: the open settled rows, D / V / W by step, and the scenery table number for number.
-		const std::uint32_t rows[3][3][3][3] = {
-			{ { { 1, 2, 3 }, { 2, 3, 3 }, { 9, 10, 12 } }, { { 2, 3, 4 }, { 2, 2, 2 }, { 6, 8, 10 } }, { { 2, 3, 4 }, { 2, 2, 2 }, { 5, 7, 9 } } },
-			{ { { 1, 2, 3 }, { 2, 3, 3 }, { 7, 8, 10 } }, { { 1, 2, 3 }, { 2, 2, 3 }, { 5, 7, 8 } }, { { 1, 2, 3 }, { 2, 2, 2 }, { 4, 6, 8 } } },
-			{ { { 1, 2, 3 }, { 2, 3, 4 }, { 1, 2, 3 } }, { { 1, 2, 3 }, { 1, 2, 3 }, { 1, 1, 2 } }, { { 1, 2, 3 }, { 1, 1, 2 }, { 1, 1, 2 } } },
+		// 3.2: the open settled rows, D / V / W by class and step, and the scenery table number for number.
+		const std::uint32_t rows[3][3][3] = {
+			{ { 1, 2, 3 }, { 2, 3, 3 }, { 9, 10, 12 } }, { { 2, 3, 4 }, { 2, 2, 2 }, { 6, 8, 10 } }, { { 2, 3, 4 }, { 2, 2, 2 }, { 5, 7, 9 } }
 		};
 		bool open = true;
-		for (std::uint8_t t = 0; t < 3; ++t) {
+		for (std::uint8_t t = 0; t < 4; ++t) {
 			for (std::uint8_t c = 0; c < 3; ++c) {
 				for (std::uint8_t i = 0; i < 3; ++i) {
 					const Place p = At(kLevel_Settled, 4 + i, t, static_cast<Habitability>(c));
-					open &= Table(kKind_Dungeons, p) == rows[t][c][0][i] && Table(kKind_Human, p) == rows[t][c][1][i] && Table(kKind_Sites, p) == rows[t][c][2][i] && Table(kKind_Biomes, p) == 3;
+					open &= Table(kKind_Dungeons, p) == rows[c][0][i] && Table(kKind_Human, p) == rows[c][1][i] && Table(kKind_Sites, p) == rows[c][2][i] && Table(kKind_Biomes, p) == 3;
 				}
 			}
 		}
@@ -117,16 +128,15 @@ namespace
 			std::uint32_t want[3][5];  // by step: traits x per trait, caves, natural, A, B
 		} scenery[] = {
 			{ 1, 1, 3, 0, kHabit_Low, true, { { 0, 6, 3, 5, 4 }, { 0, 7, 4, 5, 4 }, { 0, 8, 4, 5, 5 } } },
-			{ 1, 1, 3, 1, kHabit_High, true, { { 3, 5, 2, 4, 4 }, { 3, 6, 3, 4, 4 }, { 4, 6, 3, 5, 4 } } },
-			{ 1, 1, 3, 2, kHabit_Medium, true, { { 6, 4, 2, 3, 3 }, { 6, 4, 2, 4, 4 }, { 8, 4, 2, 4, 4 } } },
+			{ 1, 1, 3, 1, kHabit_High, true, { { 3, 6, 3, 5, 4 }, { 3, 7, 4, 5, 4 }, { 4, 8, 4, 5, 5 } } },
+			{ 1, 1, 3, 2, kHabit_Medium, true, { { 6, 6, 3, 5, 4 }, { 6, 7, 4, 5, 4 }, { 8, 8, 4, 5, 5 } } },
 			{ 2, 4, 6, 0, kHabit_Low, true, { { 0, 6, 3, 5, 4 }, { 0, 6, 3, 5, 4 }, { 0, 6, 3, 5, 4 } } },
-			{ 2, 4, 6, 1, kHabit_Medium, true, { { 6, 4, 2, 4, 4 }, { 6, 4, 2, 4, 4 }, { 6, 4, 2, 4, 4 } } },
-			{ 2, 4, 6, 2, kHabit_Low, true, { { 12, 4, 2, 4, 4 }, { 12, 4, 2, 4, 4 }, { 12, 4, 2, 4, 4 } } },
-			{ 2, 4, 4, 2, kHabit_Medium, true, { { 12, 4, 2, 4, 3 } } },
-			{ 2, 4, 4, 2, kHabit_High, true, { { 12, 4, 2, 3, 3 } } },
-			{ 2, 4, 6, 3, kHabit_Low, true, { { 12, 4, 2, 4, 4 }, { 12, 4, 2, 4, 4 }, { 12, 4, 2, 4, 4 } } },
-			{ 2, 4, 6, 4, kHabit_Low, true, { { 12, 4, 2, 4, 4 }, { 12, 4, 2, 4, 4 }, { 12, 4, 2, 4, 4 } } },
-			{ 2, 4, 6, 5, kHabit_Low, true, { { 10, 5, 3, 4, 4 }, { 10, 5, 3, 4, 4 }, { 10, 5, 3, 4, 4 } } },
+			{ 2, 4, 6, 1, kHabit_Medium, true, { { 6, 6, 3, 5, 4 }, { 6, 6, 3, 5, 4 }, { 6, 6, 3, 5, 4 } } },
+			{ 2, 4, 6, 2, kHabit_Low, true, { { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 } } },
+			{ 2, 4, 6, 2, kHabit_High, true, { { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 } } },
+			{ 2, 4, 6, 3, kHabit_High, true, { { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 } } },
+			{ 2, 4, 6, 4, kHabit_Low, true, { { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 }, { 12, 6, 3, 5, 4 } } },
+			{ 2, 4, 6, 5, kHabit_Low, true, { { 10, 6, 3, 5, 4 }, { 10, 6, 3, 5, 4 }, { 10, 6, 3, 5, 4 } } },
 			{ 2, 4, 6, 0, kHabit_Low, false, { { 0, 10, 5, 6, 5 }, { 0, 10, 5, 6, 5 }, { 0, 10, 5, 6, 5 } } },
 			{ 2, 4, 6, 1, kHabit_Low, false, { { 6, 7, 4, 5, 4 }, { 6, 7, 4, 5, 4 }, { 6, 7, 4, 5, 4 } } },
 		};
@@ -142,10 +152,9 @@ namespace
 		}
 		Check(same, "density: the scenery table of the plan, number for number");
 
-		const Place mars = At(kLevel_Settled, 4, 2, kHabit_Low), busy = At(kLevel_Settled, 6, 2, kHabit_Low);
-		bool        vanilla = true;
-		for (const Branch& b : kBranches) vanilla &= Want(b, mars, b.vanilla) == (b.kind == kKind_Human ? 2u : b.vanilla);
-		Check(vanilla && Built(busy) - 3 + SettlersOf(busy) == 11, "density: Mars at step 4 has the game's quota on every branch but the human one (2); at step 6 eleven human places");
+		bool most = true;
+		for (const Pattern* const pattern : { &kSparse, &kSettledClosed, &kSettled[0], &kSettled[1], &kSettled[2] }) most &= pattern->traitsOnTop == (pattern != &kSettledClosed);
+		Check(most, "density: only on a closed settled world are the traits a part of the total: nobody can be crowded out there");
 		bool war = true;
 		for (std::uint8_t t = 0; t < 3; ++t) {
 			for (const Branch& b : kBranches) {
@@ -554,19 +563,47 @@ namespace
 			{
 				std::uint32_t level, settlers, human, all;
 			} n{ p.level, SettlersOf(p), 0, 0 };
-			n.human = n.settlers + Table(kKind_Sites, p) + Table(kKind_Human, p) + Table(kKind_Dungeons, p);
+			n.human = HumanPart(p);
 			n.all = FirmPart(p) + Table(kKind_Biomes, p) + n.human;
 			return n;
 		};
 		const auto hawking = as("starfield.esm:05de21"), khayyam = as("starfield.esm:05dfdf"), mars = as("starfield.esm:03f59a");
-		Check(hawking.level == 1 && hawking.settlers == 1 && hawking.human == 4 && hawking.all == 26, "files: Hawking IV starts sparse: 26 places at the default sliders, 4 of them human, one of these settlers'");
-		Check(khayyam.level == 1 && khayyam.settlers == 2 && khayyam.human == 5 && khayyam.all == 27, "files: Khayyam II starts sparse: 27 places, 5 of them human, two of these settlers'");
-		Check(mars.level == 2 && mars.settlers == 1 && mars.human == 5 && mars.all == 34, "files: Mars starts settled: 34 places, 5 of them human");
+		Check(hawking.level == 1 && hawking.settlers == 1 && hawking.human == 4 && hawking.all == 26, "files: Hawking IV (no trait) starts sparse: 26 places at the default sliders, 4 of them human, one of these settlers'");
+		Check(khayyam.level == 1 && khayyam.settlers == 2 && khayyam.human == 5 && khayyam.all == 30, "files: Khayyam II (one trait) starts sparse: 30 places, 5 of them human, two of these settlers', 3 trait sites on top");
+		const auto jemison = as("starfield.esm:03f5a1"), akila = as("starfield.esm:05e2b6"), luna = as("starfield.esm:05deb6"), europa = as("starfield.esm:05debc"), codos = as("starfield.esm:05e2b9");
+		Check(mars.level == 2 && mars.settlers == 1 && mars.human == 13 && mars.all == 46, "files: Mars (two traits) starts settled: 46 places, 13 of them human, 12 trait sites on top");
+		Check(jemison.level == 2 && jemison.settlers == 4 && jemison.human == 13 && jemison.all == 46 && natures.at("starfield.esm:03f5a1").traits == 3 && akila.level == 2 && akila.settlers == 4 && akila.human == 13 && akila.all == 46 &&
+		          natures.at("starfield.esm:05e2b6").traits == 2,
+			"files: Jemison (three traits) and Akila (two) start settled: 46 places, 13 of them human, four of these settlers'");
+		Check(luna.level == 2 && luna.settlers == 1 && luna.human == 13 && luna.all == 34 && europa.level == 2 && europa.settlers == 1 && europa.human == 13 && europa.all == 34 && codos.level == 2 && codos.settlers == 3 && codos.human == 13 &&
+		          codos.all == 34,
+			"files: Luna, Europa and Codos (no trait) start settled: 34 places, 13 of them human");
+		// Every body: the level always shows (Q11), and nobody lives where the game or a row of ours says so.
+		const std::set<std::string> shut = { "starfield.esm:03f59e", "starfield.esm:05deb5", "starfield.esm:05e3e6" };  // Vectera, Earth, Porrima II
+		std::map<std::uint32_t, int> settledAll, sparseHuman;
+		bool                         shows = true, nobody = true;
+		for (const auto& [body, system] : systemOf) {
+			const bool open = !shut.count(body);
+			const auto n = as(body.c_str(), open);
+			if (n.level == 1) {
+				shows &= n.human == 3 + n.settlers && n.human <= 5;
+				++sparseHuman[n.human];
+			} else if (open) {
+				shows &= n.human == 13;
+				++settledAll[n.all];
+			} else {
+				nobody &= n.settlers == 0 && n.all == 34;
+			}
+			nobody &= (system != "SKryx" && system != "SKavnyk") || n.level == 1;
+		}
+		Check(shows && settledAll == std::map<std::uint32_t, int>{ { 34, 85 }, { 40, 31 }, { 46, 26 } } && sparseHuman.size() == 3,
+			"files: all 142 open settled bodies have 13 human places (85 have 34 places, 31 with one trait 40, 26 with two or three 46); no sparse one has more than 5");
+		Check(nobody && systemOf.at("starfield.esm:05e3e6") == "SPorrima", "files: Vectera, Earth and Porrima II have the closed pattern: 34 places and no settlers; every body of Kryx and Kavnyk is sparse, behind the systems' own closure");
 		// Kryx and Kavnyk carry both marks. Their human places are in the quotas and never appear: the system tests ask for our form.
 		const auto candore = as("starfield.esm:05e238"), suvorov = as("starfield.esm:05e235", false);
 		Check(marks.at("SKryx").settled && marks.at("SKryx").noHumans && marks.at("SKavnyk").settled && marks.at("SKavnyk").noHumans && candore.level == 1 && candore.all == 25 && candore.human == 3 && candore.settlers == 0 &&
-		          suvorov.level == 1 && suvorov.settlers == 0 && suvorov.all == 25,
-			"files: the closed systems carry both marks and count as sparse: 25 places in Kryx, 22 of them scenery, and no settlers");
+		          suvorov.level == 1 && suvorov.settlers == 0 && suvorov.all == 28 && suvorov.human == 3,
+			"files: the closed systems carry both marks and count as sparse: Candore has 25 places, 22 of them scenery, Suvorov 3 trait sites more, and no settlers");
 	}
 
 	// ---------------------------------------------------------------- the state
@@ -668,14 +705,14 @@ namespace
 			Check(s.Find(kMars, found) && found.nature.traits == 2 && s.Find(kEnlil, found) && found.level == 1 && !s.Find(kMars + 1, found) && !s.Find(0, found) && !s.Find(0xFFFFFFFF, found) && s.Current(), "state: a body is found by its id, another is not");
 
 			const Decision mars = Block(s, w, kMars), again = Block(s, w, kMars);
-			Check(mars.place.level == 2 && mars.place.step == 4 && mars.place.open && mars.sum == 34 && mars.base == 186 && mars.gate[0] == 1 && mars.gate[1] == 1 && std::count(std::begin(mars.store), std::end(mars.store), 0u) == 35 &&
-			          QuotaOf(w, kKind_Human) == 2 && !Wrote(again) && again.sum == 34 && again.gate[0] == 1,
-				"state: Mars: only the human branch is stored, 34 sites, both gates; the second landing stores no quota and both gates");
+			Check(mars.place.level == 2 && mars.place.step == 4 && mars.place.open && mars.sum == 46 && mars.base == 186 && mars.gate[0] == 1 && mars.gate[1] == 1 && std::count(std::begin(mars.store), std::end(mars.store), 0u) == 31 &&
+			          QuotaOf(w, kKind_Human) == 2 && QuotaOf(w, kKind_Sites) == 9 && QuotaOf(w, kKind_Caves) == 6 && !Wrote(again) && again.sum == 46 && again.gate[0] == 1,
+				"state: Mars: five quotas are stored (caves, natural, overlay A, the human branch, our work places), 46 sites, both gates; the second landing stores no quota and both gates");
 			const Decision enlil = Block(s, w, kEnlil);
 			const Decision unknown = Block(s, w, 0x123456);
 			const Decision back = Block(s, w, kMars);
-			Check(enlil.sum == 26 && enlil.place.step == 2 && enlil.base == 186 && !enlil.unknown && unknown.unknown && unknown.place.level == 1 && unknown.place.nature.traits == 0 && unknown.place.open && unknown.sum == 25 && unknown.gate[1] == 0 && unknown.gate[0] == 1 &&
-			          back.sum == 34 && back.base == 186 && back.changed == 0,
+			Check(enlil.sum == 32 && enlil.place.step == 2 && enlil.base == 186 && !enlil.unknown && unknown.unknown && unknown.place.level == 1 && unknown.place.nature.traits == 0 && unknown.place.open && unknown.sum == 25 && unknown.gate[1] == 0 && unknown.gate[0] == 1 &&
+			          back.sum == 46 && back.base == 186 && back.changed == 0,
 				"state: a sparse world, a body in no row (sparse, no trait, low, open; the settlers' gate shuts), and Mars again: the load order's quotas are known all along");
 
 			// Each stored quota is what Want says for the load order's.
@@ -686,7 +723,7 @@ namespace
 			s.SetStep(limits::kOpt_DensitySettled, 6);
 			s.SetStep(limits::kOpt_DensitySparse, 1);
 			const Decision six = Block(s, w, kMars), one = Block(s, w, kEnlil);
-			Check(six.sum == 40 && six.place.step == 6 && one.place.step == 1 && one.sum == 24, "state: the sliders' steps count from the next landing on");
+			Check(six.sum == 52 && six.place.step == 6 && one.place.step == 1 && one.sum == 30, "state: the sliders' steps count from the next landing on");
 		}
 		{
 			// A closed body, before and after its mission; rows of another world.
@@ -707,12 +744,12 @@ namespace
 			s.Publish(rows, s.Generation());
 			const bool once = g_log.size() == 1;
 			Check(told && once, "state: a changed level is said once");
-			Check(!shut.place.open && !shut.openBody && shut.gate[0] == 1 && shut.gate[1] == 0 && shut.sum == 34 && open.place.open && open.openBody && open.gate[1] == 1 && open.sum == 34 && contested.place.step == 5 && contested.sum == 37,
+			Check(!shut.place.open && !shut.openBody && shut.gate[0] == 1 && shut.gate[1] == 0 && shut.sum == 34 && open.place.open && open.openBody && open.gate[1] == 1 && open.sum == 40 && contested.place.step == 5 && contested.sum == 49,
 				"state: a closed body: the closed pattern, no settlers; when its mission is done the open one; a contested world step 5");
 
 			s.Forget();
 			const Decision after = Block(s, w, kEarth), base = Block(s, w, kMars);
-			Check(!s.Current() && !after.place.open && !after.openBody && after.place.level == 2 && base.place.level == 2 && base.place.nature.traits == 2 && base.sum == 34, "state: after a load began the rows are not valid: base level and nature, closed stays closed");
+			Check(!s.Current() && !after.place.open && !after.openBody && after.place.level == 2 && base.place.level == 2 && base.place.nature.traits == 2 && base.sum == 46, "state: after a load began the rows are not valid: base level and nature, closed stays closed");
 			s.Publish(Rows(), s.Generation());
 			Check(g_log.size() == 1 && s.Current(), "state: levels are not compared across a load");
 
@@ -781,7 +818,7 @@ namespace
 			(void)Block(s, w, kEnlil);
 			s.Forget();
 			const Decision settled = Block(s, w, kMars);
-			Check(settled.base == 186 && settled.sum == 34 && settled.changed == 0, "quotas: a sparse landing, a load, a settled one: the load order's quotas are still the first");
+			Check(settled.base == 186 && settled.sum == 46 && settled.changed == 0, "quotas: a sparse landing, a load, a settled one: the load order's quotas are still the first");
 
 			std::size_t human = 0;
 			while (kBranches[human].kind != kKind_Human) ++human;
@@ -805,7 +842,7 @@ namespace
 			(void)fresh.Load(empty.forms, kExe);
 			fresh.Publish(Rows(), fresh.Generation());
 			const Decision d = fresh.Decide([&] { Forms f; (void)fresh.Copy(f); return f; }(), kMars, r, 0);
-			Check(d.store[human] == 0 && d.base == 181 && d.sum == 31, "quotas: a branch that could not be read is left alone and is missing in the sums");
+			Check(d.store[human] == 0 && d.base == 181 && d.sum == 43, "quotas: a branch that could not be read is left alone and is missing in the sums");
 			empty.quota[human] = 0;
 			State unlimited(data);
 			(void)unlimited.Load(empty.forms, kExe);
@@ -817,7 +854,7 @@ namespace
 			(void)no.Load(refused.forms, kExe);
 			no.Publish(Rows(), no.Generation());
 			const Decision gates = Block(no, refused, kMars);
-			Check(gates.gate[0] == 0 && gates.gate[1] == 0 && gates.sum == 33 && refused.quota[human] == 2, "quotas: a branch of ours that did not pass keeps its gate shut; the game's branches get their quotas");
+			Check(gates.gate[0] == 0 && gates.gate[1] == 0 && gates.sum == 45 && refused.quota[human] == 2, "quotas: a branch of ours that did not pass keeps its gate shut; the game's branches get their quotas");
 		}
 
 		// Every order of the steps of two calls and of three: read, decide, write, end.
@@ -859,7 +896,7 @@ namespace
 						wrong += r.decision.changed != 0;
 					}
 					const Decision last = Block(s, w, kMars);
-					wrong += last.base != 186 || last.changed != 0 || last.sum != 40 || s.Calls() != 0 || std::any_of(run.begin(), run.end(), [](const Running& r) { return r.decision.base != 186; });
+					wrong += last.base != 186 || last.changed != 0 || last.sum != 52 || s.Calls() != 0 || std::any_of(run.begin(), run.end(), [](const Running& r) { return r.decision.base != 186; });
 					++orders;
 				} while (std::next_permutation(order.begin(), order.end()));
 			}
@@ -918,7 +955,7 @@ namespace
 		g_newWorld = &third;
 		data.After();
 		const Decision alone = Block(s, third, kEnlil);
-		Check(!data.Loading() && !g_usedInside && s.Copy(forms) && forms.nodes[3] == &third.quota[3] && !alone.stale && alone.base == 186 && alone.sum == 26, "reload: the end of a data load without its begin: the new forms are used from then on");
+		Check(!data.Loading() && !g_usedInside && s.Copy(forms) && forms.nodes[3] == &third.quota[3] && !alone.stale && alone.base == 186 && alone.sum == 32, "reload: the end of a data load without its begin: the new forms are used from then on");
 
 		// The same, seen from the data load at start-up and from a call that was running.
 		{

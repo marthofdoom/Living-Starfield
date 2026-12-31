@@ -4,7 +4,7 @@
 # names another file. Integers in decimal or 0x hex.
 
 # marth, density calibration: settled at its lowest step = Mars with 10 requests; nowhere below half of that; 40 is the most a
-# run has filled.
+# run has filled at every landing. All three are said of a world without traits: trait sites come on top (Q11).
 settled_low_sites = 34
 floor_sites = 18
 tested_max_sites = 40
@@ -87,9 +87,12 @@ sparse = { high = 2, medium = 1, low = 0 }
 
 # One row per kind of world, three numbers per row: its three steps. total = firm + biomes + D + V + W, and on open settled
 # worlds + S; on sparse ones S comes on top. per_trait: the quota of each trait branch (a world with three traits or more
-# shares out two traits' worth). traits = 2 means two or more.
+# shares out two traits' worth).
+# traits (marth, 2026-12-30, Q11): "on top" = the trait sites come on top of the total, so the human places and the scenery are
+# those of a world without traits, and the level always shows; "inside" = they are a part of the firm part.
 [[pattern]]
 world = "sparse"
+traits = "on top"
 total = [23, 25, 29]
 firm = [18, 20, 22]
 per_trait = [3, 3, 4]
@@ -98,9 +101,10 @@ D = [1, 1, 1]
 V = [1, 1, 1]
 W = [1, 1, 2]
 
-# People cannot come there: the firm part carries it. V and W only keep the sum.
+# People cannot come there: the firm part carries it, traits and all. V and W only keep the sum.
 [[pattern]]
 world = "settled, closed"
+traits = "inside"
 total = [34, 37, 40]
 firm = [26, 26, 26]
 per_trait = [6, 6, 6]
@@ -109,10 +113,11 @@ D = [1, 2, 3]
 V = [3, 5, 7]
 W = [1, 1, 1]
 
+# D + V + W + S, the human places: 13, 16, 19 in every class.
 [[pattern]]
 world = "settled"
-traits = 0
 class = "low"
+traits = "on top"
 total = [34, 37, 40]
 firm = [18, 18, 18]
 per_trait = [6, 6, 6]
@@ -123,8 +128,8 @@ W = [9, 10, 12]
 
 [[pattern]]
 world = "settled"
-traits = 0
 class = "medium"
+traits = "on top"
 total = [34, 37, 40]
 firm = [18, 18, 18]
 per_trait = [6, 6, 6]
@@ -135,8 +140,8 @@ W = [6, 8, 10]
 
 [[pattern]]
 world = "settled"
-traits = 0
 class = "high"
+traits = "on top"
 total = [34, 37, 40]
 firm = [18, 18, 18]
 per_trait = [6, 6, 6]
@@ -145,80 +150,7 @@ D = [2, 3, 4]
 V = [2, 2, 2]
 W = [5, 7, 9]
 
-[[pattern]]
-world = "settled"
-traits = 1
-class = "low"
-total = [34, 37, 40]
-firm = [20, 20, 20]
-per_trait = [6, 6, 6]
-biomes = [3, 3, 3]
-D = [1, 2, 3]
-V = [2, 3, 3]
-W = [7, 8, 10]
-
-[[pattern]]
-world = "settled"
-traits = 1
-class = "medium"
-total = [34, 37, 40]
-firm = [20, 20, 20]
-per_trait = [6, 6, 6]
-biomes = [3, 3, 3]
-D = [1, 2, 3]
-V = [2, 2, 3]
-W = [5, 7, 8]
-
-[[pattern]]
-world = "settled"
-traits = 1
-class = "high"
-total = [34, 37, 40]
-firm = [20, 20, 20]
-per_trait = [6, 6, 6]
-biomes = [3, 3, 3]
-D = [1, 2, 3]
-V = [2, 2, 2]
-W = [4, 6, 8]
-
-# Mars
-[[pattern]]
-world = "settled"
-traits = 2
-class = "low"
-total = [34, 37, 40]
-firm = [26, 26, 26]
-per_trait = [6, 6, 6]
-biomes = [3, 3, 3]
-D = [1, 2, 3]
-V = [2, 3, 4]
-W = [1, 2, 3]
-
-[[pattern]]
-world = "settled"
-traits = 2
-class = "medium"
-total = [34, 37, 40]
-firm = [25, 26, 26]
-per_trait = [6, 6, 6]
-biomes = [3, 3, 3]
-D = [1, 2, 3]
-V = [1, 2, 3]
-W = [1, 1, 2]
-
-[[pattern]]
-world = "settled"
-traits = 2
-class = "high"
-total = [34, 37, 40]
-firm = [24, 26, 26]
-per_trait = [6, 6, 6]
-biomes = [3, 3, 3]
-D = [1, 2, 3]
-V = [1, 1, 2]
-W = [1, 1, 2]
-
-# What the traits leave of the firm part is dealt out one at a time: `first`, then `then` over and over.
+# The scenery (the firm part without the traits) is dealt out one at a time: `first`, then `then` over and over.
 [deal]
 first = "CANBCABCANBCAB"
 then = "CNCACNCB"
