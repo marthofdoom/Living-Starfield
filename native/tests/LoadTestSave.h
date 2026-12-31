@@ -899,6 +899,9 @@ namespace
 		{ L"notripseats", ScenarioNoTripSeats },
 		{ L"rebuilt", ScenarioRebuilt },
 #ifdef LS_DEV_DENSITYTEST
+		{ L"templeoff", ScenarioTempleOff },
+		{ L"templeword", ScenarioTempleWord },
+		{ L"templenoword", ScenarioTempleNoWord },
 		{ L"maptrip", ScenarioMapTrip },
 		{ L"modtrip", ScenarioModTrip },
 #endif

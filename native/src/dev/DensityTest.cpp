@@ -6,6 +6,7 @@
 #include "Game.h"
 #include "Log.h"
 #include "Options.h"
+#include "PresenceSeats.h"
 #include "Thunks.h"
 
 #include <Windows.h>
@@ -185,7 +186,9 @@ namespace ls::dev
 		CloseHandle(file);
 		text.resize(done);
 		g_haveIni = true;
-		std::size_t at = 0;
+		bool          templeRule = true;  // the empty ground around temples (Docs/PLAN-ALPHA.md 15.4)
+		std::uint32_t templeKeyword = 0;
+		std::size_t   at = 0;
 		while (at < text.size()) {
 			std::size_t end = text.find('\n', at);
 			if (end == std::string::npos) {
@@ -197,6 +200,21 @@ namespace ls::dev
 				const bool on = line.find('=') != std::string::npos && Trim(line.substr(line.find('=') + 1)) == "1";
 				seats::SetObserve(on);
 				log::Line("DT ini observe=%u", on ? 1u : 0u);
+				continue;
+			}
+			if (line.rfind("bTempleClear", 0) == 0 && line.find('=') != std::string::npos) {
+				templeRule = Trim(line.substr(line.find('=') + 1)) != "0";
+				continue;
+			}
+			if (line.rfind("uTempleKeyword", 0) == 0 && line.find('=') != std::string::npos) {  // a form id of the load order, hex
+				const std::string v = Trim(line.substr(line.find('=') + 1));
+				char*             end_ = nullptr;
+				const unsigned long id = std::strtoul(v.c_str(), &end_, 16);
+				if (v.empty() || v.size() > 8 || *end_ != '\0') {
+					log::Line("DT ini uTempleKeyword refused (want a form id, up to 8 hex digits): %s", v.c_str());
+				} else {
+					templeKeyword = static_cast<std::uint32_t>(id);
+				}
 				continue;
 			}
 			if (line.rfind("step", 0) != 0 || line.find('=') == std::string::npos) {
@@ -212,6 +230,10 @@ namespace ls::dev
 			}
 			st.t = { mx, mn, pts, scan, sd, poi };
 			g_steps.push_back(st);
+		}
+		presence::DevTemple(templeRule, templeKeyword);
+		if (!templeRule || templeKeyword) {
+			log::Line("DT ini temple.clear=%u temple.keyword=%08X", templeRule ? 1u : 0u, templeKeyword);
 		}
 		log::Line("DT ini %ls: %zu steps", path.c_str(), g_steps.size());
 		AutoReadIni(text.data(), text.size());

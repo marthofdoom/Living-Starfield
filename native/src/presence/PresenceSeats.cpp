@@ -28,6 +28,11 @@ namespace ls::presence
 			[](void*, float) {},
 		};
 
+#ifdef LS_DEV_DENSITYTEST
+		bool          g_devRule = true;
+		std::uint32_t g_devKeyword = 0;
+#endif
+
 		std::uint8_t TypeOf(const void* form) { return At<std::uint8_t>(form, game::kForm_Type); }
 	}
 
@@ -155,6 +160,26 @@ namespace ls::presence
 	{
 		const void* const form = Of(kClearForm, true, index);
 		const void*       temple = Form(kKeyword_Temple);
+#ifdef LS_DEV_DENSITYTEST
+		if (!g_devRule) {
+			if (say) {
+				Say("LS temple rule off (dev)");
+			}
+			return nullptr;
+		}
+		if (g_devKeyword) {
+			const void* const other = Form(g_devKeyword);
+			std::uint8_t*     items[kMostItems];
+			std::size_t       count = 0;
+			if (temple && other && Items(form, false, engine_.base, items, count) == Fault::None && count == 3 && ReadItem(items[1]).param == temple) {
+				kStores.pointer(items[1] + kItem_Param, other);
+			}
+			if (say) {
+				Say("LS temple rule asks for keyword=%08X (dev)", g_devKeyword);
+			}
+			temple = other;
+		}
+#endif
 		const Fault fault = CheckClearForm(form, engine_.base, Form(kKeyword_Zone), temple, Form(kKeyword_Marker));
 		if (fault != Fault::None && say) {
 			Say("LS temple rule off why=%s", FaultText(fault));
@@ -563,4 +588,11 @@ namespace ls::presence
 	void           Log() { g_blocks.Log(); }
 	void           AfterReset() { g_blocks.AfterReset(g_dataEpoch.EsmIndex()); }
 	State&         World() { return g_blocks.state; }
+#ifdef LS_DEV_DENSITYTEST
+	void DevTemple(bool rule, std::uint32_t keyword)
+	{
+		g_devRule = rule;
+		g_devKeyword = keyword;
+	}
+#endif
 }

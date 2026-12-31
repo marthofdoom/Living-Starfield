@@ -133,4 +133,9 @@ namespace ls::presence
 	void   Log();                      // the frame job
 	void   AfterReset();               // the frame job
 	State& World();
+#ifdef LS_DEV_DENSITYTEST
+	// SFSEPlugin_Load, from the test ini: false = no temple rule; `keyword` = the form id of the keyword that stands in our form in the
+	// place of the temples', 0 = none. In memory only.
+	void DevTemple(bool rule, std::uint32_t keyword);
+#endif
 }

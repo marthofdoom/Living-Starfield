@@ -186,6 +186,36 @@ namespace
 		Image()[kRelease[22].at + 2] ^= 1;
 		NoPresence("T1 ", "nopresence: a changed byte at T1: no form is touched, both gates stay shut, one message; saves and the world go on");
 	}
+#ifdef LS_DEV_DENSITYTEST
+	void ScenarioTempleOff()  // the test ini switches the empty ground around temples off
+	{
+		PresenceModel();
+		g_startIni = "bTempleClear=0\r\n";
+		const bool started = StartWorld();
+		Frames(1);
+		Check(started && g_presence->General() && Count("LS temple rule off (dev)") == 1 && Count("LS temple rule") == 1 && g_presence->SystemTests(837) == 9, "templeoff: dev: bTempleClear=0: the game's branch is as loaded, everything else is applied");
+	}
+	void ScenarioTempleWord()  // and asks for the distance to other places than temples
+	{
+		PresenceModel();
+		g_startIni = "uTempleKeyword=000C21AD\r\n";
+		const bool        started = StartWorld();
+		const auto* const clear = g_presence->ItemOf(g_presence->Ours(PresenceForms::kClear), 861);
+		const auto* const second = Get<const std::uint8_t*>(clear, 8);
+		Frames(1);
+		Check(started && g_presence->GeneralAsksUs() && Get<const void*>(clear, 0x28) == g_presence->Form(PresenceForms::kZone) && Get<const void*>(second, 0x28) == g_presence->Form(PresenceForms::kPlaces) && Get<float>(second, 0x10) == 1500 &&
+		          Logged("LS temple rule asks for keyword=000C21AD (dev)") && Logged("LS temple rule written=1 r=1500 load=1"),
+			"templeword: dev: uTempleKeyword stands in our form in the place of the temples' keyword, in memory");
+	}
+	void ScenarioTempleNoWord()
+	{
+		PresenceModel();
+		g_startIni = "uTempleKeyword=00ABCDEF\r\n";
+		const bool started = StartWorld();
+		Frames(1);
+		Check(started && g_presence->General() && Logged("LS temple rule off why=form not found"), "templenoword: dev: a keyword that does not exist: no rule, and the log says so");
+	}
+#endif
 	void ScenarioNoSlot()
 	{
 		Image()[0x4B41200 + 0x328] ^= 0x10;
