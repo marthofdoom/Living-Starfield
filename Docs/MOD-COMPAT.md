@@ -22,3 +22,4 @@ Read from the 36 mod files in the "Starfield Minimal" list (game 1.16.244), reco
 1. Build factions, sites, spawn lists, density and level ranges from what is loaded, not from a shipped list.
 2. Ship as few edits to existing records as possible; decide in the plugin.
 3. Test every feature on both list profiles: Baseline, and Overlap (adds the five mods at the top).
+4. **A total conversion must just work** (marth, 31 December 2026; the case to test is Star Wars Genesis). No faction, place, look or lore word is fixed in code or text: names, relations, spawn lists, homes and looks come from what is loaded, with a neutral fallback. Anything that only fits vanilla lore is tagged and stays out when that faction was changed. Open: the game version that list runs on, which factions it renames or adds, whether it moves cities.
