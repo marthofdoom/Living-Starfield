@@ -1002,3 +1002,183 @@ Not there today (searched `planet-sites-creation.md`, `settings-globals-options.
 3. Section 3.2, `native/src/presence/Density.h`: that the game fills caves 6 to 8 and 10, natural 3 to 5 and overlays 5 + 4 to 6 + 5 (vanilla 4, 2, 4 + 4). Only the human branches are proven above vanilla. The floor on 768 bodies rests on it, and at the wide end of the spacing sliders nothing was ever run. KA3, KA7, KA9, KA7f.
 4. Section 2.2, `native/src/presence/Gate.cpp`, the system edit: the parameter is a pointer at run time; function 837 reaching our form from a `PCBN`'s own list; the forced-result field of a condition form, whose writer was not read. KA1, KA4, KA12, KA8.
 5. Sections 0.14 and 2.5, `[kinds]` of `native/data/presence.toml` and the dungeon numbers: the kind rule reads keyword names (O16), and "about 4 dungeons" assumes an even pick among the leaves, also after the once-per-planet ones are used up. The report counts dungeons apart. The pick is a bag for some branches (review 4 #6), so the spread is smaller than simulated. Also section 2.6: no block creation call runs between `R1` and `R2` (`dropBusy`), INFERRED.
+
+## 15. Clear ground around Starborn temples (stage A4, tier A)
+
+Read-only planning on main 4a67654, exe 1.16.244.0. No file written, no game run. Marks: READ (disassembly today), DATA (plugin files today), INFERRED, UNKNOWN. marth, 2026-12-30: 1,500 m center to center; the game's anomaly fields stay; discovered sites are never removed; a shortfall near temples is measured and reported.
+
+### 15.0 Verdict on TEMPLES.md
+Mechanism B stands, with four corrections.
+
+1. **Three stores, not four.** The comparison byte stays `>`. The item becomes `837(our CNDF) > 0.5`, not `== 1`. Every in-between state is "General open".
+2. **861 sees only sites that have an instance worldspace.** It does not see "stored" sites. A temple whose request is stored (about 3 km or more from the ship) is invisible until it is made.
+3. **The third anomaly branch 0x30C8A0 hangs under General (DATA)** and can never fire again: it needs under 1,000 m, General needs over 1,500 m. The 5 + 5 fields per planet of the two `Special` branches stay. This matches the "up to 10" marth was asked about, but the game could place more than 10.
+4. **Fallback A does not help if visibility is false.** It uses the same test.
+
+### 15.1 What the engine does (the claim everything rests on)
+
+| Fact | Mark |
+|---|---|
+| Handler 0xBF6620 sets `*out = FLT_MAX` first (0xBF6647), keeps the minimum (0xBF751B) and returns true. So "> R" is true on a body with no temple. | READ |
+| A null keyword or body 0 gives -1.0 and returns false (0xBF705C, 0xBF705F). The vanilla item behaves the same, so this is no new risk. | READ |
+| Walk 2 (0xC0CB20) iterates the per-body set of the component store `[0x23FF640() + 0x8B0]`, type word 0x61E1D9C (0x772030). Each entry holds coordinates and a form id. | READ |
+| 0xAD5860 returns an entry's worldspace only if the instance exists (lookup by name, 0x5AFA50); null entries are skipped (0xC0CC28). | READ |
+| Per site, 0xBF70D0 tests the worldspace's location `+0x2B0`, its location map `+0x1B8`, then the same on `[worldspace + 0x388]` (0xBF7307). | READ |
+| Distance: 0x7B64D0(body, subject coordinates, site coordinates) (0xBF7504). For the loaded surface: cell deltas x 100 (0x78D2C0, `imul 0x64`), so 100 m steps. | READ |
+| Units are meters. | INFERRED (the game's own 400, 1,000, 4,000, 5,000; the 800 m trait LOG) |
+| Block creation 0x18ABD60 handles one request at a time: context 0x769E90 (0x18ACF60), tree walk through root slot `+0x350` (0x18ACF87), near-or-far test 0x3A5C20 (0x18ACFC7). | READ |
+| Near: 0x18AEC10 -> 0x18AECC0 -> `CreateSite` (0x18AEDAA), inside the loop, before the next request's walk. | READ |
+| `CreateSite` always calls 0xAD0650 (0x18ABA7E), which makes the instance (0xAD0400) and registers it with 0x779300 -> 0x771AC0, the same set walk 2 reads. | READ |
+| Far: 0x18AE480 stores a record and does not call 0xAD0650. | READ (call list only) |
+| `PCM_StarbornTemple` 0x20C59F sits on 17 `LCTN` and on no `PCBN` or `PCCN`. So the instance must answer for its template location's keywords. | DATA |
+| It does so through `+0x388` being the template, or through its own location. | INFERRED, not seen running |
+| The game relies on the same test: 0x0FF4A7 and 0x30C8A0 test `861(0x20C59F) < 1000`. | DATA |
+
+**Not settled by reading:** the `+0x388` link above. It is the first run test (KT1).
+
+**If it is false:** B and A both do nothing. The only mechanism left is refusing at `CreateSite` on route B (seat T2), which loses the refused request. That is not built; it would be marth's decision.
+
+### 15.2 Mechanism
+
+**Data.** A new `CNDF LS_CND_ClearOfTemples`, local id 0x000809, three items joined by AND, each `861(keyword) > value`:
+
+| Item | Keyword | Value | Source |
+|---|---|---|---|
+| 1 | `PCM_OverlayExclusionZone` 0x1984BD | 4000 | the bytes of General's own `CTDA` (`40000000 00007A45 5D03.... BD841900 ...`, DATA) |
+| 2 | 0x20C59F | `clear_m` | the same bytes, keyword and value replaced |
+| 3 | anomaly marker 0x111EA6 | 400 | the same |
+
+Item 3 is the exact complement of the temple's own lower limit. It closes the requests that are asked before the temple can exist. Coordinator, 30 December 2026: taken, as part of the ruled empty ground; reported to marth. It empties General content within 400 m of the anomaly marker; without it, 0.3 to 0.5 sites per temple landing can sit inside the ring (SIM).
+
+**Load-time write.** In `PCBN PCM_BlockCreation_General` 0x05B627, the single item `861(0x1984BD) > 4000` gets, in this order:
+
+    qword [item + 0x28] = pointer of our CNDF   (state: 861 of a form no location carries -> FLT_MAX > 4000, open)
+    f32   [item + 0x10] = 0.5                   (state: FLT_MAX > 0.5, open)
+    u16   [item + 0x20] = 837                   (final: our form is true)
+
+- **Taken only if** the node has the branch vtable, the list has exactly one item, function is 861, the parameter is the looked-up pointer of 0x1984BD (the form id instead gives `param is an id`), value is 4000.0, and byte `+0x38` is 0x40.
+- **Done** means 837, our pointer, 0.5, 0x40.
+- **Our form is checked first:** vtable, exactly the three items by pointer and value, flags 0, `[form + 0x58] == 0`.
+- **Any fault:** nothing is written, one line, General stays as loaded.
+- **Ownership and lifetime.** The item belongs to the node's list and the CNDF to the data handler. Both die at `R1` and are remade by the loader. The plugin keeps no pointer for this rule (`found=45` stays), and the T1 thunk is untouched.
+- **Thread and timing.** Inside `Blocks::Load` right after `EditSystems`: the main thread at start-up, the reset's thread behind `R2`. `AfterReset` looks again and rewrites after a reset without reload. If `S-presence` is not installed, there is no rule.
+- **Covers** everything under General: the game's places, our 0x005000 and 0x005001 (no fifth item; `Refused` stays at four), the traits, and mods' nodes there.
+- **Does not cover:**
+  - `Special` (the temple, the 10 fields, Shattered Space's vortex branch 0x0FFEF3).
+  - Quest and scan roots (`PCM_LocationRequest_General` 0x0F35E4, `PCM_ScanPlanetRequest` 0x05B62C).
+  - Sites that existed first.
+  - A temple that is still stored.
+- **Radius.** `[temple] clear_m = 1500` in `native/data/presence.toml` is the one named value. `generate.py` writes it into item 2. `tables.py` emits `kTempleClear` for the DLL's check and the log. `verify_presence.py` holds both against 1500. There is no global and no setting in alpha. A later setting would be a constant global written at T1 like the gates.
+- **Cost.** Two more site walks per request that reaches General. The game already does five or more (0x0FF4A7 tests `861(0x20C59F)` first on every body, DATA). The size is UNKNOWN; KT2 measures it.
+
+**Release lines.**
+- `LS temple rule written=<0|1> r=1500 load=<n>`
+- `LS temple rule skip why=<fault>`
+- `LS temple rule off why=<fault of our form>`
+- after a reset: `LS temple rule ours= vanilla= other= rewritten=`
+
+### 15.3 Changes (file:line)
+
+| File | Change |
+|---|---|
+| `native/data/presence.toml` (end, after line 223) | `[temple]`: `parent = 0x05B627`, `zone = 0x1984BD`, `zone_m = 4000`, `keyword = 0x20C59F`, `clear_m = 1500`, `marker = 0x111EA6`, `marker_m = 400` |
+| `esm/ids.toml:75` | a second `[[cndf]]`, 0x000809, stage "A" |
+| `esm/ids.toml:383` | the reserved range starts at 0x00080A |
+| `esm/generate.py:239` | `closed, = t['cndf']` becomes a lookup by editor id |
+| `esm/generate.py:241` | append the new `CNDF`, items built with `condition()` from the `CTDA` of `game.win(GF.sf(parent))` |
+| `esm/generate.py:105` | `BANDS_COMMON` gets one sentence: around a Starborn temple the ground stays empty and a landing area there can hold fewer sites |
+| `native/data/tables.py:218` | the same unpack fix; emit `kClearForm`, `kClearParent`, the three keyword ids, `kTempleClear`, `kZoneClear`, `kMarkerClear`, `kTempleWorlds[16]` |
+| `esm/verify_presence.py:37`, `:174` | the unpack fix; new checks after `:181` (15.5) |
+| `native/tests/presence_facts.py` | the line `conditions(own.win(mine(ids['cndf'][0]...` becomes a loop over all `cndf`; add 0x05B627 to the forms whose lists are printed |
+| `native/src/presence/Gate.h:76`, `:80`, `:88` | `CheckClearForm`; `Stores` gets `real(void*, float)`; `EditClearTest(node, base, zone, clear, done, stores)` |
+| `native/src/presence/Gate.cpp:20`, after `:135` | the store; the function, shaped like `EditSystemTest` |
+| `native/src/presence/PresenceSeats.cpp:23` | `kLook` gets the fourth store |
+| `native/src/presence/PresenceSeats.cpp:346` | call `EditClear(index)` after `EditSystems(records)` |
+| `native/src/presence/PresenceSeats.cpp:402` | the look and rewrite in `AfterReset` |
+| `native/src/presence/PresenceSeats.h` | the private declaration |
+| `native/src/core/PresenceRows.cpp` | two rows: 861's registration with handler 0xBF6620 (not read by me; derive it as the 837 rows were), and 0xBF6647 "the answer starts at FLT_MAX" (derive the bytes) |
+| Dev, stage A4b: `dev/DevTable.cpp`, `dev/DevSeats.cpp`, `dev/DensityTest.cpp`, `tools/density_report.py` | 15.4 |
+| `Docs/PLAN-ALPHA.md` | section 4 gets the row for 0x000809; sections 7, 8 and 9 get what is below |
+
+### 15.4 The dev line
+- **Seat.** Dev seat `T1r` at call site 0x18ACFC7 (`E8` -> 0x3A5C20). Every request passes it after its tree walk (READ). `rcx` is the request's coordinates (INFERRED from 0x96EB90's use; the coder reads it). The result is 1 for near, 0 for stored.
+- **Line.** With the `DT site` events of the same T1 call, `AfterBlock` prints per block:
+
+      DT temple block=<serial> planet= temple=<src|0> r=1500 asked=<near requests within R of a known temple> general=<sites made there under General> special=<under Special> refused=<asked - general - special> far=<stored requests within R>
+
+- **Pass:** `general=0`.
+- **Distance.** Meters come from 0x7B64D0 (the coder reads its signature first; id 52149) or from `DT sitepos` in the tool.
+- **If `T1r` cannot be verified:** drop `asked=` and `refused=`. The tool then gives refused as the difference between a run with the rule and one without at the same spot (requests are reseeded per block, KB).
+- **Ini keys.** `bTempleClear` (0 gives `LS temple rule off (dev)`). `uTempleKeyword` (dev only: the keyword written into item 2 in memory).
+
+### 15.5 Offline acceptance (each fails when broken)
+1. **`Gate`.**
+   - A match writes exactly parameter, value, function, in that order (recorded stores).
+   - Refusals: two items; another function; another keyword; value 3999; OR flag; global flag; comparison `>=`; parameter equal to the form id; null head; wrong vtable.
+   - Our form with another R, another order, an OR flag, or a forced result is refused.
+   - A done item is left alone; a second run stores nothing.
+   - Mutation: function stored before the parameter must fail.
+2. **Files** (`presence_facts.py` -> `HostTestPresence`).
+   - The real `CTDA` of 0x05B627 in every official file that has it is taken by `EditClearTest`.
+   - Our `CNDF` passes `CheckClearForm`, and its item 1 equals General's bytes.
+3. **`verify_presence.py`.**
+   - Item values are 4000 / 1500 / 400, and 1500 is written in the test (changing the toml alone fails).
+   - 0x20C59F is on the location of all 16 `SB0xxTempleWorld` and on no node.
+   - The 16 temple leaves are under 0x111EA5 under 0x1F9BA1 and **not under 0x05B627** (else the temple refuses itself).
+   - 0x0FF4A7 and 0x089C58 are under `Special`; 0x30C8A0 is under General (listed as silenced).
+   - Overlap report on both list profiles: every plugin that overrides 0x05B627, and every node whose parent is 0x05B625 other than the known ones.
+4. **`HostTestPresenceSeats` and `LoadTest` "reload".**
+   - `written=1 ... load=1`, then `load=2` on new stand-in forms.
+   - `AfterReset` gives `vanilla=1 rewritten=1`.
+   - Nothing is edited when `S-presence` is refused or our file is inactive.
+   - No byte of freed forms is touched.
+   - Mutation: remove the call in `Load`.
+
+### 15.6 Run checks (9.2, part D; rule on by default in parts A to C)
+
+| Check | Step | Passes when |
+|---|---|---|
+| KT0 | start | `LS temple rule written=1 r=1500 load=1`, and again at every `load=<n>` of KA8a to KA8c |
+| **KT1** (first; no temple needed) | Mars spot A, `uTempleKeyword=001A5468` (`LocTypeOE_Keyword`: 307 `LCTN`, no node, the same class as the temple's keyword, DATA) | after the first site whose location carries it, no General site of that call within 1,500 m of it; fewer than 46 sites. If nothing changes, the rule is not seen: stop. To tell nesting from visibility, a dev write of `861(keyword) > 1500` straight into General's item |
+| KT2 | KA2 to KA16 unchanged | every exact number holds with the rule on (the FLT_MAX case); `DT block ms` on Mars with `bTempleClear=0` and 1 listed; more than 1.25 times goes to marth |
+| KT3 | a temple, rule off | one `DT site` whose `src` is a temple world; its order, distance to ship, neighbors. No temple: TEMPLES section 2 is wrong, stop |
+| KT4 | the same save and spot, rule on | `general=0` in every block line; inside R only the layouts 2664D2, 20B49A, 2664D3 |
+| KT5 | KT3 against KT4 | sites per landing area, per branch, `W` and `S`, with the shortfall under 18. Reported, with no pass number |
+| KT6 | leave, land again; then quit to menu, load, land | no second temple, no new General site inside R, the old sites still there, `written=1` again |
+| KT7 | land 3 to 4 km from the marker first, then at it; once 8 km or more away | how many sites stand inside R (sites first; stored temple). Reported |
+| KT8 | marth stands at the temple (9.4 step 8) | his judgment of the width |
+
+**Reaching a temple unattended: UNKNOWN.** Probe, in this order:
+1. Console start of `MQ_TempleQuest_01` 0x0854E8, then travel to its marker.
+2. `MQ_TempleQuest_SpawnTemple` 0x032898.
+3. Else KT3 to KT7 run from a save of marth's with a temple quest active.
+
+KT1 and KT2 need none of this.
+
+### 15.7 Interplay
+- **Quotas.** Per landing area and unchanged. A request refused inside the ring is used up; its place can appear farther out while requests remain. On density 0.5 worlds the floor of 18, `W` and `S` can fall short near a temple (KT5).
+- **Option text.** "Never under 18" in the option labels gets the exception sentence.
+- **Closed worlds, gates, body tests.** Untouched.
+- **Reload, New Game Plus, another plugin list.** `Load` writes again.
+- **New campaign without a reload.** The edit is data and stays.
+- **Generated blocks and discovered sites.** Never touched; conditions run only at creation.
+- **Trait 26.** The table does hold its branch (0x111EE8, 0x111F62). Only the per-body count can miss the keyword, because it is added at run time.
+  - With 0 or 1 data traits, no quota differs (`PerTrait` is the same up to two).
+  - With 2 or more, a temple planet gets up to one trait's worth (3 to 6) more trait sites, never fewer.
+  - `traits=` and `sum=` read low there.
+  - No change in alpha. Open item: count the affected bodies among the 105 in `tables.py --check`.
+  - Its sites are under General and stay out of the ring.
+- **Mods.** An override of 0x05B627 with the same single item is edited as loaded. Any other shape gives `skip`, and that mod's rule holds. Content under `Special`, under a new parent, or from quest and scan roots is not covered.
+- **Without the DLL.** The `CNDF` is unused and the game is vanilla. Nothing is saved.
+
+### 15.8 Traps
+29. Parameter, value, function, in that order. Never the comparison byte.
+30. Never keep the item or the form.
+31. No temple rule in the thunk.
+32. The temple branch must stay outside General.
+33. `> R` is strict and the loaded path steps by 100 m: the nearest allowed center is just over 1,500 m.
+
+### 15.9 Weakest claims
+1. A new temple instance answers for 0x20C59F within the same call (15.1; only the `+0x388` link is INFERRED). KT1 settles it.
+2. The ring is not absolute: a stored temple, sites first, quest and scan roots. Sizes are UNKNOWN (KT7); the quest and scan roots would need the same edit on their own parents, whose shapes were not read.
+3. The floor and the cost near temples are SIM or UNKNOWN, and there is no proven unattended route to a temple.
