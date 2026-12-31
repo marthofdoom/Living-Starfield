@@ -1,6 +1,6 @@
 # Site types: every kind of place, and how the generator covers it
 
-Draft for marth, 30 December 2026. marth's condition: every site type is caught, and every one can be generated.
+Approved by marth, 30 December 2026. The condition: every site type is caught, and every one can be generated.
 Counts come from the game's planet content records (sorted by site name, a first pass; single rows can be wrong).
 
 ## 1. What planets can draw on
@@ -122,6 +122,23 @@ the join can always be passed or has a way round; the story knows the reason, an
 reason or join outside these tables is never made, and adding a row is a data change. Raiders or soldiers moving in is **not** a
 hybrid: it is a change of holder and state (choice 3).
 
+### 3.4 Hybrids that come about over time
+
+marth, 30 December 2026: with our construction knowledge, hybrids add to the versatility of the evolving sites. A site need not
+start as a hybrid: it can become one, for a reason that happened in the campaign (its story gets a chapter).
+
+- **Steps:** planned, ground cleared, frame and scaffolds, shell closed, working. Each step is a state a visitor can find, and
+  war or lost supply can stop it there or wreck it.
+- **Built the way it would be built:** the new part stands on its own foundation and spans, meets the old one at a wall that
+  can be opened, keeps the old way out usable, and takes the materials and age of its own time.
+- **Speed** follows supply and the holder's means, by the war's own supply math.
+- **What was there stays:** the old half keeps its layout, and what the player did or left in it.
+- **Examples:** a cave with squatters gets a sealed door, then a building on top; a mining camp grows a refinery; a relay
+  wrecked in the war is rebuilt stacked on its ruin; a stop on a busy lane becomes a village.
+
+Open engine question: whether a place that already exists in a save can be given new parts. If not, a site changes between
+visits only where the game makes it anew, or the generator reserves the ground and doors for the later part at creation.
+
 ## 4. How "all types" is proved
 
 1. **Caught.** Every place in the placement records of the installed official files has exactly one family, or stands on the
@@ -144,4 +161,5 @@ hybrids once both of their families pass alone.
 
 - Decided (marth, 30 December 2026): natural places are not generated, the game's own stay. Temples, landing areas, drop pods
   and quest places stay as the game made them.
-- Open: marth's review of the three hybrid lists in section 3.
+- Approved (marth, 30 December 2026): the three hybrid lists in section 3, and hybrids that come about over time (3.4).
+- Open: the engine question of 3.4.

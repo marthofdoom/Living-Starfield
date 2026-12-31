@@ -126,3 +126,5 @@ supply lanes. The full inventory, what each reuses and what is missing: `_local/
    path in through the entrance, also where that is a load door.
 5. Quick jobs: whether an objective with a marker can be started for a generated site, and removed cleanly when the site is
    unloaded, taken over or deleted.
+6. Growing sites: whether a place that already exists in a save can be given new parts (SITE-TYPES.md 3.4), or whether the ground
+   and doors for a later part must be reserved when the site is created.
