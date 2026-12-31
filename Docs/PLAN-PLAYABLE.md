@@ -425,9 +425,16 @@ science sites (3.3); zone and use labels at 84% agreement with hand labels (a wr
 - **"First functional release":** P6 plus P5 on a batch of baked sites, if marth takes the baked form; otherwise the C++ port and a
   runtime way to make cells, which is a research project of its own with no proof today.
 
-## 11. Question only marth can answer
+## 11. Decided by marth, 2026-12-31: seeds, not stored sites
 
-**May the release's underground sites be generated before the game runs and shipped as cells in the plugin** (dozens to hundreds,
-each met once per galaxy through our own content nodes; more by a bigger file or by a tool the player runs on their own load order, which
-is also the total-conversion answer), **or must they be made while the game runs?** Everything through P6 is the same either way. The
-answer decides whether the C++ core is ported for the game at all, or only for the demo.
+"We can pick seeds. But storing fully generate POIs sounds insane." And on the number: enough sites in each category that a player is
+unlikely to ever see the same one twice; 500,000 was arbitrary.
+
+This wins over every line above that calls baked cells a possible release form (plain words 4, sections 0, 7, 9, 10):
+
+- The release ships checked seeds (`PLAN-PROCGEN.md` section 13). The game turns a seed into a site when it is needed.
+- The cell writer of section 3 stays as the test rig only: the control and three sites. No batch of 12 baked sites; P5 and P6 are
+  planned again for sites built at run time.
+- The C++ core is ported for the game. The Python assembler is its reference: same seed, same site file.
+- New next step after P1: a plan for building a site at run time. Open there: filling an interior cell from native code (how many
+  references, how fast, what a save keeps), and navmesh (the cards' own triangles added at run time, or the engine's generator).
