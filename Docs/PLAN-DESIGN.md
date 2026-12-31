@@ -83,6 +83,12 @@ and are not counted for beds. Robots, turrets and attackers are not.
 All share one default package list on their base form, so no AI is written. Routes run through 2 to 4 rooms of one area. Spots come from the cards' own
 markers. Entrance: people who warn (reaction area with warning); inside: attack on sight (`_Aggro` bases, to be confirmed in game).
 
+**Who does the work.** The hostile groups (Crimson Fleet, Spacers, Ecliptic, House Va'ruun, Syndicate) have fighting roles only: recruit, assault,
+charger, heavy, sniper, support, officer, boss. No scientist or worker form was found among them. So behind a locked door (high security, marth) and elsewhere,
+**work is a job, not a kind of person**: a fighter of the holder stands at the workbench, console or inspecting spot. Recruits and support people work
+first; heavies and assault guard; officers and bosses lead. A holder that does have workers (Generdyne: technicians beside its guards) gets them in
+work rooms, read from a table `workers` per holder. In a science site held by a hostile group, the dead may be its scientists.
+
 ### 0.6 Checks added to D1 to D6 (each with a planted fault)
 
 | Check | Fails when | Planted fault |
