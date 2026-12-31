@@ -77,7 +77,7 @@ off for exploring and visiting, whichever side they are on.
    Any place a lead points to is a **denser, high-value location** (marth): a hub core, not a lone site, so following a
    lead always pays off.
 
-### 4.1 Loot with a purpose, quick jobs, reinforcements
+### 4.1 Loot with a purpose, quick jobs, reinforcements, clues
 
 Approved by marth, 30 December 2026. None of the engine side is checked yet (section 6).
 
@@ -98,9 +98,13 @@ Approved by marth, 30 December 2026. None of the engine side is checked yet (sec
      them; when none fits that does, the site has no job. The harness measures the repeat rate over long campaigns.
 3. **Reinforcements** (marth). They never spawn inside a structure. They arrive outside, by the ways the game has, and fight
    there. Only if they overwhelm or win the battle outside may they enter, through the real entrances.
+4. **Clues narrow a target** (marth: part of the approved leads, point 5 above). Some leads come in parts: each clue narrows
+   where one place is (system, world, region, then the site), and two or three together pin it down. The place is a denser,
+   high-value location like every lead's target. Clues come from the sites' own stories and agree with each other and with
+   the world as it is; if the target is lost or changes hands, the clues still lead to a place worth the trip.
 
-**Ideas not approved** (from extraction games, kept for later): getting out as an event, hot cargo that can be tracked, clues
-that narrow one target, keycards that work across sites. **Rejected:** a rising alarm (marth); losing gear on death, countdown
+**Ideas not approved** (from extraction games, kept for later): getting out as an event, hot cargo that can be tracked,
+keycards that work across sites. **Rejected:** a rising alarm (marth); losing gear on death, countdown
 timers and shrinking zones.
 
 ## 5. Roles to fill (research in progress)
