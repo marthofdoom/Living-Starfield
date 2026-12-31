@@ -24,6 +24,10 @@ Marks: **READ** = seen in a file named here. **MEASURED** = a number from a run 
 
 ## 0. What vanilla does (design study, 30 December 2026): this section wins over everything below it
 
+**Correction, 31 December (marth):** the numbers below mix surface buildings with interiors that are their own cell, most of them
+underground. All five traced sites with separate buildings are outdoors. Don't use the idea weights in point 3 for underground sites:
+those are one connected complex. The two get their own tables; until then the weights are void.
+
 marth: "This is why we need to deconstruct first." 34 hand-traced sites and 93 extracted places were taken apart; four traced
 sites were kept unseen for acceptance. Each numbered point names the text it replaces; until the sections below are rewritten
 step by step (each step's brief starts from here), a conflict is decided by this section.
