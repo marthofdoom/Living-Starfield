@@ -507,7 +507,9 @@ namespace
 			Check(said, "rewrite: it does not wait in silence: at once, then every ten seconds");
 			r.blocks.Rewrite(kIndex);
 			const bool then = again.GeneralAsksUs() && again.SystemTests(837) == 3 && Logged("LS temple rule ours=0 vanilla=1 other=0 rewritten=1");
-			PresenceForms::Put<std::uint8_t>(again.ItemOf(PresenceForms::kGeneral, 837), 0x38, 0);  // would be counted as another shape
+			if (auto* const item = again.ItemOf(PresenceForms::kGeneral, 837)) {
+				PresenceForms::Put<std::uint8_t>(item, 0x38, 0);  // would be counted as another shape
+			}
 			for (int frame = 0; frame < 5; ++frame) r.blocks.Rewrite(kIndex);
 			Check(then && lines("LS temple rule") == 1 && lines("LS gate system ours=") == 1, "rewrite: done in the first frame without a landing area in the making, and only once");
 		}
