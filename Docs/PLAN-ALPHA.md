@@ -576,6 +576,7 @@ For comparison a traitless world at density 0.5, step 4: 34 of 34 places, all 13
 | 0x000922, 0x000923 | reserved: `LS_Density_Contested`, `LS_Density_Military`, numeric | not shipped until the levels can occur |
 | 0x000901 | `LS_Density_SitesPerBlock` | **retired**: the record stays (an id is never deleted), `GOGL` no longer lists it, the DLL no longer reads it |
 | **0x000807** | `CNDF LS_CND_SystemClosedToHumans` | one `CTDA` per row of 5.2: function 860, parameter the row's keyword, comparison `==`, value 1.0, OR flag on all but the last; the other bytes as in the system item of 0x1C3FB6 |
+| **0x000809** | `CNDF LS_CND_ClearOfTemples` | three `CTDA`, joined by AND: function 861 with 0x1984BD `>` 4000, 0x20C59F `>` 1500, 0x111EA6 `>` 400; the other bytes as in the one condition of 0x05B627 (15.2) |
 | **0x000806**, **0x000808** | `GLOB LS_SiteBranchOpen`, `LS_SettlerBranchOpen` | constant, 0.0; the gates of our branches (2.5). The first leaves the reserved list |
 | **0x005000**, **0x005001** | `PCBN LS_BlockCreation_Sites`, `LS_BlockCreation_Settlers` | 2.5: parent 0x2CCF39, the fields of 0x23408A, `NAM9` 1, four `CTDA` each; they differ in `EDID` and in the gate global of the first `CTDA`. The first leaves the reserved list |
 | **0x005100 to 0x00515C** | 93 `PCCN LS_Site_<editor id of the worldspace>` | `PCCC` the worldspace, `PRTN` 0x005000, `PRVN` the leaf before it (none on the first); first given in the order of the worldspaces' form ids, from then on kept per layout as `ours` in `site_leaves.toml` (a new layout gets the next id) |
@@ -679,6 +680,8 @@ Touched: `core/SeatTable.h` (seat, group, `needs`), `core/Thunks.cpp/.h` (thunk,
 | the system test takes its keyword as a pointer | Range x 2 | 65320 +0x13, +0x111 | `4C 8B F2`; `49 8B D6 FF 50 08` |
 | function 837 is registered with this handler | Range x 2 | 7982 +0x208F9, +0x2095A (0xE0689, 0xE06EA) | `C7 84 24 08 22 01 00 45 13 00 00`; `48 8D 05 0F 67 B2 00` (-> 0xC06E00) |
 | its handler takes the form from the item's first parameter | Range x 2 | 65638 +0x16, +0x27 | `49 8B F1 48 8B FA 48 85 D2`; `E8 D4 EB DD FF` (-> 0x9E5A00) |
+| function 861 is registered with its handler (section 15) | Range x 2 | 7982 +0x21A6A, +0x21AC6 (0xE17FA, 0xE1856) | `C7 84 24 A8 2B 01 00 5D 13 00 00`; `48 8D 05 C3 4D B1 00` (-> 0xBF6620) |
+| its answer starts at the highest number | Range | 65325 +0x27 (0xBF6647) | `41 C7 01 FF FF 7F 7F` |
 | a condition form's forced result at +0x58 | Range | 59094 +0x7 | `8B 41 58` |
 | a condition form is evaluated from its list at +0x38 | Range | 59094 +0xB8 | `49 8D 48 38` |
 | the keyword test of a location compares pointers | Range x 2 | 47081 +0x40, +0x65 | `48 3B C3`; `48 39 18` |
@@ -720,6 +723,11 @@ The row "comparison 4 is `<`" of revision 1 is dropped with its use. The rows fr
 26. **`presence::Load()` at a reload touches forms only.** The galaxy does not exist yet (the calendar does: the loader makes it, 0x59AD3B); whether the planet state does was not read. It does not publish rows and does not ask the spine.
 27. **Ask for our file's index from `DataEpoch::esmIndex`, never from a copy.** Another plugin list can move it between two data loads (0.21).
 28. **The vtable test before a use is not the guard against a freed form** (2.4): it reads through the pointer. The epoch test is.
+29. **The temple test: parameter, value, function, in that order** (15.2). In between it asks for a location that has our form as its keyword: none has, the answer is the highest number, the branch is open. Never the comparison byte: it stays `>`.
+30. **Never keep the item or the form of the temple rule.** Both are looked up at each data load and are gone with it.
+31. **No temple rule in the thunk.** It is data that the engine's own walk reads.
+32. **The temple's branch must stay outside `PCM_BlockCreation_General`**, or the rule refuses the temple. `esm/verify.py` holds the 16 leaves to 0x111EA5 under 0x1F9BA1.
+33. **`> R` is strict and the loaded path steps by 100 m**: the nearest allowed center is a little over 1,500 m away.
 
 ---
 
@@ -728,6 +736,8 @@ The row "comparison 4 is `<`" of revision 1 is dropped with its use. The rows fr
 **Saves.** No new section, no new field, no new global. What a body's level is comes from `BODY` (frozen, unchanged) and, in alpha, from the system's keyword; the sliders are the engine's own option values in its save. A site placed under any quota or rule is an ordinary site of the engine's save.
 
 **ESM without the DLL.** No record of the game is overridden by this plan. Our branches refer to our `CNDF`, but their gate globals are 0 without the DLL, so they never fire, and nothing else refers to them; the game's human branch has all its leaves, because the DLL takes them out in memory only; quotas and keyword tests are the load order's. The two sliders do nothing (the group text says so). A save made with the DLL keeps the human sites already placed in a formerly empty system; new land there is empty of humans again. Nothing dangles.
+
+**The temple rule.** It is one condition of the game's branch in memory. Nothing of it is saved. Sites that exist are never removed: conditions are asked only when a site is made. Without the DLL `LS_CND_ClearOfTemples` is unused and the game is vanilla.
 
 **The ESM taken out of a running playthrough** (not supported, as for any plugin with records): a site record names our leaf as its content node. How the save stores that reference, and what the game does with a site whose node is gone, was not read; the site's worldspace is the game's own. The release notes say: do not remove the plugin from a save.
 
@@ -750,6 +760,8 @@ The row "comparison 4 is `<`" of revision 1 is dropped with its use. The rows fr
 | a mod that adds settlements under 0x23408A | the game's human branch | they stay there, behind the roll, on top of `S`; not known to our kinds |
 | a mod that overrides one of the 26 leaves (`PRTN`) | the leaf | not a child of 0x23408A any more: `absent=1`, the mod's place for it holds, and our own leaf shows the layout too |
 | a mod that changes the class forms 0x2EDF21, 0x2EDF22, 0x276640 or a body's climate keywords | | the keywords are read as loaded; a changed form is not followed, `esm/verify.py` names it |
+| a mod that overrides `PCM_BlockCreation_General` 0x05B627 | the temple rule | with the same single condition it is edited as loaded (ShatteredSpace.esm does that). Any other shape: `LS temple rule skip why=`, the mod's rule holds and there is no empty ground around temples; `esm/verify.py` on the list profile says which |
+| a mod that hangs content under 0x1F9BA1, under a parent of its own, or under the quest and scan roots | | not covered by the temple rule: it can stand near a temple. `esm/verify.py` names new branches under 0x05B625 |
 | a mod that adds a child to 0x2CCF39 without `PRVN` | a third head under that parent | INFERRED harmless (SFBGS00D.esm does it under 0x23408A); `esm/verify.py` lists the children of 0x2CCF39 on both list profiles |
 | a mod with a new record type that tests one of the three `CNDF` | | `esm/verify.py` fails until the type is added to the table of 9.1 on purpose |
 
@@ -769,7 +781,8 @@ The row "comparison 4 is `<`" of revision 1 is dropped with its use. The rows fr
 6. `LoadTest`: READY with 23 seats (24 in the dev DLL): the 20 of the groundwork, `R1` and `R2` of its fix, and T1; a changed byte at T1 refuses `S-presence` only, and then no system item is edited, no leaf is taken out **and both gates stay 0**; `S-save` refused refuses `S-presence`; **`S-reset` refused refuses `S-save` and with it `S-presence`**; the stand-in's block creation call sees the written quotas. **"reload" (review 4 #1):** the stand-in game lands once (quotas written, gates 1/1, 26 leaves out, nine items edited), then calls through `R1`, **frees every stand-in form, fills the freed memory with 0xDD and makes all of them again at other addresses, vanilla (items with function 860, 116 children, gates 0)**, calls through `R2`, and lands again without one run of the task in between. Passes when: no byte of the freed blocks was read or written (the stand-in keeps them mapped and compares); the second landing shows the written quotas, `gate=1/1`, `taken=26` and `written=9` a second time with `load=2`, `base=186`; a landing made between `R1` and `R2` calls the original and writes nothing. The same with our file at another index behind `R2`, and with our file gone (nothing written, one line). **The test must fail when `Drop` does nothing, when `Load` is not called in `R2`, and when the thunk drops its epoch test** (three mutations, shown).
 7. Spine: the four new rows; `closed=` is 6 (16); traits and class per body from stand-in keyword lists; a Niira row fails `tables.py --check`.
 8. `esm/verify.py`: stage "A"; 0x000901 present and not in `GOGL`; the two options against `SettingLimits.h`; the `CNDF` 0x000807 against the rows; **the test of 5.2**; **users of the three `CNDF` per record type**, compressed records read: 0x1C3FB6 only from `WRLD`, `QUST`, `PCBN`, `PCCN`; 0x24F5B4 only from `QUST`, `SMBN`; 0x19B983 only from `QUST`; the counts of 0.5 for the official files. A new type fails. **The marks of 0.6:** 0x1EF941 on exactly 26 systems of Starfield.esm and on the planet locations 0x01A8AA and 0x01B202; 0x0CC6C3 on `SSerpentis` and `SNarion_PNiira` and on neither of them 0x1EF941. **Our branches and their leaves: the tests of section 4**; both gate globals are constant and 0; the class counts of 0.15; the ESM overrides no record. `tables.py --check` with the checks of 5.1.
-9. Each new test fails when its code is broken on purpose (the coder shows one mutation per file; for 5.2: the Kryx row removed; for the kinds: one settler keyword removed from `[kinds]` must fail the counts; for the settler table: two classes swapped).
+9. The temple rule: 15.5. `Gate` (the three stores in order, each refusal, our form), the files, `verify_presence.py`, `HostTestPresenceSeats`, `LoadTest`.
+10. Each new test fails when its code is broken on purpose (the coder shows one mutation per file; for 5.2: the Kryx row removed; for the kinds: one settler keyword removed from `[kinds]` must fail the counts; for the settler table: two classes swapped).
 
 ### 9.2 The automated new-game run (dev build, the rig of `_local/W6-RUN.md`; logs only; **needs marth's go**)
 
@@ -826,6 +839,22 @@ Part C, a third start with `bSiteBranch=0`:
 |---|---|---|
 | KA15 | Mars, defaults | `LS presence branch=sites off (dev)`, `branch=settlers off (dev)`, `gate=0/0`, no line `settler leaves taken`; **36.0** sites per full landing area, built places 3: our branches add nothing when their gates are 0 (the proof `PLAN-STARTER.md` 2.2 asks for), and KA2's other ten sites are ours |
 | KA16 | Europa, `chances=min` | firm 18 exactly; `W` 0, `S` 0; **built places at most 3** (`V` 2 + `D` 1 are the quotas, so no luck can pass it on a correct build). So KA7a's ten are our branches', and the floor holds without them |
+
+Part D, the empty ground around temples (section 15); the rule is on in parts A to C as well. Dev ini keys, plain lines of `LivingStarfield-test.ini`: `bTempleClear=0` (`LS temple rule off (dev)`), `uTempleKeyword=<form id, hex>` (stands in our form in the place of 0x20C59F, in memory; `LS temple rule asks for keyword=`). `general=` and the other counts of KT4 come from the line of 15.4, stage A4b.
+
+| Check | Step | Passes when |
+|---|---|---|
+| KT0 | start | `LS temple rule written=1 r=1500 load=1`, and again at every `load=<n>` of KA8a to KA8c |
+| **KT1** (first; no temple needed) | Mars spot A, `uTempleKeyword=001A5468` (`LocTypeOE_Keyword`: 311 `LCTN`, no node, the same class as the temple's keyword, DATA) | after the first site whose location carries it, no General site of that call within 1,500 m of it; fewer than 46 sites. If nothing changes, the rule is not seen: stop. To tell nesting from visibility, a dev write of `861(keyword) > 1500` straight into General's item |
+| KT2 | KA2 to KA16 unchanged | every exact number holds with the rule on (the FLT_MAX case); `DT block ms` on Mars with `bTempleClear=0` and 1 listed; more than 1.25 times goes to marth |
+| KT3 | a temple, rule off | one `DT site` whose `src` is a temple world; its order, distance to ship, neighbors. No temple: the reading of how a temple is placed is wrong, stop |
+| KT4 | the same save and spot, rule on | `general=0` in every block line; inside R only the layouts 2664D2, 20B49A, 2664D3 |
+| KT5 | KT3 against KT4 | sites per landing area, per branch, `W` and `S`, with the shortfall under 18. Reported, with no pass number |
+| KT6 | leave, land again; then quit to menu, load, land | no second temple, no new General site inside R, the old sites still there, `written=1` again |
+| KT7 | land 3 to 4 km from the marker first, then at it; once 8 km or more away | how many sites stand inside R (sites first; stored temple). Reported |
+| KT8 | marth stands at the temple (9.4 step 8) | his judgment of the width |
+
+Reaching a temple without a person is UNKNOWN (15.6). KT1 and KT2 need none.
 
 ### 9.3 What only the run can settle
 
@@ -1096,7 +1125,7 @@ Item 3 is the exact complement of the temple's own lower limit. It closes the re
 | `native/src/presence/PresenceSeats.cpp:346` | call `EditClear(index)` after `EditSystems(records)` |
 | `native/src/presence/PresenceSeats.cpp:402` | the look and rewrite in `AfterReset` |
 | `native/src/presence/PresenceSeats.h` | the private declaration |
-| `native/src/core/PresenceRows.cpp` | two rows: 861's registration with handler 0xBF6620 (not read by me; derive it as the 837 rows were), and 0xBF6647 "the answer starts at FLT_MAX" (derive the bytes) |
+| `native/src/core/PresenceRows.cpp` | three rows, derived by the coder as the 837 rows were: 861's registration (0xE17FA) with handler 0xBF6620 (0xE1856), and 0xBF6647 "the answer starts at FLT_MAX" (section 6) |
 | Dev, stage A4b: `dev/DevTable.cpp`, `dev/DevSeats.cpp`, `dev/DensityTest.cpp`, `tools/density_report.py` | 15.4 |
 | `Docs/PLAN-ALPHA.md` | section 4 gets the row for 0x000809; sections 7, 8 and 9 get what is below |
 
@@ -1134,19 +1163,9 @@ Item 3 is the exact complement of the temple's own lower limit. It closes the re
    - No byte of freed forms is touched.
    - Mutation: remove the call in `Load`.
 
-### 15.6 Run checks (9.2, part D; rule on by default in parts A to C)
+### 15.6 Run checks
 
-| Check | Step | Passes when |
-|---|---|---|
-| KT0 | start | `LS temple rule written=1 r=1500 load=1`, and again at every `load=<n>` of KA8a to KA8c |
-| **KT1** (first; no temple needed) | Mars spot A, `uTempleKeyword=001A5468` (`LocTypeOE_Keyword`: 307 `LCTN`, no node, the same class as the temple's keyword, DATA) | after the first site whose location carries it, no General site of that call within 1,500 m of it; fewer than 46 sites. If nothing changes, the rule is not seen: stop. To tell nesting from visibility, a dev write of `861(keyword) > 1500` straight into General's item |
-| KT2 | KA2 to KA16 unchanged | every exact number holds with the rule on (the FLT_MAX case); `DT block ms` on Mars with `bTempleClear=0` and 1 listed; more than 1.25 times goes to marth |
-| KT3 | a temple, rule off | one `DT site` whose `src` is a temple world; its order, distance to ship, neighbors. No temple: TEMPLES section 2 is wrong, stop |
-| KT4 | the same save and spot, rule on | `general=0` in every block line; inside R only the layouts 2664D2, 20B49A, 2664D3 |
-| KT5 | KT3 against KT4 | sites per landing area, per branch, `W` and `S`, with the shortfall under 18. Reported, with no pass number |
-| KT6 | leave, land again; then quit to menu, load, land | no second temple, no new General site inside R, the old sites still there, `written=1` again |
-| KT7 | land 3 to 4 km from the marker first, then at it; once 8 km or more away | how many sites stand inside R (sites first; stored temple). Reported |
-| KT8 | marth stands at the temple (9.4 step 8) | his judgment of the width |
+KT0 to KT8: section 9.2, part D.
 
 **Reaching a temple unattended: UNKNOWN.** Probe, in this order:
 1. Console start of `MQ_TempleQuest_01` 0x0854E8, then travel to its marker.
@@ -1182,3 +1201,11 @@ KT1 and KT2 need none of this.
 1. A new temple instance answers for 0x20C59F within the same call (15.1; only the `+0x388` link is INFERRED). KT1 settles it.
 2. The ring is not absolute: a stored temple, sites first, quest and scan roots. Sizes are UNKNOWN (KT7); the quest and scan roots would need the same edit on their own parents, whose shapes were not read.
 3. The floor and the cost near temples are SIM or UNKNOWN, and there is no proven unattended route to a temple.
+
+### 15.10 Stage A4a as built (30 December 2026)
+- **Two more leaves hold a temple worldspace:** 0x0C0BF9 (`SB002TempleWorld`, the quest root, `PCM_StarbornTemple_BarrettQuest_RequestNode`) and 0x1140F0 (`SB001TempleWorld`, a test branch under `PCM_BlockCreation_GeneralDebug` 0x2ABFEC, shut by two globals that are 0). Neither is under 0x05B627.
+- `[temple]` also lists the 16 worldspaces (`worlds`): `kTempleWorlds` comes from there, `verify_presence.py` holds it against the game.
+- Three rows in `PresenceRows.cpp`, not two: function and handler are apart, as for 837.
+- `esm/verify.py`: the record counts and the reserved blocks, which it writes again on its own.
+- `LocTypeOE_Keyword` (KT1) is on 311 locations of the official files (260 of Starfield.esm, 40 of ShatteredSpace.esm, 9 of SFBGS00D.esm, 2 of SFBGS050.esm) and on no node, not on 307.
+- The dev keys are here; the seat `T1r` and its line (15.4) are A4b.
