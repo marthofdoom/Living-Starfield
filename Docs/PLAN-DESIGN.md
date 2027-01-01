@@ -46,6 +46,11 @@ A and B can run side by side. C needs A and B. D is written beside C from this p
 - **Versions** (marth: "ship previous generator code, log what version a site is generated with, reuse the seed on the correct one"). A site is its seed plus the
   version that made it. Each released version stays in the mod, rules and room library together, frozen; that replaces V-b and the file of layouts in PLAN-PROCGEN 5.3
   (it is V-a there). So the core gets a version number and one entry point per version from the start, and the library file is kept small.
+- **Storytelling belongs to the generator** (marth: "the environmental storytelling is still missing, we ran the massive passes on it already"). G-LOOT-11 to 23,
+  STORY-DESIGN 3.4 to 3.6. Two parts: **traces** (things, damage, bodies, barricades, wall writing) are planned with the site, in C++; **texts** follow with the bank.
+  Order: a short history of the site is drawn from seed, holder and state; then layout, people and furniture; then its events get rooms and places. The layout hands over
+  the rooms every player must pass, the spots on furniture, and four places of its own (wall strip, sealable door, free floor, yard). Site file: `history: [{event, age, who}]`,
+  `traces: [{event, room, pos, kind}]`. Check G15: every trace has a cause, an age that fits, a surface to stand on, and leaves the way free.
 - **Look at the old generator first.** Its C++ core (`graph`, `content`, `validate`, `concept`) already had loops, levels, two routes to the boss, traps, gates,
   the shares of fights and quiet rooms, and checks for them, on gray-box modules. The new plan says for each part: keep and feed with room cards, or write anew, and why.
 - **Docs/RULES.md** lists every settled rule with its source, the check that proves it and its state. A plan, brief or review for the generator names the

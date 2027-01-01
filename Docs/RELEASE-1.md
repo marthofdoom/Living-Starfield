@@ -13,7 +13,7 @@ marth, 2026-12-31: "The first release needs all of them, and all of the lite fea
 | 3 | The site generator: all rules, all sizes, science and medical, then military, then the other types | RULES, PLAN-DESIGN, SITE-TYPES | being planned anew |
 | 4 | Our sites made in the game from a seed; earlier generator versions shipped along | PLAN-PROCGEN 7; G-TECH-4, 5 | not built |
 | 5 | Loot with a purpose, quick jobs, clues, leads, reinforcements from outside | FACILITIES-DESIGN 4 | designed |
-| 6 | Story of each place: documents, traces, chapters, text bank with its gates | STORY-DESIGN | designed; no layout on request in Lite (G-LOOT-12) |
+| 6 | Story of each place. Traces without words: planned with the site by the generator (G-LOOT-19 to 23). Texts: documents, chapters, text bank with its gates | STORY-DESIGN; PLAN-DESIGN 0.1a | researched and designed, in no generator yet; no layout on request in Lite (G-LOOT-12) |
 | 7 | Holders, condition, history and growth of sites | RULES 5.9, 5.12 | designed |
 | 8 | The war: supply, fighting, knowledge, command, people and money, home systems, winning, donations | WAR-DESIGN 1 to 5 | designed and simulated; Armada cap and several fronts to be simulated |
 | 9 | House Va'ruun and the Terran Armada as sides, where their content is installed | WAR-DESIGN; rulings of 2026-12-30 and 31 | rulings taken, no build plan |

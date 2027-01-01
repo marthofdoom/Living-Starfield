@@ -19,10 +19,10 @@ their logs.
 |---|---|
 | Met | 13 |
 | Partly | 33 |
-| Not met | 83 |
+| Not met | 88 |
 | Not yet built | 101 |
 | Void | 9 |
-| All | 239 |
+| All | 244 |
 
 - **Met:** the new generator or the demo does it, and a check proves it. The code is on branches, not in main yet.
 - **Partly:** a part is done or checked; the row says which. No rule for gates or hidden rooms counts as more, because marth rejected the planner
@@ -36,7 +36,7 @@ WAR-DESIGN, DD = DESIGN, each with its section; "ruling of <date>" = marth's own
 the decision tables marth accepted on 2026-12-22. *Settled by:* "marth" = his ruling or his yes to that very question; "plan" = a number or detail in a plan he accepted
 as a whole; such a number may be measured anew, but not dropped. *Check:* `file:name`; "old" = it exists only for the generator that is being
 replaced. *Step:* the step of PLAN-DESIGN 0.1 that will meet it, or "later". "Later" still means before the first release, which needs every rule (marth 2026-12-31, `RELEASE-1.md`). **A star means that PLAN-DESIGN doesn't name the rule yet: it has to
-be added to that step.** There are 70 such rules.
+be added to that step.** There are 75 such rules.
 
 Words: a *room card* is one whole vanilla room, ready to be set down. A *gate* is a door locked by a color. The *planner* decides which rooms go where. The
 *boss* is the person in charge. Working rules for agents (asking before the game is started, where findings are saved) are not listed here.
@@ -267,6 +267,11 @@ Not rules. Whoever needs one asks first.
 | G-LOOT-16 | What the story locks away has the lowest lock, or can be looked into. | marth 2026-12-22 (SD14) | SD 15 | none | not yet built | later |
 | G-LOOT-17 | Never: sexual violence, harm to children, suicide as method, real politics or religion, slurs. | marth 2026-12-22 (SD16) | SD 15 | none | not yet built | later |
 | G-LOOT-18 | Only original text; nothing copied from any game. | marth 2026-12-22 | ruling of 2026-12-22; SD 6.4 | none | not yet built | later |
+| G-LOOT-19 | Rooms tell what happened without words: every trace has a cause in the site's history and an age, and stands where it would be. | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.4 | none | not met: in no step of PLAN-DESIGN | C* |
+| G-LOOT-20 | One trace per room carries the story; the rest is ordinary furnishing that fits its purpose. | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.4 | none | not met: in no step of PLAN-DESIGN | C* |
+| G-LOOT-21 | Bodies are never posed: each lies as its death left it, with the things of its last moment. | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.4 | none | not met: in no step of PLAN-DESIGN | C* |
+| G-LOOT-22 | Within the first third of the rooms every player must pass, something is visibly wrong; what explains it lies at or after 70% of them, never only in a hidden room. | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.6 WO1, WO4 | none | not met: in no step of PLAN-DESIGN | C* |
+| G-LOOT-23 | Cause and outcome of the main event can both be found, each by two kinds of evidence (text, thing, behavior). | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.5 CR6 | none | not met: in no step of PLAN-DESIGN | C* |
 
 ### 5.8 Traps
 
