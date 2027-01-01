@@ -136,31 +136,27 @@ researched drops out of the work. `tools/check_rules.py` fails when a section ha
 | PLAN-DENSITY-CHANCES | 9. Minimal declarations (READ unless marked) | none: engine fact |  |
 | PLAN-DENSITY-CHANCES | 10. Stage order after this plan | none: history | the stages that followed have plans of their own |
 | PLAN-DESIGN | For marth, in plain words | PLAN-DESIGN, G-TECH-21 |  |
-| PLAN-DESIGN | 0. Revision 2 (2026-12-31): this section wins over everything below | PLAN-DESIGN |  |
-| PLAN-DESIGN | 0.1 Order of work | PLAN-DESIGN | the steps A to F and P1, P2 that the register names |
-| PLAN-DESIGN | 0.1a Settled rules win (marth: "Make sure nothing weve settled on is skipped again") | PLAN-DESIGN, RULES 2 |  |
-| PLAN-DESIGN | 0.2 Build order of `assemble.py` (replaces 2.3) | PLAN-DESIGN |  |
-| PLAN-DESIGN | 0.3 Gates and keys (marth; rules of PLAN-PROCGEN 4.1 step 6 and V4) | G-GATE-1 to 21, G-HIDE-1, G-HIDE-7, G-HIDE-8, G-LOOK-6 to 7, G-LOOK-11 |  |
-| PLAN-DESIGN | 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules) | G-LIFE-1 to 6, G-GUARD-1 |  |
-| PLAN-DESIGN | 0.5 Guards (measured: 558 living people in 89 vanilla dungeons) | G-GUARD-2 to 3, G-GUARD-9, G-GUARD-19, G-LOOT-4 |  |
-| PLAN-DESIGN | 0.6 Checks added to D1 to D6 (each with a planted fault) | G-LOOK-9, PLAN-DESIGN |  |
-| PLAN-DESIGN | 0.7 Site file, format 2, additions | PLAN-DESIGN | format of the site file |
-| PLAN-DESIGN | 0.8 Corrected facts | none: history |  |
-| PLAN-DESIGN | 1. What belongs together in vanilla (RAN) | none: engine fact | measured |
-| PLAN-DESIGN | 2. How a site is thought up | PLAN-DESIGN |  |
-| PLAN-DESIGN | 2.1 Data made by scripts (may carry vanilla names; rules and code may not) | PLAN-DESIGN |  |
-| PLAN-DESIGN | 2.2 `program.toml`: new tables (existing `[[size]]` slot lists are replaced; `[parents]`, `[limits]`, `[geometry]` stay) | PLAN-DESIGN | its sizes, people per work room and lack of loops are void: G-SIZE-1, G-GUARD-1, G-WAY-1 |
-| PLAN-DESIGN | 2.3 `assemble.py`: the new build order (replaces `Builder.hub`, `Builder.slots`, the loop of `Builder.build`) | none: void | 0.2 of the plan replaces it |
-| PLAN-DESIGN | 3. View pairs and groups | G-LOOK-10 to 11 |  |
-| PLAN-DESIGN | 4. The library | PLAN-DESIGN, G-SIZE-35 |  |
-| PLAN-DESIGN | 4.1 What is missing (RAN; usable = agreed name, whole, Starfield.esm, science kit set, navmesh accepted: 120 cards) | PLAN-DESIGN, G-SIZE-35 |  |
-| PLAN-DESIGN | 4.2 Cheapest ways to get rooms, in order | PLAN-DESIGN, G-SIZE-35 |  |
-| PLAN-DESIGN | 4.3 Corridor grammar: checked | PLAN-DESIGN, G-WAY-1 |  |
-| PLAN-DESIGN | 5. Living quarters | G-LIFE-1 to 6 | its counts are void |
-| PLAN-DESIGN | 6. Checks (`check_site.py`, all hard, each with a planted fault that must be caught) | PLAN-DESIGN, G-LOOT-4 to 5 |  |
-| PLAN-DESIGN | 7. Order of work | none: void | 0.1 of the plan replaces it |
-| PLAN-DESIGN | 8. Least sure of | none: method |  |
-| PLAN-DESIGN | 9. Questions | none: history | answered |
+| PLAN-DESIGN | 1. What decides the plan | PLAN-DESIGN | findings the order rests on |
+| PLAN-DESIGN | 2. The order of planning | PLAN-DESIGN, G-SIZE-30 |  |
+| PLAN-DESIGN | 2.1 Program (stage 2) | G-SIZE-1, G-SIZE-3 to 4, G-GATE-2 to 3, G-HIDE-1, G-HIDE-12, G-WAY-10 |  |
+| PLAN-DESIGN | 2.2 Frame (stage 3) | G-WAY-1, G-WAY-3 to 6, G-GATE-1 to 12, G-HIDE-3, G-HIDE-5 to 6, G-GUARD-11 to 14, G-SIZE-5, G-SIZE-7 |  |
+| PLAN-DESIGN | 2.3 Ways (stage 4) | PLAN-DESIGN |  |
+| PLAN-DESIGN | 2.4 Rooms (stage 5) | PLAN-DESIGN, G-TECH-18 |  |
+| PLAN-DESIGN | 2.5 Guidance, people, traps, traces, loot (stages 6 to 10) | G-WAY-13 to 21, G-GUARD-1 to 4, G-GUARD-21, G-LIFE-1 to 6, G-TRAP-1 to 7, G-TRAP-10 |  |
+| PLAN-DESIGN | 2.6 Going back, limits and fallback | G-SIZE-20 to 23 |  |
+| PLAN-DESIGN | 2.7 The probe (RAN) | none: method | numbers of the throwaway probe |
+| PLAN-DESIGN | 3. Corridors, junctions and stairwells from kit pieces | G-WAY-3, G-WAY-6 to 8, G-WAY-24, G-GATE-23, G-HIDE-2 |  |
+| PLAN-DESIGN | 4. The old core: keep, feed with cards, or write anew | PLAN-DESIGN |  |
+| PLAN-DESIGN | 5. Types | G-TYPE-1 to 5, G-DEMO-14 |  |
+| PLAN-DESIGN | 6. Halls | G-SIZE-16, G-SIZE-35, G-LOOK-10 to 11 |  |
+| PLAN-DESIGN | 7. Kits, finish and windows | G-LOOK-6 to 7, G-LOOK-9 |  |
+| PLAN-DESIGN | 8. History and traces | G-LOOT-19 to 23, G-LOOT-33, G-LOOT-48, G-DEMO-11 to 13 |  |
+| PLAN-DESIGN | 9. Versions | G-TECH-5, G-TECH-22 |  |
+| PLAN-DESIGN | 10. Site file, format 3 | PLAN-DESIGN | format of the site file |
+| PLAN-DESIGN | 11. Steps | PLAN-DESIGN | the steps S1 to S11 that the register should name |
+| PLAN-DESIGN | 12. Questions for marth | RULES 3 | five questions to add there |
+| PLAN-DESIGN | 13. Least sure of | none: method |  |
+| PLAN-DESIGN | 14. The rule table | PLAN-DESIGN | one row per rule in force |
 | PLAN-GENERATOR | Summary for marth | G-SIZE-16, G-SIZE-19, G-SIZE-25, G-SIZE-33 |  |
 | PLAN-GENERATOR | 0. What vanilla does (design study, 30 December 2026): this section wins over everything below it | G-SIZE-19, RULES 4 | points nobody answered are in the list |
 | PLAN-GENERATOR | 1. Keep and replace in `procgen/core` | none: history | written for the generator that is being replaced |
@@ -168,7 +164,7 @@ researched drops out of the work. `tools/check_rules.py` fails when a section ha
 | PLAN-GENERATOR | 3. The numbers table | G-SIZE-16, G-SIZE-24, G-SIZE-33 |  |
 | PLAN-GENERATOR | 4. Modules | none: history | the modules of the old generator |
 | PLAN-GENERATOR | 5. Families | G-TYPE-2, G-SIZE-38 |  |
-| PLAN-GENERATOR | 6. Steps | none: void | PLAN-DESIGN 0.1 is the order now |
+| PLAN-GENERATOR | 6. Steps | none: void | PLAN-DESIGN 11 is the order now |
 | PLAN-GENERATOR | 7. The rebuild test | G-SIZE-27 |  |
 | PLAN-GENERATOR | 8. Risks, traps, and how this avoids sixteen rounds | none: method |  |
 | PLAN-GENERATOR | 9. Decisions | G-TYPE-5, G-SIZE-25, G-SIZE-33, G-SIZE-16 |  |
@@ -201,13 +197,13 @@ researched drops out of the work. `tools/check_rules.py` fails when a section ha
 | PLAN-LANDING | 6.5 Not chosen | none: method | how a test lands without a player; not in the release |
 | PLAN-LANDING | For GAME-FACTS | none: engine fact |  |
 | PLAN-PLAYABLE | For marth, in plain words | none: history |  |
-| PLAN-PLAYABLE | 0. Order, and why | none: void | PLAN-DESIGN 0.1 is the order now |
+| PLAN-PLAYABLE | 0. Order, and why | none: void | PLAN-DESIGN 11 is the order now |
 | PLAN-PLAYABLE | 1. Stage P0: card fix round 3 | none: history | done |
 | PLAN-PLAYABLE | 2. Stage P1: the assembler | none: history | the first assembler; PLAN-DESIGN takes it further |
 | PLAN-PLAYABLE | 2.1 What the cards allow (RAN, `PROBES.md`) | none: engine fact | measured |
 | PLAN-PLAYABLE | 2.2 Files (all new, in the card code's folder `procgen/vanilla/kitplan/`) | none: history |  |
-| PLAN-PLAYABLE | 2.3 `program.toml` | none: void | PLAN-DESIGN 0.2 replaces them |
-| PLAN-PLAYABLE | 2.4 Algorithm | none: void | PLAN-DESIGN 0.2 replaces them |
+| PLAN-PLAYABLE | 2.3 `program.toml` | none: void | PLAN-DESIGN 2 replaces them |
+| PLAN-PLAYABLE | 2.4 Algorithm | none: void | PLAN-DESIGN 2 replaces them |
 | PLAN-PLAYABLE | 2.5 Site file (`site-<kit set>-<size>-<seed>.json`, format 1) | PLAN-DESIGN | format 1; the plan adds to it |
 | PLAN-PLAYABLE | 2.6 Checks (`check_site.py`; all hard) | G-TECH-18, PLAN-DESIGN |  |
 | PLAN-PLAYABLE | 3. Stage P2: into the game as cells of our plugin | PLAN-PLAYABLE, G-TECH-1 | cells in a plugin are for the test only |

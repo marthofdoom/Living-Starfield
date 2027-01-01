@@ -26,11 +26,11 @@ GOOD = """# Rules
 
 | Id | Rule | Settled by | Source | Check | State | Step |
 |---|---|---|---|---|---|---|
-| G-SIZE-1 | One. | marth 2026-12-31 | P 4.1 | `judge.py:C1`, old `old.cpp:checkOne` | met | C |
-| G-SIZE-2 | Two. | plan 2026-12-22 | P 4.1 | old `old.cpp:checkOne` | partly: only the old one | C* |
-| G-GATE-1 | Three. | marth 2026-12-22 (D1) | P 4.1 | none | not met: nothing tests it | P2 |
+| G-SIZE-1 | One. | marth 2026-12-31 | P 4.1 | `judge.py:C1`, old `old.cpp:checkOne` | met | S3 |
+| G-SIZE-2 | Two. | plan 2026-12-22 | P 4.1 | old `old.cpp:checkOne` | partly: only the old one | S4 |
+| G-GATE-1 | Three. | marth 2026-12-22 (D1) | P 4.1 | none | not met: nothing tests it | S4 |
 | G-GATE-2 | Four. | marth 2026-12-22 | P 4.1 | none | not yet built | later |
-| G-GATE-3 | Five. | marth 2026-12-22 | P 4.1 | none | void: replaced by G-GATE-1 | C |
+| G-GATE-3 | Five. | marth 2026-12-22 | P 4.1 | none | void: replaced by G-GATE-1 | S3 |
 """
 
 DOCS = {
@@ -52,9 +52,9 @@ PLAN = """# Plan
 
 | Rule | Step | Check |
 |---|---|---|
-| G-SIZE-1 | C | `judge.py:C1` |
-| G-SIZE-2 | C | `judge.py:C2`, not written yet |
-| G-GATE-1 | P2 | `judge.py:C3` |
+| G-SIZE-1 | S3 | `judge.py:C1` |
+| G-SIZE-2 | S3 | `judge.py:C2`, not written yet |
+| G-GATE-1 | S4 | `judge.py:C3` |
 | G-GATE-2 | after the layout | none |
 """
 
@@ -158,7 +158,7 @@ class Planted(unittest.TestCase):
         self.caught('| not yet built |', '| nearly |', 'is no state')
 
     def test_an_unknown_step(self):
-        self.caught('| P2 |', '| P9 |', 'is no step')
+        self.caught('replaced by G-GATE-1 | S3 |', 'replaced by G-GATE-1 | P9 |', 'is no step')
 
     def test_nobody_settled_it(self):
         self.caught('marth 2026-12-22 (D1)', 'somebody', 'who settled it')
@@ -205,13 +205,13 @@ class Planted(unittest.TestCase):
 
     def test_a_plan_with_a_hole(self):
         for old, new, reason in (
-                ('| G-SIZE-2 | C | `judge.py:C2`, not written yet |\n', '', 'G-SIZE-2 is left out'),
+                ('| G-SIZE-2 | S3 | `judge.py:C2`, not written yet |\n', '', 'G-SIZE-2 is left out'),
                 ('| G-GATE-2 | after the layout | none |\n', '', 'G-GATE-2 is left out'),
-                ('| G-GATE-1 | P2 |', '| G-GATE-1 | after the layout |', "G-GATE-1 can't wait"),
-                ('| G-GATE-1 | P2 |', '| G-GATE-1 | - |', 'G-GATE-1 has no step'),
+                ('| G-GATE-1 | S4 |', '| G-GATE-1 | after the layout |', "G-GATE-1 can't wait"),
+                ('| G-GATE-1 | S4 |', '| G-GATE-1 | - |', 'G-GATE-1 has no step'),
                 ('`judge.py:C3`', 'somebody looks', 'G-GATE-1 has no named check'),
                 ('| after the layout |', '| PLAN-PEACE |', 'G-GATE-2 has no named check'),
-                ('| G-GATE-1 | P2 |', '| G-GATE-1 |', 'a row has rule')):
+                ('| G-GATE-1 | S4 |', '| G-GATE-1 |', 'a row has rule')):
             code, faults = self.plan(old, new)
             self.assertEqual(code, 1, new)
             self.assertIn(reason, faults[0])
