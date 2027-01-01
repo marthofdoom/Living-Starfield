@@ -24,6 +24,13 @@ or a review, **GUESS** = assumed, with the step that proves it.
    guidance, people and traps, then traces and readable notes. The public page is updated once, when notes and traces are in.
 6. **Nothing settled is left out:** section 14 lists all 293 rules in force with the step that builds each and the check that proves it.
 
+## Rulings after this version (marth, 2026-12-31). They win over every line below
+
+- **Another style only behind a colored gate** ("Only the locked doors"), never at a stair, a plain door or the living block (G-LOOK-7). Changes 2.2 point 7, 3 rule 3, 7, question 1.
+  Nobody behind a gate has a bed (G-LIFE-4), so living rooms stand in the open part in the site's own style. The rates in 2.7 with "any, one per area" don't hold for this; they are measured again.
+- **Large rooms as in vanilla** ("match vanilla, id expect more big rooms in military and factory than science"): number per site and repeats over sites by type (G-SIZE-16, 35),
+  measured in S2. No fixed 8%. Answers question 2.
+
 ## 1. What decides the plan
 
 | Finding | Mark |
@@ -693,3 +700,5 @@ Step "after the layout" = before the first release, by the plan that takes that 
 | G-DEMO-12 | S8 | `aitest.js:traces` |
 | G-DEMO-13 | S8 | `aitest.js:history` |
 | G-DEMO-14 | S1 | `aitest.js:types` |
+| G-LOOT-49 | after the layout | |
+| G-LOOT-50 | after the layout | |

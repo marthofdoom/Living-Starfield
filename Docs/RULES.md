@@ -27,9 +27,9 @@ their logs.
 | Met | 13 |
 | Partly | 33 |
 | Not met | 105 |
-| Not yet built | 142 |
+| Not yet built | 144 |
 | Void | 9 |
-| All | 302 |
+| All | 304 |
 
 - **Met:** the new generator or the demo does it, and a check proves it. The code is on branches, not in main yet.
 - **Partly:** a part is done or checked; the row says which. No rule for gates or hidden rooms counts as more, because marth rejected the planner
@@ -50,24 +50,13 @@ Words: a *room card* is one whole vanilla room, ready to be set down. A *gate* i
 ## 2. What the newest plan and code break or leave out, worst first
 
 The corrections that stood here are in PLAN-DESIGN version 3, which has a step and a check for every rule in force; `check_rules.py --plan Docs/PLAN-DESIGN.md` proves it.
-117 rules are marked "after the layout" there. They need plans of their own before the first release (`RELEASE-1.md`).
+119 rules are marked "after the layout" there. They need plans of their own before the first release (`RELEASE-1.md`).
 
 ## 3. To ask marth
 
-| # | Question | What speaks for which | Recommendation |
-|---|---|---|---|
-| 1 | Is the raid on a faction's home in the first release? | `DESIGN.md` 5c describes it and `RELEASE-1.md` lists it (row 13). On 2026-12-23 total victory, home raid and the scattered faction went to the full mod, and a home system almost never falls (`WAR-DESIGN.md` 5.5). On 2026-12-20 it was a setting that stays locked. | Full mod. The first release ends a war by pushing a side back to its home (`WAR-DESIGN.md` 5.7). |
-| 2 | May a site have a single "alarm and lockdown" as a story event? | SD13 names it among the first three live events; on 2026-12-30 a rising alarm was rejected (G-GUARD-7). | Leave it out. Start with the captive and the repair. |
-| 3 | May the story of a site be stored? | G-TECH-5: no finished plan is stored. STORY-DESIGN 2.1 stores the events and the plan of each text, about 1 KB a site. | Store only what happened in the campaign. Everything older, and all texts, come again from seed and version. |
-| 4 | How much news of the war reaches the player? | Asked in `PRESENCE-TIMESCALE.md` 10, never answered. | All changes near places they have visited, told at the hubs they return to, with the delay of a ship. |
-| 5 | How does the player hand over a donation? | Open in `WAR-DESIGN.md` 5.8. | A terminal at the mine or factory; the war fund at mission boards. |
-| 6 | Are our own Trackers Alliance missions part of the first release? | On 2026-12-20: leave room for them. Ids are reserved, nothing is designed. | After the first release. |
-| 7 | What does the fall of the Unifier change for the Terran Armada? | Open since 2026-12-31, when it became a side of its own. | It loses part of its limit of units until it holds new robot works. |
-| 8 | May a complex take areas in other styles behind a door, while its own style has too few rooms? | Science rooms alone fill no complex today (PLAN-DESIGN 2.7). "At most 2 kits per site" was proposed, never settled. | Yes: one style per area, a change only at a threshold. |
-| 9 | May repeats of large rooms go over 8% of sites for now (G-SIZE-35)? | A type needs 100 to 125 large or important rooms for 8%; science has 13. | Keep 8% as the target, report the real share with every batch. |
-
-Answered on 2026-12-31: people per room in clusters (G-GUARD-1), the dead (G-HOLD-1), loops over two levels (G-WAY-4), versions
-of the generator instead of stored plans (G-TECH-5).
+Nothing open. Answered on 2026-12-31: people per room in clusters (G-GUARD-1), the dead (G-HOLD-1), loops over two levels (G-WAY-4), versions of the generator
+instead of stored plans (G-TECH-5), other styles only behind colored gates (G-LOOK-7), repeats as in vanilla (G-SIZE-35), what is saved of a story (G-LOOT-49), no alarm
+(G-LOOT-50). Outside the generator, in RELEASE-1.md: home raids, war news, donations, the Armada after the Unifier, Trackers missions.
 
 ## 4. Proposed, never settled
 
@@ -127,7 +116,7 @@ Not rules. Whoever needs one asks first.
 | G-SIZE-32 | Nothing is conjured: a feature is there only if the building would have it. | marth 2026-12-22 | ruling of 2026-12-22; P R6 step 7 | none | not yet built | S3 |
 | G-SIZE-33 | Where the vanilla measurement is unreliable, rules of interior design decide. | marth 2026-12-30 | ruling of 2026-12-30; PG 9 C | none | not yet built | S10 |
 | G-SIZE-34 | Inside one site no large room comes twice (three times at most in an ultra) and near-copies don't stand close together. | plan 2026-12-22 | P 4.8 C1, C3 | `check_site.py:C6` | partly: no room twice; near-copies are not looked for | S4 |
-| G-SIZE-35 | Over many sites no large room stands in more than 8% of them (first value). | plan 2026-12-22 | P 4.8 C4 | `check_site.py:over_share` | not met: PLAN-DESIGN allows 12% for a hall and 17% for a room | S6 |
+| G-SIZE-35 | Large rooms repeat over many sites as often as vanilla's do, and a site has as many of them as a vanilla place of its type and size: more in military and factory than in science. | marth 2026-12-31 | ruling of 2026-12-31 | `check_site.py:over_share` | not met: vanilla's shares are not measured; the check has fixed limits | S6 |
 | G-SIZE-36 | A test looks for the seeds that come nearest to each vanilla place and reports how near; such a seed is never given out. | marth 2026-12-23 | ruling of 2026-12-23; P G1.6 | none | not met: in no step of PLAN-DESIGN | S11 |
 | G-SIZE-37 | A site is varied inside: at least 3 steps of room size, 2 of height and 3 moods of light in an area of a facility or larger, and never three rooms in a row with the same depth of view (first values). | plan 2026-12-22 | P 4.8 C2, C6 | old `concept.cpp:conceptPass` | not met: in no step of PLAN-DESIGN | S6 |
 | G-SIZE-38 | Every family of places is compared with its own vanilla places, and at least one real place of each is rebuilt. | marth 2026-12-30 | ST 4 | none | not yet built | later |
@@ -302,6 +291,8 @@ Not rules. Whoever needs one asks first.
 | G-LOOT-46 | Stories are judged by a separate checker that shares no code with the generator, with a planted fault for every check. | plan 2026-12-22 | SD 10.2 | none | not yet built | later |
 | G-LOOT-47 | marth reads twenty finished sites blind before texts for more kinds of sites are written: no technical error, nothing the reader already knows, no contradiction. | marth 2026-12-22 (SD2, SD3) | SD 10.3, 14, 15 | none | not yet built | later |
 | G-LOOT-48 | Already on the first visit a site has a past that can be found in it. Its history decides how much: at some sites only traces, at none nothing. | marth 2026-12-31 | ruling of 2026-12-31; SD 7.1 | none | not met: in no step of PLAN-DESIGN as a must, no check | S8 |
+| G-LOOT-49 | Of a site's story only what happened in the campaign is saved; everything older, and every text, comes again from seed and version. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | later |
+| G-LOOT-50 | No alarm with a lockdown, not even as a single event of the story. The first live events are the captive and the repair. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | later |
 
 ### 5.8 Traps
 
@@ -358,7 +349,7 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-LOOK-4 | Cydonia is a style of its own; UC bases in it follow the Red Devils HQ. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | later |
 | G-LOOK-5 | Spacer sites look vanilla or dirty. | marth 2026-12-20 | ruling of 2026-12-20 | none | not yet built | later |
 | G-LOOK-6 | The kit and the wall finish match within one area. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.3 | none | not met: kits are compared, finishes are not; living rooms may be of another kit anywhere | S4 |
-| G-LOOK-7 | They change only on purpose and only at a threshold, colored gates first. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.3 | none | not met: as G-LOOK-6 | S4 |
+| G-LOOK-7 | They change only on purpose and only at a colored gate; areas of another style lie behind one. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: living rooms may be of another kit anywhere; PLAN-DESIGN 7 also names stairs and doors | S4 |
 | G-LOOK-8 | Void: one kit per site. | plan 2026-12-22 (D15) | P 11 D15 | none | void: replaced by G-LOOK-6, G-LOOK-7 | later |
 | G-LOOK-9 | No window shows the outside of the site. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.6 | none | not met: windows are not looked at yet; the walk-through failed on it | S4 |
 | G-LOOK-10 | What a room looks at and serves belongs to its meaning: a lab over its greenhouse, a control room over what it controls. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | S4 |

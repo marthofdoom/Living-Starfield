@@ -21,7 +21,7 @@ marth, 2026-12-31: "The first release needs all of them, and all of the lite fea
 | 10 | Diplomacy, civilian settlement after peace, threat and desperation | DESIGN 5, 5a, 5b | designed in outline |
 | 11 | Dropships that land where a pilot would | DESIGN 4 | outline, seats not read |
 | 12 | Pledging to a side per system; protection of vanilla standing, in its Lite form | DESIGN 6 | outline |
-| 13 | HQ raid after a faction's last territory falls | DESIGN 5c | outline; open whether it belongs to Lite (RULES 3, question 1) |
+| 13 | Void: HQ raids are in the full mod (marth, 2026-12-31). In Lite a war ends when a side is pushed back to its home | DESIGN 5c; WAR-DESIGN 5.7 | not in Lite |
 | 14 | Starmap overlay | DESIGN 7 | outline |
 | 15 | Smuggling and crime, activity hubs, post-war | FACILITIES-DESIGN 1 to 3 | designed |
 | 16 | What a place gives the player: shops, clinics, bounty offices, a standing with companies, local work from what the place lacks, a mark that lasts, roles to fill, displaced people | FACILITIES-DESIGN 4, 5; research note on roles | designed in outline |
@@ -37,6 +37,10 @@ a faction that moves away after its home falls (the diaspora); giving goods and 
 the full protection of vanilla standing, which needs a call from Starfield Harbinger; new voice lines; sites without end from a live generator, Lite uses a large set of seeds.
 Polish by marth's ruling: Genesis, testing with the Star Wars overhaul (but nothing is hard-coded from the start, G-TECH-13).
 
-**Order:** layout (3) → GitHub demo → contents and the game side (4 to 7) → the war and what shows it (8 to 17), with 1, 2, 18 and 20 finished alongside, then 19, 21 and 22.
+**Answers of 2026-12-31 (marth):** news of the war comes from near places the player has visited, told at the hubs, with the delay of a ship. Donations: a terminal at the mine or factory for
+that place, mission boards for the war fund. The Terran Armada loses part of its unit limit when the Unifier falls, until it holds new robot factories. Our own Trackers Alliance
+missions come after the first release.
+
+**Order:** layout (3) → GitHub demo → contents and the game side (4 to 7) → the war and what shows it (8 to 12 and 14 to 17), with 1, 2, 18 and 20 finished alongside, then 19, 21 and 22.
 **The demo needs row 3 and a part of row 6** (marth 2026-12-31): readable notes and terminals, traces, and a procedural history for every site. That part comes before the demo is
 updated: the first text-bank build (STORY-DESIGN 14, S-2) and the history rules, as the game's own code, with surroundings drawn from the seed. Types that can't be generated yet are greyed out in it (G-DEMO-14). Nothing else below row 3.

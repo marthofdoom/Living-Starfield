@@ -136,6 +136,7 @@ researched drops out of the work. `tools/check_rules.py` fails when a section ha
 | PLAN-DENSITY-CHANCES | 9. Minimal declarations (READ unless marked) | none: engine fact |  |
 | PLAN-DENSITY-CHANCES | 10. Stage order after this plan | none: history | the stages that followed have plans of their own |
 | PLAN-DESIGN | For marth, in plain words | PLAN-DESIGN, G-TECH-21 |  |
+| PLAN-DESIGN | Rulings after this version (marth, 2026-12-31). They win over every line below | G-LOOK-7, G-LIFE-4, G-SIZE-16, G-SIZE-35 |  |
 | PLAN-DESIGN | 1. What decides the plan | PLAN-DESIGN | findings the order rests on |
 | PLAN-DESIGN | 2. The order of planning | PLAN-DESIGN, G-SIZE-30 |  |
 | PLAN-DESIGN | 2.1 Program (stage 2) | G-SIZE-1, G-SIZE-3 to 4, G-GATE-2 to 3, G-HIDE-1, G-HIDE-12, G-WAY-10 |  |
