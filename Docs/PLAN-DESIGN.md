@@ -41,6 +41,10 @@ A and B can run side by side. C needs A and B. D is written beside C from this p
 - **Sizes** are those of PLAN-PROCGEN 4.1: outpost 10 to 14 rooms, facility 18 to 34, complex 38 to 55, ultra 60 to 90, corridors not counted, with that
   table's loops, entrances, levels and key colors. The room numbers of 2.2 below (small 7 to 12 and so on) and "loops 0" are void. small = outpost,
   medium = facility, large = complex.
+- **RULES.md section 2 corrects this plan.** Its right-hand column (20 rows) wins over every line here that says otherwise, until this plan is written anew.
+  No planner code for step C starts before that: the new plan has to cover every rule marked "not met" or "partly" with a step and a check.
+- **Look at the old generator first.** Its C++ core (`graph`, `content`, `validate`, `concept`) already had loops, levels, two routes to the boss, traps, gates,
+  the shares of fights and quiet rooms, and checks for them, on gray-box modules. The new plan says for each part: keep and feed with room cards, or write anew, and why.
 - **Docs/RULES.md** lists every settled rule with its source, the check that proves it and its state. A plan, brief or review for the generator names the
   rules it touches. A rule without a check counts as not met. A step is done only when its rules are met or marth has agreed to leave one open.
 - A number that the library can't reach yet is reported as missing rooms, never lowered in silence.
