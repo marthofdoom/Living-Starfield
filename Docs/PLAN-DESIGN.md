@@ -24,7 +24,7 @@ are part of this plan word for word unless changed here) and marth's decisions o
 | A | **One heart:** KreetBase01/18 (lab hall, four labs, all joined to it). Lent walls, seal test, navmesh of hall and labs. Reserve: DR018ScienceBuilding01/1 | neither seals and joins: windows made solid, no heart, back to marth |
 | B | **Cards:** `fill` by the material flag, `solid` proven by rays, story hooks (R1 finding 5), beds, seats and work spots by keyword, idle spots | |
 | C | **Assembler 2:** purpose "studying", the heart group, a way, living block, glass rule, gates and keys, residents and guards (0.2 to 0.5) | medium under 80% of 1,000 seeds after one fix round: report the failing step |
-| D | **Checks and sheet:** D1 to D6 corrected, G1 to G8 (0.6). First fault to be caught: site file session-1, unchanged | |
+| D | **Checks and sheet:** D1 to D6 corrected, G1 to G9 (0.6). First fault to be caught: site file session-1, unchanged | |
 | E | **Site for the game:** writer (gates, keys, links, markers, location, loot, texts), navmesh, sheet, session list | |
 | F | The machine for all: `groups.py` over all halls, `relations.py`, names, other purposes, corridor grammar, repeats over a batch, large sites | |
 
@@ -56,6 +56,20 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 that looks like the wall around it, with a small hint in a room the player passes, never needed to finish, never a key inside, at most 2 rooms off the
 way, always worth it. Small 0 to 1, medium 1 to 2, large 2 to 3. In our sites: a small dead-end card (storeroom, armory, bedroom) at a joinable opening, closed by
 the plain sibling wall as the push wall. `site.secrets: [{joint, room, hint}]`. The game side (a wall that moves away) and the loot go into step E.
+
+**Kits and finish** (marth: "It also doesnt ensure that the lego sets in use match"; "We can have lego set swaps to add texture, especially through the
+colored doors"). One area (0.3) = one kit and one wall finish. The kit or the finish changes on purpose, and only at a threshold: first choice a colored gate,
+then a load door, a stair to another level, the door of the living block. Never inside a room, never between two rooms that see each other through a window or an
+open doorway. At most one change per gate; the whole site at most 2 kits (small 1, plus the living block's).
+Measured (library of 331 cards, each room's most common wall finish, XLMS): science 50 of 65 rooms plain, 14 finishes; industrial 55 of 148, 49; utility 22 of
+42, 14; commercial 15 of 53, 30. 114 of 308 rooms mix finishes within themselves. The assembler compares kits only, not finishes, and lets living rooms of a science
+site be industrial or commercial anywhere. Card field to add in step B: `finish` (most common XLMS set of the kit's own walls, its share). Assembler (step C):
+pick kit and finish per area. Open: may a room be given another finish by swapping its XLMS? That would widen the choice; try it on one room in the game.
+
+**Window pairs between places** (marth: "not really sure what making our own big recognizable piece, out of an existing big recognizable piece gains us"). The Kreet
+hall is the yardstick and the fallback with a repeat limit, not the goal. Goal: a window of a room from one place looks into a hall from another, same kit
+and finish, sealed by the rays of step A. Science cards with an opening of the windows' class C: over 100 rooms of about 25 places, 35 of them
+large (how many are real windows and seal: not tested). Test this before the machine for all halls (step F). Later: halls of our own from kit pieces.
 
 ### 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules)
 
@@ -113,6 +127,7 @@ do); check G7 fails when a holder fully populates a site it cannot use (planted 
 | G2 areas | a path or a navmesh link crosses a gate; a route has points in two areas | the navmesh joined at a gate |
 | G3 residents | a resident outside the gates lacks bed, work or seat, or one behind a gate lacks a work spot or post; the open barracks have fewer than 2 spare beds while people live behind a gate; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
+| G9 kit and finish | a change of kit or finish at any joint that is no threshold, or across a window or open doorway | one room of a working site replaced by one of another finish |
 | G8 hidden areas | fewer or more than the size allows; one holds a card, a bed that is counted, or lies on the way to a gate, a card or the boss; no hint | the hint removed |
 | G6 number | more or fewer people than state and size allow (robots and turrets: at most a third on top) | five guards added |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
