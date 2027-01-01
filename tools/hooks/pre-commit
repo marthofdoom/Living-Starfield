@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs tools/check_rules.py when a commit touches Docs/ or the script. To switch it on, once per clone:
+#   git config core.hooksPath tools/hooks
+# It reads the documents as they will be committed, so a file that was changed but not added is a fault too.
+git diff --cached --name-only | grep -qE '^(Docs/|tools/check_rules\.py$)' || exit 0
+top=$(git rev-parse --show-toplevel) || exit 1
+copy=$(mktemp -d "$(git rev-parse --absolute-git-dir)/check-rules.XXXXXX") || exit 1
+trap 'rm -rf "$copy"' EXIT
+cd "$top" || exit 1
+git ls-files -z -- Docs | git checkout-index -z --stdin --prefix="$copy/" || exit 1
+python3 tools/check_rules.py --rules "$copy/Docs/RULES.md" && exit 0
+echo 'The commit is stopped: mend the faults above, or add the missing rows to Docs/COVERAGE.md.' >&2
+exit 1

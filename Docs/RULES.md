@@ -12,6 +12,13 @@ their logs.
 4. A later ruling of marth beats an earlier one. The old rule stays here as "void" and names the rule that replaces it.
 5. Whoever settles, builds or breaks a rule changes its row in the same commit. `python3 tools/check_rules.py` must pass: it reads every row, looks
    for every named check in the code, and prints the table of counts with `--counts`.
+6. **Nothing in a document is forgotten.** `COVERAGE.md` has one row for every section of every document here. It says which rules, which row of `RELEASE-1.md`
+   or which plan keeps the section, or why nothing has to. A new section without a row is a fault. The check sees that a row is there, not that it is right: whoever changes
+   a section looks at its row.
+7. **A plan for the generator has a table of all rules,** one row each, with exactly this head: `| Rule | Step | Check |`. *Rule:* the id alone. *Step:* the plan's own step.
+   *Check:* `file:name`, also when it has yet to be written. A rule with step "later" may say `after the layout`, or name the plan that takes it (`PLAN-ALPHA`), with `none` as check.
+   Void rules stay out. `python3 tools/check_rules.py --plan FILE` lists what is missing; a plan with a fault is not accepted.
+8. `git config core.hooksPath tools/hooks`, once per clone, runs the check before every commit that touches `Docs/`.
 
 **Counts**
 
@@ -19,10 +26,10 @@ their logs.
 |---|---|
 | Met | 13 |
 | Partly | 33 |
-| Not met | 88 |
-| Not yet built | 101 |
+| Not met | 105 |
+| Not yet built | 142 |
 | Void | 9 |
-| All | 244 |
+| All | 302 |
 
 - **Met:** the new generator or the demo does it, and a check proves it. The code is on branches, not in main yet.
 - **Partly:** a part is done or checked; the row says which. No rule for gates or hidden rooms counts as more, because marth rejected the planner
@@ -36,7 +43,7 @@ WAR-DESIGN, DD = DESIGN, each with its section; "ruling of <date>" = marth's own
 the decision tables marth accepted on 2026-12-22. *Settled by:* "marth" = his ruling or his yes to that very question; "plan" = a number or detail in a plan he accepted
 as a whole; such a number may be measured anew, but not dropped. *Check:* `file:name`; "old" = it exists only for the generator that is being
 replaced. *Step:* the step of PLAN-DESIGN 0.1 that will meet it, or "later". "Later" still means before the first release, which needs every rule (marth 2026-12-31, `RELEASE-1.md`). **A star means that PLAN-DESIGN doesn't name the rule yet: it has to
-be added to that step.** There are 75 such rules.
+be added to that step.** There are 92 such rules.
 
 Words: a *room card* is one whole vanilla room, ready to be set down. A *gate* is a door locked by a color. The *planner* decides which rooms go where. The
 *boss* is the person in charge. Working rules for agents (asking before the game is started, where findings are saved) are not listed here.
@@ -66,6 +73,8 @@ Words: a *room card* is one whole vanilla room, ready to be set down. A *gate* i
 | 19 | G-TYPE-5 | **Military** is settled as the second family and has no step. | 0.1, step F, add: "then military". |
 | 20 | G-LIFE-7, G-SIZE-2 | **Old text that will mislead a coder:** 2.2 (sizes, loops, 1.5 people per work room), 2.3 step 4, section 5 (people by work rooms, "no mess" for small sites) and D6 (beds for all people) contradict section 0. | Delete these lines instead of overruling them from above. |
 
+| 21 | G-LOOT-33, 41, 48; G-DEMO-11 to 14; G-SIZE-36, 37, 41; G-WAY-24, 25; G-HOLD-16; G-LOOK-24, 25; G-TRAP-10; G-TECH-25 | **Found when every document was gone through (2026-12-31).** 0.1a names G-LOOT-11 to 23 only. Missing: a past in every site on the first visit, an event behind every sealed room, readable notes and a history in the demo, one thing to look at per room, a site that stays sound when a part is damaged. | 0.1a: "G-LOOT-11 to 48". 0.1, step C: every site draws its past, and every sealed, hidden or damaged room gets its event. Step E: notes, terminals, traces and history in the demo. P1: choice of type, families that are not ready greyed out. The rest by the step in its row. |
+
 **Today's additions** (0.1a; 0.3 targets for gates and hidden rooms) agree with the settled rules, except: the word "entrances" (14), the formula
 for colors (12), corridors in the count (6), and "loops 0" left standing in 0.2 (4). "At least 3 rooms" behind the gate of a medium site is the plan's own number;
 P 12.4 has 4, for a complex.
@@ -76,7 +85,17 @@ P 12.4 has 4, for a complex.
 
 ## 3. To ask marth
 
-Nothing open. Answered on 2026-12-31: people per room in clusters (G-GUARD-1), the dead (G-HOLD-1), loops over two levels (G-WAY-4), versions
+| # | Question | What speaks for which | Recommendation |
+|---|---|---|---|
+| 1 | Is the raid on a faction's home in the first release? | `DESIGN.md` 5c describes it and `RELEASE-1.md` lists it (row 13). On 2026-12-23 total victory, home raid and the scattered faction went to the full mod, and a home system almost never falls (`WAR-DESIGN.md` 5.5). On 2026-12-20 it was a setting that stays locked. | Full mod. The first release ends a war by pushing a side back to its home (`WAR-DESIGN.md` 5.7). |
+| 2 | May a site have a single "alarm and lockdown" as a story event? | SD13 names it among the first three live events; on 2026-12-30 a rising alarm was rejected (G-GUARD-7). | Leave it out. Start with the captive and the repair. |
+| 3 | May the story of a site be stored? | G-TECH-5: no finished plan is stored. STORY-DESIGN 2.1 stores the events and the plan of each text, about 1 KB a site. | Store only what happened in the campaign. Everything older, and all texts, come again from seed and version. |
+| 4 | How much news of the war reaches the player? | Asked in `PRESENCE-TIMESCALE.md` 10, never answered. | All changes near places they have visited, told at the hubs they return to, with the delay of a ship. |
+| 5 | How does the player hand over a donation? | Open in `WAR-DESIGN.md` 5.8. | A terminal at the mine or factory; the war fund at mission boards. |
+| 6 | Are our own Trackers Alliance missions part of the first release? | On 2026-12-20: leave room for them. Ids are reserved, nothing is designed. | After the first release. |
+| 7 | What does the fall of the Unifier change for the Terran Armada? | Open since 2026-12-31, when it became a side of its own. | It loses part of its limit of units until it holds new robot works. |
+
+Answered on 2026-12-31: people per room in clusters (G-GUARD-1), the dead (G-HOLD-1), loops over two levels (G-WAY-4), versions
 of the generator instead of stored plans (G-TECH-5).
 
 ## 4. Proposed, never settled
@@ -89,6 +108,12 @@ Not rules. Whoever needs one asks first.
 - SITE-TYPES: at most one mix on a small site and two on a large one; rebuilding what was destroyed is no growth.
 - Later ideas: gates opened by switches or terminals, hidden rooms only a boost pack reaches, a laser trip line, a door that seals and vents, losses of the Terran
   Armada made good only by scavenging and factories, a character like Mars for every planet ("worth a look").
+- What Lite may have less of: a checked table of starting wars, a fixed set of commanders, of battles and of war texts (RESEARCH-WAR-TRUTHS 5). Never answered.
+- From the first story research, never asked again: no character of the game's story is mentioned, sites get names of their own, stories across several sites only after
+  the first release, English first (RESEARCH-STORY 7.3: S10, S13, S15, S18).
+- From the first design, never answered: whether outlaws start with real holdings in the systems nobody owns; named cities may be besieged, never lost; what runs before
+  Starfield Harbinger exists; what holding ground gives besides safety and vendors (DESIGN, D5, D8 to D10).
+- From research notes: open-built places only where the air can be breathed, a life support room in every site, about one room door in ten locked.
 - Not approved: leaving as an event, goods that can be tracked, cards that work across sites. Rejected: a rising alarm.
 
 ## 5. The rules
@@ -132,6 +157,12 @@ Not rules. Whoever needs one asks first.
 | G-SIZE-33 | Where the vanilla measurement is unreliable, rules of interior design decide. | marth 2026-12-30 | ruling of 2026-12-30; PG 9 C | none | not yet built | F |
 | G-SIZE-34 | Inside one site no large room comes twice (three times at most in an ultra) and near-copies don't stand close together. | plan 2026-12-22 | P 4.8 C1, C3 | `check_site.py:C6` | partly: no room twice; near-copies are not looked for | D |
 | G-SIZE-35 | Over many sites no large room stands in more than 8% of them (first value). | plan 2026-12-22 | P 4.8 C4 | `check_site.py:over_share` | not met: PLAN-DESIGN allows 12% for a hall and 17% for a room | F* |
+| G-SIZE-36 | A test looks for the seeds that come nearest to each vanilla place and reports how near; such a seed is never given out. | marth 2026-12-23 | ruling of 2026-12-23; P G1.6 | none | not met: in no step of PLAN-DESIGN | F* |
+| G-SIZE-37 | A site is varied inside: at least 3 steps of room size, 2 of height and 3 moods of light in an area of a facility or larger, and never three rooms in a row with the same depth of view (first values). | plan 2026-12-22 | P 4.8 C2, C6 | old `concept.cpp:conceptPass` | not met: in no step of PLAN-DESIGN | D* |
+| G-SIZE-38 | Every family of places is compared with its own vanilla places, and at least one real place of each is rebuilt. | marth 2026-12-30 | ST 4 | none | not yet built | later |
+| G-SIZE-39 | An ultra has 3 to 5 wings round a main way, each with a goal of its own. | plan 2026-12-22 | P 12.8 | none | not yet built | later |
+| G-SIZE-40 | A hidden part below gives itself away in the story only: at least two traces above, what came of it below. | plan 2026-12-22 | P 12.9 X3 | none | not yet built | later |
+| G-SIZE-41 | The measures of the generator agree with marth's own marks (good, dull, confusing, copy, ugly) on at least 90% of the rooms marth marked. | plan 2026-12-22 | P 4.8 | none | not met: in no step of PLAN-DESIGN | F* |
 
 ### 5.2 Ways, loops and guidance
 
@@ -160,6 +191,9 @@ Not rules. Whoever needs one asks first.
 | G-WAY-21 | The walk to the boss is at most 2.5 times the straight distance, and from a card back to its gate at most 120 m or a short cut opens (first values). | plan 2026-12-22 | P 4.8 C14 | old `concept.cpp:conceptPass` | not met: not checked | D* |
 | G-WAY-22 | Everything needed can be walked; a hidden room may ask for a jump of up to 1.0 m; nothing ever needs a boost pack. | marth 2026-12-22 (D9) | P 11 D9 | `aitest.js:S1`, old `validate.cpp:checkWalk` | partly: tested in the demo, not in the site's own checks | D |
 | G-WAY-23 | The player can always get back out; no door, trap or drop shuts him in. | plan 2026-12-22 | P 4.3 V3 | `check_site.py:C4`, old `validate.cpp:checkWalk` | partly: every room is joined; with gates, cards and drops it is not tested | D |
+| G-WAY-24 | A room has at most 4 doors, a hub 6, and no more than two pieces of corridor follow each other without a room, a change of level or a landmark (first values; vanilla's own limits replace them). | plan 2026-12-22 | P 4.8 C12, R5 A13 | old `concept.cpp:conceptPass` | not met: in no step of PLAN-DESIGN | D* |
+| G-WAY-25 | Every large or important room has one thing that draws the eye, seen from a door. | plan 2026-12-22 | P 4.8 C5 | old `concept.cpp:conceptPass` | not met: in no step of PLAN-DESIGN | D* |
+| G-WAY-26 | Every outer door can be reached on foot from the real ground: its sill is at most 0.43 m above it, or stairs or a ramp lead up. | plan 2026-12-22 | P R7 E-R2, 7.2 | none | not yet built | later |
 
 ### 5.3 Gates and keys
 
@@ -272,6 +306,31 @@ Not rules. Whoever needs one asks first.
 | G-LOOT-21 | Bodies are never posed: each lies as its death left it, with the things of its last moment. | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.4 | none | not met: in no step of PLAN-DESIGN | C* |
 | G-LOOT-22 | Within the first third of the rooms every player must pass, something is visibly wrong; what explains it lies at or after 70% of them, never only in a hidden room. | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.6 WO1, WO4 | none | not met: in no step of PLAN-DESIGN | C* |
 | G-LOOT-23 | Cause and outcome of the main event can both be found, each by two kinds of evidence (text, thing, behavior). | marth 2026-12-31 (stays in), plan 2026-12-22 | SD 3.5 CR6 | none | not met: in no step of PLAN-DESIGN | C* |
+| G-LOOT-24 | The first text a player finds gives a person, not an explanation, and no text answers a question before the way has raised it. | plan 2026-12-22 | SD 3.6 WO2, WO3 | none | not yet built | later |
+| G-LOOT-25 | Every text can be understood alone: it names its people and its place. | plan 2026-12-22 | SD 3.6 WO6 | none | not yet built | later |
+| G-LOOT-26 | A hidden or sealed place may hold one last page that changes how the story feels; nobody needs it to understand the site. | plan 2026-12-22 | SD 3.6 WO5 | none | not yet built | later |
+| G-LOOT-27 | A hint to a card lies on the near side of its gate and names a thing that really stands where the card is; the card can be found without reading. | plan 2026-12-22 | SD 3.6 WO7 | none | not yet built | later |
+| G-LOOT-28 | Who understands the story gains something: a place of a card, a stash, a warning or a name. | plan 2026-12-22 | SD 3.6 WO8 | none | not yet built | later |
+| G-LOOT-29 | A full story meets four of the six craft rules (four kinds of event, a detail that returns, a writer who is wrong, an end told only by a room, writers who change, cause and outcome by two kinds of evidence). If not, the site gets a small story or only traces. | plan 2026-12-22 | SD 3.5 CR1 to CR6 | none | not yet built | later |
+| G-LOOT-30 | It is not too tidy: one loose end stays, each writer has a form of their own, and no text explains its writer or its own irony. | plan 2026-12-22 | SD 3.5 CR7, CR8 | none | not yet built | later |
+| G-LOOT-31 | Everything technical is right: a thing breaks, is mended, wounds and burns only as it really would, from one checked list of things. | marth 2026-12-22 | ruling of 2026-12-22; SD 6.1 | none | not yet built | later |
+| G-LOOT-32 | People act and write as somebody in their place would. A note that only makes sense as a hint for the player is not written. | marth 2026-12-22 | ruling of 2026-12-22; SD 6.3 | none | not yet built | later |
+| G-LOOT-33 | Every hidden, sealed or damaged room, every vault and every way down has an event that explains it, and that event leaves a trace. | plan 2026-12-22 | SD 7.3 CP1 | none | not met: in no step of PLAN-DESIGN | C* |
+| G-LOOT-34 | Each text and trace appears on its own day; nothing can be found before it happened. | plan 2026-12-22 | SD 8.1 | none | not yet built | later |
+| G-LOOT-35 | Older chapters fade to a few traces. Who built the place, and what lies sealed or hidden, never fades. | marth 2026-12-22 (fading), details plan | ruling of 2026-12-22; SD 8.2 | none | not yet built | later |
+| G-LOOT-36 | Whoever lives on an older story has noticed it: at least one text, habit or trace of theirs refers to it. | marth 2026-12-22 (fits the living state), form plan | SD 9, 9.2 | none | not yet built | later |
+| G-LOOT-37 | A sealed room stays as it was when the site changes hands, until somebody opens it; the player can open it or look in. | marth 2026-12-22 (SD14) | SD 9.1, 15 | none | not yet built | later |
+| G-LOOT-38 | What people did at the site changes what is found there: if the captain sold the rifles, the racks are empty. Only things, never who holds the site. | marth 2026-12-22 (SD8) | SD 3.1, 15 | none | not yet built | later |
+| G-LOOT-39 | Later chapters mention what the player did there, without naming them. | marth 2026-12-22 (SD11) | SD 8.1, 15 | none | not yet built | later |
+| G-LOOT-40 | Children occur in texts and traces only, never as a person on the site. | marth 2026-12-22 (SD16) | SD 9.3 WR6, 15 | none | not yet built | later |
+| G-LOOT-41 | Walls and boards carry writing, spelled with the game's own letters from a checked list of words. | plan 2026-12-22 | SD 3.4 | none | not met: in no step of PLAN-DESIGN | E* |
+| G-LOOT-42 | The living fit the story: a guard at the sealed door, nobody in the feared room, a boss with the name the papers use. Who is alive in a text stands there, who is dead does not. | marth 2026-12-22 (SD13) | SD 9.4, 15 | none | not yet built | later |
+| G-LOOT-43 | No synthetic voices: what was recorded is read as a transcript. | marth 2026-12-22 (SD13) | SD 9.4, 15 | none | not yet built | later |
+| G-LOOT-44 | No sentence comes twice in a site, the key page of a story not again within 200 sites, and stories are compared by what happens, not by words. | plan 2026-12-22 | SD 4.1, 10.1 | none | not yet built | later |
+| G-LOOT-45 | A text the player knows stays the same after an update of ours. | plan 2026-12-22 | SD 2.1 | none | not yet built | later |
+| G-LOOT-46 | Stories are judged by a separate checker that shares no code with the generator, with a planted fault for every check. | plan 2026-12-22 | SD 10.2 | none | not yet built | later |
+| G-LOOT-47 | marth reads twenty finished sites blind before texts for more kinds of sites are written: no technical error, nothing the reader already knows, no contradiction. | marth 2026-12-22 (SD2, SD3) | SD 10.3, 14, 15 | none | not yet built | later |
+| G-LOOT-48 | Already on the first visit a site has a past that can be found in it. Its history decides how much: at some sites only traces, at none nothing. | marth 2026-12-31 | ruling of 2026-12-31; SD 7.1 | none | not met: in no step of PLAN-DESIGN as a must, no check | C* |
 
 ### 5.8 Traps
 
@@ -286,6 +345,8 @@ Not rules. Whoever needs one asks first.
 | G-TRAP-7 | No trap in the entrance room or on the guards' own round; none ever blocks the way back or a card for good. | plan 2026-12-22 | P 4.5 | none | not met: as G-TRAP-1 | C* |
 | G-TRAP-8 | Traps belong to whoever holds the site and are laid anew when it changes hands; none while the site is being repaired. | plan 2026-12-22 | P 4.5, 5.5 | none | not met: as G-TRAP-1 | later |
 | G-TRAP-9 | Leaks, fire and radiation from the site's history are story, not traps, and may be anywhere. | marth 2026-12-22 (D16) | P 11 D16 | none | not yet built | later |
+| G-TRAP-10 | People near a trap use it: they stand so that trap and fight work together. | plan 2026-12-22 | P 4.5 | none | not met: in no step of PLAN-DESIGN | E* |
+| G-TRAP-11 | The same kind of trap comes at most twice in the last five sites of one group. | plan 2026-12-22 | P 4.5 | none | not yet built | later |
 
 ### 5.9 Holders, states and history
 
@@ -307,6 +368,12 @@ The holder is the group that holds the site now.
 | G-HOLD-12 | The Terran Armada is mostly robots, and for it alone there is a rolling limit on how many it has. | marth 2026-12-31 | ruling of 2026-12-31; WD 5.1 | none | not yet built | later |
 | G-HOLD-13 | A site the player has discovered keeps its layout for the whole playthrough. | marth 2026-12-20 | ruling of 2026-12-20 | none | not yet built | later |
 | G-HOLD-14 | The player can claim a site for the side he fights for. | marth 2026-12-20 | ruling of 2026-12-20 | none | not yet built | later |
+| G-HOLD-15 | A repair can be seen: scaffolds, work lights, crews, half the guards, open gates in the part being mended, no traps. It takes 3 to 30 days, and an attack stops it (first values). | marth 2026-12-22 (the state), details plan | ruling of 2026-12-22; P 5.5 | none | not yet built | later |
+| G-HOLD-16 | A site passes all its checks with any of its damageable parts damaged or whole. | plan 2026-12-22 | P 5.5 | none | not met: in no step of PLAN-DESIGN | F* |
+| G-HOLD-17 | What the player put down is never deleted when a site changes hands, and an emptied vault stays empty until the war restocks it. | plan 2026-12-22 | P 5.5 | none | not yet built | later |
+| G-HOLD-18 | Civilians who were evacuated may come home once, as the same people. | marth 2026-12-22 (SD9) | SD 8.3, 15 | none | not yet built | later |
+| G-HOLD-19 | First values: 5% of lost sites have one survivor; a raid kills at most two civilians; a massacre only in the past, in at most 2% of civilian sites and with a cause. | marth 2026-12-22 (SD10, SD12) | SD 15 | none | not yet built | later |
+| G-HOLD-20 | Factions may hold the game's own story places when that doesn't break the story. | marth 2026-12-20 | ruling of 2026-12-20 | none | not yet built | later |
 
 ### 5.10 Look, kits, light and climate
 
@@ -335,6 +402,10 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-LOOK-19 | Vanilla rooms may be used whole, as lists of pieces and places, and may be recognized. | marth 2026-12-31 | ruling of 2026-12-31 | `check_site.py:C7` | met | C |
 | G-LOOK-20 | What a piece is, where it faces and how it joins comes from the game's data, never from names or guesses. | marth 2026-12-22 | ruling of 2026-12-22 | `check_site.py:C3`, `test_cards.py:test_every_kind_of_fault_is_caught` | partly: joints do; load doors, plugs and the clear or dull kind of glass are still told by name | B |
 | G-LOOK-21 | No pieces from other people's mods. | marth 2026-12-22 (D10) | P 11 D10 | `check_site.py:C7` | met | C |
+| G-LOOK-22 | Something on the outside tells one true thing about the inside: a mast over a server room, stacks over a reactor hall. Never that there is a hidden part below. | plan 2026-12-22 | P 4.4 S8, 12.9 X4 | none | not yet built | later |
+| G-LOOK-23 | A building on the surface has its surroundings: pad, stores, mast, walls, camp or wreck, placed by the same rules. | plan 2026-12-22 | P 4.6 | none | not yet built | later |
+| G-LOOK-24 | Everything we add rests on something, floats nowhere and blocks no way, door or switch, and marth can't tell our rooms from vanilla's by their things. | marth 2026-12-23 | ruling of 2026-12-23; P "What makes the generator good" 8 | none | not met: in no step of PLAN-DESIGN | F* |
+| G-LOOK-25 | What the dungeons of Skyrim and Fallout 4 add is used where it fits: landmark rooms, short ways back, views over several levels, places that tell a story. | marth 2026-12-22 | ruling of 2026-12-22; P "What makes the generator good" 4 | none | not met: in no step of PLAN-DESIGN | F* |
 
 ### 5.11 Types and placement
 
@@ -356,6 +427,8 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-TYPE-14 | At the start 1 of 5 dungeon places is one of ours; later a slider. | marth 2026-12-22 (D7) | P 11 D7 | none | not yet built | later |
 | G-TYPE-15 | About 1 site in 12 is a complex and about 1 in 40 an ultra; these are results of the reasons, no quota. | marth 2026-12-22 (D21), plan | P 12.3, 12.9 | none | not yet built | later |
 | G-TYPE-16 | First flat ground and buried sites; cliffs and ledges after the game's ground can be read. | marth 2026-12-22 (G1-D6) | P R10 | none | not yet built | later |
+| G-TYPE-17 | Both halves of a mixed place keep their own building logic, the join can be passed or has a way round, and people, texts or damage show the reason. | marth 2026-12-30 | ST 3.3 | none | not yet built | later |
+| G-TYPE-18 | Harsh worlds get few settlers, but rare resources and secret labs still turn up there; near a front it is packed. | marth 2026-12-30 | ruling of 2026-12-30; FD 1 | none | not yet built | later |
 
 ### 5.12 Growth over the campaign
 
@@ -368,6 +441,8 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-GROW-5 | The old part keeps its layout and what the player left there. | plan 2026-12-30, approved by marth | ST 3.4 | none | not yet built | later |
 | G-GROW-6 | The largest sites grow through a lift or loading door into an interior of its own. | marth 2026-12-30 | ruling of 2026-12-30; ST 3.4 | none | not yet built | later |
 | G-GROW-7 | Sites can become mixed places during the campaign. | marth 2026-12-30 | ruling of 2026-12-30; ST 3.4 | none | not yet built | later |
+| G-GROW-8 | On sparse worlds caves are occupied as war traffic grows, and may be built over. | marth 2026-12-30 | ruling of 2026-12-30; FD 3 | none | not yet built | later |
+| G-GROW-9 | How fast something is built follows supply and the holder's means; war or lost supply stops it or wrecks it. | plan 2026-12-30, approved by marth | ST 3.4 | none | not yet built | later |
 
 ### 5.13 Technology
 
@@ -395,6 +470,10 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-TECH-20 | No temporary numbers or fixes where the real work is coming. | marth 2026-12-22 | ruling of 2026-12-22 | none | not met: "loops 0 until" and "ship small and medium" in PLAN-DESIGN are such | C* |
 | G-TECH-21 | The next walk-through is a whole site: gates and cards, doors, people, loot, a small job. | marth 2026-12-31 | ruling of 2026-12-31; PD plain words 5 | none | not yet built | E |
 | G-TECH-22 | A released generator version is frozen: its rules and its room library never change, and a test makes the same sites from it in every later build. | plan 2026-12-31 (follows from G-TECH-5) | ruling of 2026-12-31 | none | not yet built | P1* |
+| G-TECH-23 | A room whose pieces another mod removed or changed is left out, never built broken. | plan 2026-12-22 | P 13.3 | none | not yet built | later |
+| G-TECH-24 | If our library fails its check when the game loads, no site of ours is offered and vanilla's fill the land. No half-built site is ever set down. | plan 2026-12-22 | P 6.6 | none | not yet built | later |
+| G-TECH-25 | The local viewer grows with every stage of the generator and shows texts, traces, people and states of the site. | marth 2026-12-22 | ruling of 2026-12-22; SD 12 | none | not met: in no step of PLAN-DESIGN | E* |
+| G-TECH-26 | Before a release marth looks through the sheets of every category and can strike any site. | plan 2026-12-22 | P 13.8 | none | not yet built | later |
 
 ### 5.14 Demo
 
@@ -410,3 +489,7 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-DEMO-8 | Movements and sounds are our own, like the game's in timing and range; calls are shown as subtitles. | marth 2026-12-23 | ruling of 2026-12-23 | `aitest.js:timings`, `aitest.js:voices` | met | P1 |
 | G-DEMO-9 | From then on it is updated at every stage of the generator. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | P1 |
 | G-DEMO-10 | The visitor chooses size, holder and seed, and every settled size is there. | marth 2026-12-22 ("chosen size") | ruling of 2026-12-22 | none | not met: the new sites have no facility, complex or ultra of the settled size | P1* |
+| G-DEMO-11 | Notes and terminals can be read where the site's story has one. They lie where their writer left them, and the text is our own, never vanilla's (G-LOOT-15, G-LOOT-18). | marth 2026-12-31 | ruling of 2026-12-31; SD 12 | none | not met: in no step of PLAN-DESIGN | E* |
+| G-DEMO-12 | The traces of a site's story show in it (G-LOOT-19 to 23). | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: in no step of PLAN-DESIGN | E* |
+| G-DEMO-13 | Every site in it has a procedural history. Its sites are on no real planet, so world, neighbors, supply and war are drawn from the seed; the history rules are the game's own code. | marth 2026-12-31 | ruling of 2026-12-31; SD 7.1 | none | not met: in no step of PLAN-DESIGN | E* |
+| G-DEMO-14 | The visitor also chooses the type. All 11 families of SITE-TYPES are listed; one that can't be generated yet is greyed out and can't be chosen. The list, and what is ready, come from the generator's own recipe data, never from a second list in the page. | marth 2026-12-31 (greyed out; "the obvious goal is all types"), source of the list plan | ruling of 2026-12-31; ST 4 | none | not met: in no step of PLAN-DESIGN | P1* |
