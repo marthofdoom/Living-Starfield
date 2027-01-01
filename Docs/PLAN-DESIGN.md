@@ -284,12 +284,12 @@ with its size in cells (1, or 2 x 2 for the wide pieces that G-WAY-13 needs), it
 | 1 | **Pieces fill gaps.** A run joins two openings that don't meet (up to 3 cells, 4 on a one-level outpost), or is the level's short hall: 1 to 4 cells, straight or with one corner | rooms on rooms (G-WAY-6) |
 | 2 | A **net** (corridor cells that touch) has at most 8 cells: a short hall and one run. No net lies beside a cell of a net it is not joined to | no bundles, at most two runs in a row (G-WAY-7, 24) |
 | 3 | A junction is a `tee`, a `cross` only where the kit has one. A room may stand on every free side of a hall cell | short halls |
-| 4 | A room hangs with a class A opening on another room's class A opening, on a socket side or on an open end; the door is the room's own, else the kit's | room on room |
+| 4 | A room hangs with a class A opening on another room's class A opening or on a socket side; the door is the room's own, else the kit's own. **Never on an open end:** there a class A room wall leaks (RAN, 64 of 64 in science, utility and commercial). The last cell of the hall is then an `end` piece with a socket, in the same cell. Only a room with a mouth wall joins an open end | room on room |
 | 5 | A ring counts as a loop only if it passes a room | G-WAY-3 |
 | 6 | Every gate is the door of a room, or a door between two corridor cells: two sockets back to back, so the passage behind starts with an `end` piece (one cell more). Kit and finish change only at a door of any sort, a gate or a stair, never at an open doorway; utility goes with all | G-GATE-23, G-LOOK-6, 7 |
 | 7 | A hidden room stands behind a plain side wall of a straight piece, or a room's opening shut by its plain sibling wall; that wall is the push wall | G-HIDE-2 |
 | 8 | A stairwell is 2 x 3 cells per storey (two flight cells, two corners at half height, two landing cells), the landing at the same cell on every level; where it passes a level without a door it has a wall | stairs above each other, the link that skips a level |
-| 9 | Corridor cells, counted by room name over all cells as in vanilla, stay under what 9 of 10 vanilla places of the type and size show; the table comes from S2b before S4a needs it. Stairwell cells are counted apart | G-WAY-8, no temporary number |
+| 9 | Corridor cells, counted by room name over all cells as in vanilla, stay under what 9 of 10 vanilla places of the type and size show; the table comes from S2b before S4a needs it. For 10 to 14 rooms it rests on four named places per set, so it is a guide there, and the batch reports the value. Stairwell cells are counted apart | G-WAY-8, no temporary number |
 
 - **Sealed:** every face of a corridor cell is the piece's wall, an open end on an open end or opening, or an end piece (`check_site.py:G16` against the
   piece table). Once per library: every piece and every pair of joined pieces passes the mesh rays of `mesh_check.py`.
