@@ -24,7 +24,7 @@ are part of this plan word for word unless changed here) and marth's decisions o
 | A | **One heart:** KreetBase01/18 (lab hall, four labs, all joined to it). Lent walls, seal test, navmesh of hall and labs. Reserve: DR018ScienceBuilding01/1 | neither seals and joins: windows made solid, no heart, back to marth |
 | B | **Cards:** `fill` by the material flag, `solid` proven by rays, story hooks (R1 finding 5), beds, seats and work spots by keyword, idle spots | |
 | C | **Assembler 2:** purpose "studying", the heart group, a way, living block, glass rule, gates and keys, residents and guards (0.2 to 0.5) | medium under 80% of 1,000 seeds after one fix round: report the failing step |
-| D | **Checks and sheet:** D1 to D6 corrected, G1 to G9 (0.6). First fault to be caught: site file session-1, unchanged | |
+| D | **Checks and sheet:** D1 to D6 corrected, G1 to G10 (0.6). First fault to be caught: site file session-1, unchanged | |
 | E | **Site for the game:** writer (gates, keys, links, markers, location, loot, texts), navmesh, sheet, session list | |
 | F | The machine for all: `groups.py` over all halls, `relations.py`, names, other purposes, corridor grammar, repeats over a batch, large sites | |
 
@@ -55,6 +55,17 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 - **People behind a locked door get no bed there** (marth: "The player will only see them hostile, so we can leave a few extra in the non locked
   barracks and let the player imagine"). No washroom or mess is needed there either; a room that has one keeps it. They have a post or work spot.
   The open barracks get 2 to 4 beds more than the people outside need.
+- **Targets, not leftovers** (marth on the first result: "That doesnt match our door appearance goals or whats behind them"). e66408b looked for
+  gates after the rooms stood: 11% of medium sites had one, and behind it lay a store tunnel. Now PLAN-PROCGEN 4.1 step 6 counts as a target:
+  - **How often:** every site of 12 rooms or more has its first gate; a second color by the table of 4.1. A site without it is not given out: the planner
+    draws again. Measured per batch: 100% of medium and large sites; fewer is a fault of the planner, never a reason to loosen a rule.
+  - **What is behind:** the boss wing (the leader's room, at least one guarded room before it), or the vault or armory. At least 3 rooms in a
+    medium site, 4 in a large one, at least one of them a large room with cover. The boss chest and the best loot are there. An ordinary store, a
+    corridor or an empty end is never the reason for a gate. The first gate lies on the critical path: the site's goal is behind it.
+  - **More doors of the color:** one card usually opens 1 to 3 doors: the wing, plus a shortcut back to the hub or a stash.
+  - **Order of planning:** first the wing with its goal, then the gate in sight of the way in, then the branch with the card (its room is a guarded
+    or special room), then the hidden room, then everything else. The wing may have its own kit or finish (below).
+  - The library has few vaults and armories (science: cells and one armory). What is missing comes from other kits, which a wing may have.
 - The gate shows its color from 10 m. The panel beside it names the holder and where they work. The holder is not marked.
   Reading the panel lets the hand scanner show the holder, or the card if it lies free (open: how the scanner chooses; no blocker).
 
@@ -134,6 +145,7 @@ do); check G7 fails when a holder fully populates a site it cannot use (planted 
 | G3 residents | a resident outside the gates lacks bed, work or seat, or one behind a gate lacks a work spot or post; the open barracks have fewer than 2 spare beds while people live behind a gate; two share a bed or work spot in the same hours; or one cannot walk there inside the area without crossing another's work room | one bed removed; two sharers put in one shift |
 | G4 guards | a route cannot be walked; a guard stands in a solid; over 100 sites the shares are off by more than 10 points | a marker put in a wall |
 | G9 kit and finish | a change of kit or finish at any joint that is no threshold, or across a window or open doorway | one room of a working site replaced by one of another finish |
+| G10 the gate is worth it | a site of 12 rooms or more without a gate; behind the first gate no leader's room, vault or armory, fewer rooms than above, no boss chest | the wing replaced by a store; the gate taken out |
 | G8 hidden areas | fewer or more than the size allows; one holds a card, a bed that is counted, or lies on the way to a gate, a card or the boss; no hint | the hint removed |
 | G6 number | more or fewer people than state and size allow (robots and turrets: at most a third on top) | five guards added |
 | G5 helper | a gate has no panel, or the panel names a person or room that is not in the site | the holder renamed |
