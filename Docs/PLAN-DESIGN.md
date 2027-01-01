@@ -28,6 +28,12 @@ are part of this plan word for word unless changed here) and marth's decisions o
 | E | **Site for the game:** writer (gates, keys, links, markers, location, loot, texts), navmesh, sheet, session list | |
 | F | The machine for all: `groups.py` over all halls, `relations.py`, names, other purposes, corridor grammar, repeats over a batch, large sites | |
 
+**The port comes first** (marth: "Id get it ported first then, the demo with no seed gen doesnt prove anything"). The GitHub demo is updated only when the browser
+makes sites from any seed with the new generator. Step P1, now: the site planner (`Builder`, `plan`, the ladder of `assemble`) in C++ (`procgen/core`), proven
+equal to the Python one, site for site; a compact library file without ids, names or paths for the page, the game's form ids in a file of their own.
+Step P2: gates, keys, hidden areas. From step C on, planning is written in C++ only; Python keeps building the library, the independent checks, the sheets and the writer.
+
+
 A and B can run side by side. C needs A and B. D is written beside C from this plan, not from C's code. E needs C and D.
 
 ### 0.2 Build order of `assemble.py` (replaces 2.3)
