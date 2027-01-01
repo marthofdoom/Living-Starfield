@@ -26,8 +26,11 @@ or a review, **GUESS** = assumed, with the step that proves it.
 
 ## Rulings after this version (marth, 2026-12-31). They win over every line below
 
-- **Another style only behind a colored gate** ("Only the locked doors"), never at a stair, a plain door or the living block (G-LOOK-7). Changes 2.2 point 7, 3 rule 3, 7, question 1.
-  Nobody behind a gate has a bed (G-LIFE-4), so living rooms stand in the open part in the site's own style. The rates in 2.7 with "any, one per area" don't hold for this; they are measured again.
+- **Other styles as vanilla does it** (G-LOOK-7). marth first said "Only the locked doors", then: "I dont think vanilla allows news styles that easily. But if it does we can do so as well".
+  It does (RAN on the cards of 124 places): 181 of 933 joints between rooms change the kit, 106 with a door, 75 without one in the data, 20 locked. Utility joins every kit. Of 73 places with
+  5 or more rooms 45 have one main kit beside utility, 26 have two or more. In science places 107 of 117 living rooms are science rooms.
+  So: one main kit in about 6 of 10 sites; else a whole area in a second kit, changed at a door of any sort; living rooms in the site's own kit first. Changes 2.2 point 7, 7 and question 1;
+  the rates of 2.7 are measured again with this.
 - **Large rooms as in vanilla** ("match vanilla, id expect more big rooms in military and factory than science"): number per site and repeats over sites by type (G-SIZE-16, 35),
   measured in S2. No fixed 8%. Answers question 2.
 

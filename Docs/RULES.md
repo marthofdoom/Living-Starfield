@@ -55,7 +55,7 @@ The corrections that stood here are in PLAN-DESIGN version 3, which has a step a
 ## 3. To ask marth
 
 Nothing open. Answered on 2026-12-31: people per room in clusters (G-GUARD-1), the dead (G-HOLD-1), loops over two levels (G-WAY-4), versions of the generator
-instead of stored plans (G-TECH-5), other styles only behind colored gates (G-LOOK-7), repeats as in vanilla (G-SIZE-35), what is saved of a story (G-LOOT-49), no alarm
+instead of stored plans (G-TECH-5), other styles as vanilla does it (G-LOOK-7), repeats as in vanilla (G-SIZE-35), what is saved of a story (G-LOOT-49), no alarm
 (G-LOOT-50). Outside the generator, in RELEASE-1.md: home raids, war news, donations, the Armada after the Unifier, Trackers missions.
 
 ## 4. Proposed, never settled
@@ -349,7 +349,7 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-LOOK-4 | Cydonia is a style of its own; UC bases in it follow the Red Devils HQ. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | later |
 | G-LOOK-5 | Spacer sites look vanilla or dirty. | marth 2026-12-20 | ruling of 2026-12-20 | none | not yet built | later |
 | G-LOOK-6 | The kit and the wall finish match within one area. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.3 | none | not met: kits are compared, finishes are not; living rooms may be of another kit anywhere | S4 |
-| G-LOOK-7 | They change only on purpose and only at a colored gate; areas of another style lie behind one. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: living rooms may be of another kit anywhere; PLAN-DESIGN 7 also names stairs and doors | S4 |
+| G-LOOK-7 | Styles change as in vanilla: about 6 of 10 sites have one main style; else a whole area has a second one, and the change happens at a door. Utility pieces go with every style. Living rooms are in the site's own style first. | marth 2026-12-31 (as vanilla does it), numbers measured | ruling of 2026-12-31; PLAN-DESIGN, rulings | none | not met: living rooms may be of another kit anywhere | S4 |
 | G-LOOK-8 | Void: one kit per site. | plan 2026-12-22 (D15) | P 11 D15 | none | void: replaced by G-LOOK-6, G-LOOK-7 | later |
 | G-LOOK-9 | No window shows the outside of the site. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.6 | none | not met: windows are not looked at yet; the walk-through failed on it | S4 |
 | G-LOOK-10 | What a room looks at and serves belongs to its meaning: a lab over its greenhouse, a control room over what it controls. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | S4 |
