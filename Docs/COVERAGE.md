@@ -136,26 +136,25 @@ researched drops out of the work. `tools/check_rules.py` fails when a section ha
 | PLAN-DENSITY-CHANCES | 9. Minimal declarations (READ unless marked) | none: engine fact |  |
 | PLAN-DENSITY-CHANCES | 10. Stage order after this plan | none: history | the stages that followed have plans of their own |
 | PLAN-DESIGN | For marth, in plain words | PLAN-DESIGN, G-TECH-21 |  |
-| PLAN-DESIGN | Rulings after this version (marth, 2026-12-31). They win over every line below | G-LOOK-7, G-LIFE-4, G-SIZE-16, G-SIZE-35 |  |
 | PLAN-DESIGN | 1. What decides the plan | PLAN-DESIGN | findings the order rests on |
-| PLAN-DESIGN | 2. The order of planning | PLAN-DESIGN, G-SIZE-30 |  |
-| PLAN-DESIGN | 2.1 Program (stage 2) | G-SIZE-1, G-SIZE-3 to 4, G-GATE-2 to 3, G-HIDE-1, G-HIDE-12, G-WAY-10 |  |
-| PLAN-DESIGN | 2.2 Frame (stage 3) | G-WAY-1, G-WAY-3 to 6, G-GATE-1 to 12, G-HIDE-3, G-HIDE-5 to 6, G-GUARD-11 to 14, G-SIZE-5, G-SIZE-7 |  |
-| PLAN-DESIGN | 2.3 Ways (stage 4) | PLAN-DESIGN |  |
-| PLAN-DESIGN | 2.4 Rooms (stage 5) | PLAN-DESIGN, G-TECH-18 |  |
-| PLAN-DESIGN | 2.5 Guidance, people, traps, traces, loot (stages 6 to 10) | G-WAY-13 to 21, G-GUARD-1 to 4, G-GUARD-21, G-LIFE-1 to 6, G-TRAP-1 to 7, G-TRAP-10 |  |
-| PLAN-DESIGN | 2.6 Going back, limits and fallback | G-SIZE-20 to 23 |  |
-| PLAN-DESIGN | 2.7 The probe (RAN) | none: method | numbers of the throwaway probe |
-| PLAN-DESIGN | 3. Corridors, junctions and stairwells from kit pieces | G-WAY-3, G-WAY-6 to 8, G-WAY-24, G-GATE-23, G-HIDE-2 |  |
+| PLAN-DESIGN | 2. The order of planning | PLAN-DESIGN, G-SIZE-30, G-HOLD-7, G-TECH-5, G-TECH-8 to 9 | layout stages never read the holder |
+| PLAN-DESIGN | 2.1 Program (stage 2) | G-SIZE-1, G-SIZE-3 to 4, G-GATE-2 to 3, G-HIDE-1, G-HIDE-12, G-WAY-10, G-LOOK-7, G-DEMO-14 | the program asks the library what each kit can supply |
+| PLAN-DESIGN | 2.2 Frame (stage 3) | G-WAY-1, G-WAY-3 to 6, G-WAY-14, G-WAY-20, G-GATE-1 to 12, G-HIDE-3, G-HIDE-5 to 6, G-GUARD-14, G-LIFE-6, G-SIZE-5, G-SIZE-7 | rings of rooms, crossed and side levels, least walk |
+| PLAN-DESIGN | 2.3 Skeleton (stage 4) | PLAN-DESIGN | all levels before any other room |
+| PLAN-DESIGN | 2.4 Rooms (stage 5) | PLAN-DESIGN, G-TECH-18, G-SIZE-34 | rooms on rooms |
+| PLAN-DESIGN | 2.5 Guidance, people, traps, traces, loot (stages 6 to 10) | G-WAY-13 to 21, G-GATE-7, G-GUARD-1 to 4, G-GUARD-11 to 14, G-GUARD-21, G-LIFE-1 to 6, G-TRAP-1 to 7, G-TRAP-10 |  |
+| PLAN-DESIGN | 2.6 Going back, limits and fallback | G-SIZE-20 to 23, G-DEMO-10 | limits are numbers in the library |
+| PLAN-DESIGN | 2.7 The probe (RAN) | none: method | numbers of the throwaway probe, heights, boxes and grammar on |
+| PLAN-DESIGN | 3. Corridors, junctions and stairwells from kit pieces | G-WAY-3, G-WAY-6 to 8, G-WAY-24, G-GATE-23, G-HIDE-2, G-LOOK-6 to 7 | pieces fill gaps |
 | PLAN-DESIGN | 4. The old core: keep, feed with cards, or write anew | PLAN-DESIGN |  |
 | PLAN-DESIGN | 5. Types | G-TYPE-1 to 5, G-DEMO-14 |  |
-| PLAN-DESIGN | 6. Halls | G-SIZE-16, G-SIZE-35, G-LOOK-10 to 11 |  |
-| PLAN-DESIGN | 7. Kits, finish and windows | G-LOOK-6 to 7, G-LOOK-9 |  |
+| PLAN-DESIGN | 6. Halls | G-SIZE-16, G-SIZE-35, G-LOOK-10 to 11 | large rooms as in vanilla, by type |
+| PLAN-DESIGN | 7. Kits, finish and windows | G-LOOK-6 to 7, G-LOOK-9, G-LIFE-4 | styles as in vanilla |
 | PLAN-DESIGN | 8. History and traces | G-LOOT-19 to 23, G-LOOT-33, G-LOOT-48, G-DEMO-11 to 13 |  |
-| PLAN-DESIGN | 9. Versions | G-TECH-5, G-TECH-22 |  |
+| PLAN-DESIGN | 9. Versions | G-TECH-5, G-TECH-22 to 23 |  |
 | PLAN-DESIGN | 10. Site file, format 3 | PLAN-DESIGN | format of the site file |
-| PLAN-DESIGN | 11. Steps | PLAN-DESIGN | the steps S1 to S11 that the register should name |
-| PLAN-DESIGN | 12. Questions for marth | RULES 3 | five questions to add there |
+| PLAN-DESIGN | 11. Steps | PLAN-DESIGN | the steps S1 to S11 that the register names; S2 and S4 in parts |
+| PLAN-DESIGN | 12. Questions for marth | RULES 3 | eight questions to add there |
 | PLAN-DESIGN | 13. Least sure of | none: method |  |
 | PLAN-DESIGN | 14. The rule table | PLAN-DESIGN | one row per rule in force |
 | PLAN-GENERATOR | Summary for marth | G-SIZE-16, G-SIZE-19, G-SIZE-25, G-SIZE-33 |  |
