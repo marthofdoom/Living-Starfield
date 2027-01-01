@@ -103,6 +103,8 @@ A graph of nodes (room, short hall, stairwell, entrance) and links (open, door, 
    (RAN: outposts 92 -> 96%). Rooms in line are real rooms with two or more openings: labs, control rooms, stores, a mess, a lobby; never a
    bedroom or washroom, never a corridor card or hallway (with one the two routes share too much). So every crossed level has a loop through rooms (G-WAY-3),
    two routes cross it (G-WAY-5), and the player can't skip it.
+   The first room of a ring needs three openings. Where the library has too few such rooms in the styles of the site, a **junction** (hall cells) stands before it and takes two of them;
+   an entrance without an entry room opens on a porch, not on a room of the ring.
 3. **A side level** hangs on a stairwell that passes it: a hub room with two or more openings at the landing, a short hall, rooms. It has a link up and a
    link down (G-SIZE-5) and is never on the needed way: living quarters, stores, plant.
    In a site with two styles one side level without a gate stays in the own style, because living rooms do. Living fills one area first: kitchen beside the mess,
@@ -436,6 +438,8 @@ procgen/site/golden/v1.txt     digests: 200 per type and size, seeds over all 64
 
 ## 10. Site file, format 3
 
+The count of `fit` calls is in the report of a run, **not in the file**: built again from the sub-seed that was taken, a site has to give the same bytes (review of S1).
+
 One JSON document, the same bytes from the C++ core on every build. The demo and the game writer read the same file.
 
 ```
@@ -452,7 +456,7 @@ closed    [{room, opening, how}]
 entrances [{outside, room | way, opening, arrive, heading}]
 gates     [{joint, color, panel, seen_from}]      keys [{color, room, holder | pos}]      secrets [{joint, room, wall, hint}]
 routes    {main, second, shortest, must_pass}     features [{kind, room, event}]
-report    {redone, fit_calls, moved, other_purpose}
+report    {redone, moved, other_purpose}         of the sub-seed that was taken only
 landmarks [{room | way, kind}]   signs [{at, to}]
 people    [{n, role, cluster, shift, room, pos, bed, work, eat, job, points}]
 traps     [{room, kind, pos, tell, round}]
