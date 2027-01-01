@@ -503,6 +503,10 @@ S2c step S2.
 | 7 | Ultra (60 to 90 rooms) was not run with this frame | Build it after S5 with the same frame; report its rate, don't promise it for the first demo |
 | 8 | Three utility rooms are named "hall" and are winding hallways. The plan counts them as corridor. As rooms, science facilities would be at 91% instead of 54%, with 12 to 20% of a site looking like corridor | Count them as corridor |
 
+**Answered by marth, 2026-12-31:** 1: "I want stairs like vanilla", the split stack is fine; stairs that end in a room (35 of 44 in vanilla) are therefore a goal of S2c point 5 and S5, not a
+nicety. 2: yes, science greyed out meanwhile. 3: yes, twice at most, never beside its copy. 5: no second style beyond vanilla's share; add rooms first.
+Decided by the coordinator: 4, 6, 7 as recommended; 8 as corridor, by shape, for every card whatever its name.
+
 Answered and folded in (2026-12-31): styles as in vanilla (section 7), large rooms as in vanilla (section 6), "first try" is sub-seed 0 with units
 redone under one counter (2.6).
 
