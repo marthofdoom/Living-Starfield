@@ -43,6 +43,9 @@ A and B can run side by side. C needs A and B. D is written beside C from this p
   medium = facility, large = complex.
 - **RULES.md section 2 corrects this plan.** Its right-hand column (20 rows) wins over every line here that says otherwise, until this plan is written anew.
   No planner code for step C starts before that: the new plan has to cover every rule marked "not met" or "partly" with a step and a check.
+- **Versions** (marth: "ship previous generator code, log what version a site is generated with, reuse the seed on the correct one"). A site is its seed plus the
+  version that made it. Each released version stays in the mod, rules and room library together, frozen; that replaces V-b and the file of layouts in PLAN-PROCGEN 5.3
+  (it is V-a there). So the core gets a version number and one entry point per version from the start, and the library file is kept small.
 - **Look at the old generator first.** Its C++ core (`graph`, `content`, `validate`, `concept`) already had loops, levels, two routes to the boss, traps, gates,
   the shares of fights and quiet rooms, and checks for them, on gray-box modules. The new plan says for each part: keep and feed with room cards, or write anew, and why.
 - **Docs/RULES.md** lists every settled rule with its source, the check that proves it and its state. A plan, brief or review for the generator names the
@@ -106,13 +109,24 @@ large (how many are real windows and seal: not tested). Test this before the mac
 
 ### 0.4 Residents (marth: "Ideally, every stationed NPC has a bed", for a later mod with schedules)
 
+**Numbers for the settled sizes** (marth: "Yes, thats a good way to get the number, obviously we dont want a single person in each room though, clusters
+throughout"). They replace the table below, which was made for sites of about 14 rooms.
+
+| | outpost | facility | complex | ultra |
+|---|---|---|---|---|
+| squatters, about half | 5 to 7 | 9 to 17 | 19 to 28 | 30 to 45 |
+| occupied, about three quarters | 8 to 11 | 14 to 26 | 29 to 41 | 45 to 68 |
+| fully populated, about one per room | 10 to 14 | 18 to 34 | 38 to 55 | 60 to 90 |
+
+They stand in groups of 2 to 5 in the rooms of fights and work, a few walk alone, quiet rooms stay empty.
+
 **Beds can be shared in shifts** (marth: "Beds can be used in shifts too"). People = min(target, sleeping places). **Target for the whole site,
 person in charge included, by state and size:**
 
 | State | Small | Medium | Large | Measured on |
 |---|--:|--:|--:|---|
 | squatters: a few people in an empty place | 4 to 7 | 7 to 12 | 12 to 18 | 20 generic interiors: 0 to 18, middle half 5 to 12, median 10 |
-| occupied: taken over by force, the dead of the former crew lie there | 6 to 10 | 12 to 20 | 20 to 30 | Nova Galactic Staryard: 21 Ecliptic, 8 Spacers they fight, 6 dead. Groundpounder (Research Station U3-09): 4 Spacers from the start, 33 more by quest steps, 55 dead |
+| occupied: taken over by force (no dead on arrival: G-HOLD-1) | 6 to 10 | 12 to 20 | 20 to 30 | Nova Galactic Staryard: 21 Ecliptic, 8 Spacers they fight, 6 dead. Groundpounder (Research Station U3-09): 4 Spacers from the start, 33 more by quest steps, 55 dead |
 | fully populated: the holder's home | 8 to 12 | 15 to 24 | 25 to 40 | Vulture's Roost: 26, and 9 that come later. The Key, hostile: 30, with 4 robots and 2 turrets; at peace about 40 crew |
 
 marth named these four places as the measure for populated and occupied. They are all big; the small and medium columns are scaled (about one person
@@ -139,7 +153,7 @@ markers. Entrance: people who warn (reaction area with warning); inside: attack 
 charger, heavy, sniper, support, officer, boss. No scientist or worker form was found among them. So behind a locked door (high security, marth) and elsewhere,
 **work is a job, not a kind of person**: a fighter of the holder stands at the workbench, console or inspecting spot. Recruits and support people work
 first; heavies and assault guard; officers and bosses lead. A holder that does have workers (Generdyne: technicians beside its guards) gets them in
-work rooms, read from a table `workers` per holder. In a science site held by a hostile group, the dead may be its scientists.
+work rooms, read from a table `workers` per holder. 
 
 **Occupied means looted** (marth: "Factions without scientists occupying these places are looting"). The occupiers' work is searching, taking apart and
 packing: idle spots at containers and machines, crates stacked at the entrance, some containers already emptied where a crate of the same goods stands packed

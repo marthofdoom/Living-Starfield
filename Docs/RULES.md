@@ -19,10 +19,10 @@ their logs.
 |---|---|
 | Met | 13 |
 | Partly | 33 |
-| Not met | 82 |
-| Not yet built | 100 |
+| Not met | 83 |
+| Not yet built | 101 |
 | Void | 9 |
-| All | 237 |
+| All | 239 |
 
 - **Met:** the new generator or the demo does it, and a check proves it. The code is on branches, not in main yet.
 - **Partly:** a part is done or checked; the row says which. No rule for gates or hidden rooms counts as more, because marth rejected the planner
@@ -36,7 +36,7 @@ WAR-DESIGN, DD = DESIGN, each with its section; "ruling of <date>" = marth's own
 the decision tables marth accepted on 2026-12-22. *Settled by:* "marth" = his ruling or his yes to that very question; "plan" = a number or detail in a plan he accepted
 as a whole; such a number may be measured anew, but not dropped. *Check:* `file:name`; "old" = it exists only for the generator that is being
 replaced. *Step:* the step of PLAN-DESIGN 0.1 that will meet it, or "later". **A star means that PLAN-DESIGN doesn't name the rule yet: it has to
-be added to that step.** There are 66 such rules.
+be added to that step.** There are 70 such rules.
 
 Words: a *room card* is one whole vanilla room, ready to be set down. A *gate* is a door locked by a color. The *planner* decides which rooms go where. The
 *boss* is the person in charge. Working rules for agents (asking before the game is started, where findings are saved) are not listed here.
@@ -76,17 +76,8 @@ P 12.4 has 4, for a complex.
 
 ## 3. To ask marth
 
-1. **How many people, now that the sites are bigger?** Your table (full: 8 to 12, 15 to 24, 25 to 40) was made when a medium site had 10 to 14 rooms.
-   Now it has 18 to 34. Keep the numbers, or keep about one person per room? *Recommended: about one per room when full, as in the vanilla
-   places you named:* outpost 10 to 14, facility 18 to 34, complex 38 to 55, ultra 60 to 90 (never all awake at once); occupied about three quarters of
-   that, squatters about half. Then half the rooms can really be fights. With the old numbers a full facility would feel half empty.
-2. **The dead in an occupied site.** You named the staryard and U3-09 as models, and there the dead lie around. You also settled that a new holder clears them away.
-   *Recommended: they lie there for the first day after the takeover, then they are gone; only closed or unused parts may keep some.*
-3. **May a loop go over two levels?** Vanilla mostly has no loop on one level and goes round by another. Open since PLAN-GENERATOR. *Recommended: yes,
-   all loops may, as long as they go through rooms; the numbers 1, 2, 4, 6 stay.*
-4. **What do we keep of a site the player knows?** On 2026-12-22 you accepted a small file with the finished plan of each visited site (about 1 KB), so that our updates
-   never change it. Later you said: kept as seeds, no stored sites. A seed alone gives another site after an update of the rules. *Recommended: ship only
-   seeds, but keep the small plan file for sites the player has been to.*
+Nothing open. Answered on 2026-12-31: people per room in clusters (G-GUARD-1), the dead (G-HOLD-1), loops over two levels (G-WAY-4), versions
+of the generator instead of stored plans (G-TECH-5).
 
 ## 4. Proposed, never settled
 
@@ -149,7 +140,7 @@ Not rules. Whoever needs one asks first.
 | G-WAY-1 | Loops: outpost 1 or more, facility 2, complex 4, ultra 6. | plan 2026-12-22, kept by marth 2026-12-31 | P 4.1; PD 0.1a | old `validate.cpp:checkCycles` | not met: none is planned, only chance ones; PLAN-DESIGN 0.2 still says 0 | C |
 | G-WAY-2 | Void: no loops until the corridor grammar exists. | plan 2026-12-31 | PD 0.2 | none | void: replaced by G-WAY-1 | C |
 | G-WAY-3 | Loops lead through rooms, not round a ring of hallways. | marth 2026-12-22 | ruling of 2026-12-22; P R5 A9, R6 step 5 | none | not met: PLAN-DESIGN makes loops from corridors | C* |
-| G-WAY-4 | In a facility or complex one loop uses two levels. | marth 2026-12-22 (D13) | P 4.1 J3 | old `validate.cpp:checkStructure` | not met: in no step of PLAN-DESIGN | F* |
+| G-WAY-4 | Loops may run over two levels; in a facility or complex at least one does. | marth 2026-12-22 (D13) and 2026-12-31 | P 4.1 J3; ruling of 2026-12-31 | old `validate.cpp:checkStructure` | not met: in no step of PLAN-DESIGN | F* |
 | G-WAY-5 | Two routes lead from an entrance to the boss and share at most half their rooms (facility and complex; an ultra has three). | marth 2026-12-22 (D13) | P 4.1 J1, 12.8 | old `validate.cpp:checkStructure` | not met: one route; in no step of PLAN-DESIGN | C* |
 | G-WAY-6 | Rooms hang on a short main hall or passage, and stairs and lifts stand above each other. | marth 2026-12-22 | ruling of 2026-12-22; P R5 A5, A8 | none | not met: rooms hang on ways or the hall; nothing stacks the stairs | C* |
 | G-WAY-7 | No bundles of parallel corridors and no corridor after corridor. | marth 2026-12-22 | ruling of 2026-12-22; P R5 A2 to A4 | none | not met: nothing tests it, and the corridor grammar would allow it | D* |
@@ -220,7 +211,7 @@ Not rules. Whoever needs one asks first.
 
 | Id | Rule | Settled by | Source | Check | State | Step |
 |---|---|---|---|---|---|---|
-| G-GUARD-1 | People by state (small, medium, large): squatters 4 to 7, 7 to 12, 12 to 18; occupied 6 to 10, 12 to 20, 20 to 30; full 8 to 12, 15 to 24, 25 to 40. | marth 2026-12-31 | PD 0.4 | `aitest.js:SN` | partly: in the demo, for the old small sizes; see question 1 | C |
+| G-GUARD-1 | People follow the rooms: about one per room when fully populated (outpost 10 to 14, facility 18 to 34, complex 38 to 55, ultra 60 to 90), three quarters of that when occupied, half for squatters. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.4 | `aitest.js:SN` | partly: the demo has the older table, for the old sizes | C* |
 | G-GUARD-2 | Jobs: stay near a spot 46%, short round 28%, lean, inspect or sit 15%, patrol 9%, hold in a fight 2%. | marth 2026-12-31, measured in vanilla | PD 0.5 | `aitest.js:SJ` | partly: in the demo; the site file has no guards yet | C |
 | G-GUARD-3 | Rounds run through 2 to 4 rooms and can be walked. | plan 2026-12-31 | PD 0.5 | `aitest.js:SR` | partly: in the demo | C |
 | G-GUARD-4 | Only guards outside a base warn; nobody inside ever does. | marth 2026-12-23 | ruling of 2026-12-23 | `aitest.js:S5` | not met: met in the demo, but PLAN-DESIGN 0.5 puts people who warn at the entrance | C |
@@ -240,6 +231,7 @@ Not rules. Whoever needs one asks first.
 | G-GUARD-18 | At most 40 people are awake at once; areas far from the player sleep. | plan 2026-12-22 | P 4.6, 12.3 | none | not yet built | later |
 | G-GUARD-19 | A group lives in a site in full numbers only if it can use it or the place is strategic; the Crimson Fleet never in a place of production, it loots and moves on. | marth 2026-12-31 | ruling of 2026-12-31; PD 0.5 | none | not yet built | C |
 | G-GUARD-20 | People and war strength only change how strongly fight rooms are manned, never which rooms they are. | plan 2026-12-22 | P 4.5 | none | not yet built | later |
+| G-GUARD-21 | They stand in clusters through the site, never one in each room. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: in no step of PLAN-DESIGN | C* |
 
 ### 5.6 Beds and daily life
 
@@ -296,7 +288,7 @@ The holder is the group that holds the site now.
 
 | Id | Rule | Settled by | Source | Check | State | Step |
 |---|---|---|---|---|---|---|
-| G-HOLD-1 | A new holder clears away the dead. | marth 2026-12-22 | ruling of 2026-12-22; P 5.5 | none | not met: every "occupied" site has the old crew's dead, without an end; see question 2 | C* |
+| G-HOLD-1 | The dead are gone as soon as a site has changed hands and been unloaded; on arriving, the player finds none of a former crew. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: PLAN-DESIGN 0.4 lays out the old crew's dead in occupied sites | C* |
 | G-HOLD-2 | Cleaning and redecorating take about one local day, at most 72 game hours, and show when the area is next loaded. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | later |
 | G-HOLD-3 | A site can change hands while the player is there. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | later |
 | G-HOLD-4 | Void: nothing changes while the player watches, and a wait of 24 game hours. | plan 2026-12-22 | P 5.5 | none | void: replaced by G-HOLD-2, G-HOLD-3 | later |
@@ -380,7 +372,7 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-TECH-2 | There are enough seeds in each category that a player is unlikely to see the same site twice. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: PLAN-DESIGN only asks for 300 different room sets in 1,000 | F* |
 | G-TECH-3 | Void: a table of 500,000 seeds. | marth 2026-12-22 | P 13 | none | void: replaced by G-TECH-2 | F |
 | G-TECH-4 | The game builds the site when it needs it; first try to hand it over where the game loads its own, piece by piece is the fallback. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | later |
-| G-TECH-5 | An update of ours never changes a site the player knows. | marth 2026-12-22 (D1) | P 5.3, 11 D1 | none | not yet built: see question 4 | later |
+| G-TECH-5 | An update of ours never changes a site the player knows: we ship the earlier generators with their room libraries, note with each site which version made it, and use its seed with that version. No finished plan is stored. | marth 2026-12-31 | ruling of 2026-12-31 | none | not yet built | later* |
 | G-TECH-6 | The latest 2,000 sites that were discovered, scanned or visited are kept, with who holds them. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | later |
 | G-TECH-7 | The player can fast travel to every site he has discovered. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | later |
 | G-TECH-8 | The seed comes from the place on the planet: the same place is always the same site. | marth 2026-12-22 (D6) | P 5.4, 11 D6 | none | not yet built | later |
@@ -397,6 +389,7 @@ A kit is a vanilla set of walls, floors and ceilings that fit together.
 | G-TECH-19 | Uninstalling or updating never breaks a save. | marth 2026-12-20 | ruling of 2026-12-20; P 7.6 | none | not yet built | later |
 | G-TECH-20 | No temporary numbers or fixes where the real work is coming. | marth 2026-12-22 | ruling of 2026-12-22 | none | not met: "loops 0 until" and "ship small and medium" in PLAN-DESIGN are such | C* |
 | G-TECH-21 | The next walk-through is a whole site: gates and cards, doors, people, loot, a small job. | marth 2026-12-31 | ruling of 2026-12-31; PD plain words 5 | none | not yet built | E |
+| G-TECH-22 | A released generator version is frozen: its rules and its room library never change, and a test makes the same sites from it in every later build. | plan 2026-12-31 (follows from G-TECH-5) | ruling of 2026-12-31 | none | not yet built | P1* |
 
 ### 5.14 Demo
 
