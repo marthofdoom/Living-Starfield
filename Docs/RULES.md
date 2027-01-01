@@ -35,7 +35,7 @@ their logs.
 WAR-DESIGN, DD = DESIGN, each with its section; "ruling of <date>" = marth's own words, kept in the project's memory. D, G1-D and SD numbers are
 the decision tables marth accepted on 2026-12-22. *Settled by:* "marth" = his ruling or his yes to that very question; "plan" = a number or detail in a plan he accepted
 as a whole; such a number may be measured anew, but not dropped. *Check:* `file:name`; "old" = it exists only for the generator that is being
-replaced. *Step:* the step of PLAN-DESIGN 0.1 that will meet it, or "later". **A star means that PLAN-DESIGN doesn't name the rule yet: it has to
+replaced. *Step:* the step of PLAN-DESIGN 0.1 that will meet it, or "later". "Later" still means before the first release, which needs every rule (marth 2026-12-31, `RELEASE-1.md`). **A star means that PLAN-DESIGN doesn't name the rule yet: it has to
 be added to that step.** There are 70 such rules.
 
 Words: a *room card* is one whole vanilla room, ready to be set down. A *gate* is a door locked by a color. The *planner* decides which rooms go where. The
