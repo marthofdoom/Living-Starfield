@@ -36,6 +36,15 @@ Step P2: gates, keys, hidden areas. From step C on, planning is written in C++ o
 
 A and B can run side by side. C needs A and B. D is written beside C from this plan, not from C's code. E needs C and D.
 
+### 0.1a Settled rules win (marth: "Make sure nothing weve settled on is skipped again")
+
+- **Sizes** are those of PLAN-PROCGEN 4.1: outpost 10 to 14 rooms, facility 18 to 34, complex 38 to 55, ultra 60 to 90, corridors not counted, with that
+  table's loops, entrances, levels and key colors. The room numbers of 2.2 below (small 7 to 12 and so on) and "loops 0" are void. small = outpost,
+  medium = facility, large = complex.
+- **Docs/RULES.md** lists every settled rule with its source, the check that proves it and its state. A plan, brief or review for the generator names the
+  rules it touches. A rule without a check counts as not met. A step is done only when its rules are met or marth has agreed to leave one open.
+- A number that the library can't reach yet is reported as missing rooms, never lowered in silence.
+
 ### 0.2 Build order of `assemble.py` (replaces 2.3)
 
 purpose, heart with its kept watchers, one way through at a heart opening, living block **on that way** (never on the heart), servants, gated area,
@@ -73,6 +82,9 @@ heart, directly or by a member. Loops are 0 until the grammar exists. `[[near]]`
 that looks like the wall around it, with a small hint in a room the player passes, never needed to finish, never a key inside, at most 2 rooms off the
 way, always worth it. Small 0 to 1, medium 1 to 2, large 2 to 3. In our sites: a small dead-end card (storeroom, armory, bedroom) at a joinable opening, closed by
 the plain sibling wall as the push wall. `site.secrets: [{joint, room, hint}]`. The game side (a wall that moves away) and the loot go into step E.
+Counts are targets like the gates': facility (medium) 1 to 2, complex 2 to 3, ultra 3 to 5, outpost 0 to 1, drawn from the range; a site below its range is
+not given out. Each holds a reward (with the boss the largest share of the site's loot), never lies on the critical path or a loop, and the same room or the
+same opening is not used again and again over a batch.
 
 **Kits and finish** (marth: "It also doesnt ensure that the lego sets in use match"; "We can have lego set swaps to add texture, especially through the
 colored doors"). One area (0.3) = one kit and one wall finish. The kit or the finish changes on purpose, and only at a threshold: first choice a colored gate,
