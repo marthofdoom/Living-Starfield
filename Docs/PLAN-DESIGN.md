@@ -41,7 +41,7 @@ A and B can run side by side. C needs A and B. D is written beside C from this p
 - **Sizes** are those of PLAN-PROCGEN 4.1: outpost 10 to 14 rooms, facility 18 to 34, complex 38 to 55, ultra 60 to 90, corridors not counted, with that
   table's loops, entrances, levels and key colors. The room numbers of 2.2 below (small 7 to 12 and so on) and "loops 0" are void. small = outpost,
   medium = facility, large = complex.
-- **RULES.md section 2 corrects this plan.** Its right-hand column (20 rows) wins over every line here that says otherwise, until this plan is written anew.
+- **RULES.md section 2 corrects this plan.** Its right-hand column (21 rows) wins over every line here that says otherwise, until this plan is written anew.
   No planner code for step C starts before that: the new plan has to cover every rule marked "not met" or "partly" with a step and a check.
 - **Versions** (marth: "ship previous generator code, log what version a site is generated with, reuse the seed on the correct one"). A site is its seed plus the
   version that made it. Each released version stays in the mod, rules and room library together, frozen; that replaces V-b and the file of layouts in PLAN-PROCGEN 5.3
