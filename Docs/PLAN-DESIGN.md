@@ -79,6 +79,7 @@ One pass, ten stages. Each draws from its own stream `H(seed, sub, variant, vers
   A ring needs 2 to 4 of the last kind per crossed level, a guarded room and a card branch one each. The program takes the site's own style alone
   when it has them (and in about 6 of 10 sites at most, G-LOOK-7); else a second style for whole levels and gated areas; else the type and size is
   reported as not supplied and stays greyed out (G-DEMO-14). It also sets the length of the rings' chains (1 or 2 rooms) from the same counts.
+  This count is a guide for the choice of style and chain only. **A type and size is greyed out by a measured batch, never by this count** (review of S3: it was both too strict and too lax).
 - **Colors and gates** by G-GATE-2 and 3: outpost 1 when R >= 12, else 0; facility 1, 2 when R >= 24; complex 2, 3 when R >= 45; gates in all 1 to 3 per
   color, complex 3 to 7. Steps between colors: 1, 2, 3 by size (G-GATE-11). Wing rooms: 3 (outpost, facility) to 5, complex 4 to 7 (G-GATE-6).
 - **Hidden rooms** from the range (G-HIDE-1). Hidden, vault and card rooms together stay under 17% of R less one (G-HIDE-12); the program lowers the
@@ -104,6 +105,8 @@ A graph of nodes (room, short hall, stairwell, entrance) and links (open, door, 
    two routes cross it (G-WAY-5), and the player can't skip it.
 3. **A side level** hangs on a stairwell that passes it: a hub room with two or more openings at the landing, a short hall, rooms. It has a link up and a
    link down (G-SIZE-5) and is never on the needed way: living quarters, stores, plant.
+   In a site with two styles one side level without a gate stays in the own style, because living rooms do. Living fills one area first: kitchen beside the mess,
+   one level where the numbers allow it, else two neighboring ones. No site is without its beds.
 4. **Stairwells:** one leads on from each level; 2 x 3 cells per storey, the way out at the same corner cell on every level it opens on, a wall where
    it passes (READ review 1, pieces-log). Stairwells stand above each other where they pass a level (G-WAY-6); between two crossed levels the
    player walks the ring, so the next stairwell stands elsewhere. That is the split stack the review asked for, and it is what makes the walk.
