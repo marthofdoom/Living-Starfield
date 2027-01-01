@@ -288,7 +288,7 @@ The holder is the group that holds the site now.
 
 | Id | Rule | Settled by | Source | Check | State | Step |
 |---|---|---|---|---|---|---|
-| G-HOLD-1 | The dead are gone as soon as a site has changed hands and been unloaded; on arriving, the player finds none of a former crew. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: PLAN-DESIGN 0.4 lays out the old crew's dead in occupied sites | C* |
+| G-HOLD-1 | When a faction takes a site, the dead are gone as soon as the site has changed hands and been unloaded. Squatters and scavengers don't clear bodies: there the dead stay. | marth 2026-12-31 | ruling of 2026-12-31 | none | not met: PLAN-DESIGN had it the other way round, nothing tests it | C* |
 | G-HOLD-2 | Cleaning and redecorating take about one local day, at most 72 game hours, and show when the area is next loaded. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | later |
 | G-HOLD-3 | A site can change hands while the player is there. | marth 2026-12-22 | ruling of 2026-12-22 | none | not yet built | later |
 | G-HOLD-4 | Void: nothing changes while the player watches, and a wait of 24 game hours. | plan 2026-12-22 | P 5.5 | none | void: replaced by G-HOLD-2, G-HOLD-3 | later |

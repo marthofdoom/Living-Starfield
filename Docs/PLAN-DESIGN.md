@@ -118,6 +118,9 @@ throughout"). They replace the table below, which was made for sites of about 14
 | occupied, about three quarters | 8 to 11 | 14 to 26 | 29 to 41 | 45 to 68 |
 | fully populated, about one per room | 10 to 14 | 18 to 34 | 38 to 55 | 60 to 90 |
 
+**The dead** (marth: "They are immediately cleared when its changed hands and unloaded"; "squatters/scavs wont clear bodies"): none on arrival in occupied
+and fully populated sites; in squatted ones the former crew's dead still lie about, with the mess.
+
 They stand in groups of 2 to 5 in the rooms of fights and work, a few walk alone, quiet rooms stay empty.
 
 **Beds can be shared in shifts** (marth: "Beds can be used in shifts too"). People = min(target, sleeping places). **Target for the whole site,
